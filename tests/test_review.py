@@ -247,6 +247,8 @@ def test_a_change_keeps_its_name_when_only_the_branch_that_it_goes_into_moves_on
         return rv.name_of({'pull-request.md': about, 'changes.diff': text})
     change = 'diff --git a/a b/a\nindex 1..2 100644\n@@ -1,2 +1,2 @@\n one\n-two\n+three\n'
     assert name(change) == name(change.replace('1..2', '3..4').replace('-1,2 +1,2', '-9,2 +9,2').replace(' one', ' zero'))
+    picture = 'diff --git a/p b/p\nindex 1..2 100644\nBinary files a/p and b/p differ\n'
+    assert name(picture) != name(picture.replace('1..2', '1..3')) and name('old mode 100644\nnew mode 100755\n') != name('')
     assert len({name(change), name(change.replace('+three', '+four')), name(change.replace('b/a', 'b/c')), name(change, '# Wave')}) == 4
 
 

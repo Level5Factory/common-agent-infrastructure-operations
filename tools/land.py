@@ -35,8 +35,8 @@ from merge import Leave, github  # noqa: E402
 DEFAULTS = {
     'method': '',               # squash, merge or rebase.  Without this, the only one that the repository allows
     'max_lines': 0,             # a larger change needs a person's yes.  0: no limit
-    'reverts': 0,               # after so many reverts for the same issue the next change needs a person's yes.  0: no limit
-    'revert_days': 90,          # how long a revert counts
+    'reverts': merge.REVERTS,   # after so many reverts for the same issue the next change needs a person's yes.  0: no limit
+    'revert_days': merge.DAYS,  # how long a revert counts
     'person': merge.BY_HAND,    # patterns of files that need a person's yes
     'checks': ['*'],            # the names of the checks that must have passed, `status:name` for a commit status.  Any one has to in any case
     'workflow': 'review-and-merge.yml',  # the workflow that reviews first, if the repository has one
@@ -45,8 +45,9 @@ DEFAULTS = {
     'trusted': [],              # repositories, as owner/name, whose default branch counts as reviewed
     'hold_label': 'hold',       # a label that keeps a pull request open
 }
-MARK = '<!-- land: %s %s %s -->'  # the verdict, the commit, and what it was read with
-THEIRS = '<!-- claude-review: %s -->'  # from the action in actions/review: the verdict, what it was read with, and the name of the change
+# At the end of a review: the verdict, a name for all that was read, and one for the change alone, after this tool also the commit
+MARK = '<!-- %s: %s -->'
+OURS, THEIRS = 'land', 'claude-review'  # from this tool, and from the action in actions/review
 
 CARE = """
 These files decide what runs, what is trusted or how agents work. Say in your summary what the change to them does, and
@@ -88,13 +89,13 @@ def read_settings(path, about, base):
     return settings
 
 
-def marked(repo, number, mark):
-    """The reviews that end with such a mark, the last one first: what is in the mark, and the review."""
+def marked(repo, number, whose):
+    """The reviews that end with such a mark, the last one first: the words in the mark, and the review.  Anybody can post one."""
     for posted in reversed(merge.every('repos/%s/pulls/%d/reviews' % (repo, number))):
         # its last line, because what comes before it may repeat words of the pull request
-        found = re.fullmatch(re.escape(mark).replace('%s', '(.*)'), (posted['body'] or '').rstrip().rsplit('\n', 1)[-1])
+        found = re.fullmatch(MARK % (whose, '(.*)'), (posted['body'] or '').rstrip().rsplit('\n', 1)[-1])
         if found:
-            yield found.groups(), posted
+            yield found[1].split(), posted
 
 
 def left_undone(repo, pull, workflow, parts):
@@ -108,13 +109,13 @@ def left_undone(repo, pull, workflow, parts):
         if not run['conclusion']:
             raise Leave('A workflow reviews this now: %s. Come back only if it ends without a review.' % run['html_url'])
     last = max(runs, key=lambda r: r['run_started_at'], default=None)
-    for (said,), posted in marked(repo, pull['number'], THEIRS):
-        verdict, _, *name = said.split()
-        if (posted['user'] or {}).get('login') != review.BOT:
+    for words, posted in marked(repo, pull['number'], THEIRS):
+        if (posted['user'] or {}).get('login') != review.BOT or len(words) < 2:
             continue
+        verdict, _, *name = words
         # an older version of the action gives no name
         if verdict == 'changes' and (name == [review.name_of(parts)] or not name and posted['commit_id'] == commit):
-            raise Leave('A workflow has refused exactly this: %s. Mend what it found, or say in the description why that is wrong.' % posted['html_url'])
+            raise Leave('A workflow has refused exactly this: %s. Mend what it found, or say in the description why that is wrong or what is different now.' % posted['html_url'])
         if verdict == 'approve' and last and posted['commit_id'] == commit and posted['submitted_at'] >= last['run_started_at']:
             raise Leave('A workflow has approved this: %s. It merges this too, or says why not: %s' % (posted['html_url'], last['html_url']))
     return last and last['id']
@@ -153,11 +154,17 @@ def may_push(repo, login, known={}):
     return known[login]
 
 
+def ours(repo, number):
+    """What is in the marks of the reviews that this tool posted, the last one first, and where each review is."""
+    for words, posted in marked(repo, number, OURS):
+        if len(words) == 4 and may_push(repo, (posted['user'] or {}).get('login') or ''):
+            yield (*words, posted['html_url'])
+
+
 def last_review(repo, number):
-    """The verdict, the commit, the digest and the address of the last review that this tool posted, or None."""
-    for mark, posted in marked(repo, number, MARK):
-        if may_push(repo, (posted['user'] or {}).get('login') or ''):
-            return (*mark, posted['html_url'])
+    """The verdict, the digest, the commit and the address of the last review that this tool posted, or None."""
+    for verdict, digest, _, commit, where in ours(repo, number):
+        return verdict, digest, commit, where
 
 
 def material(repo, pull, settings):
@@ -173,17 +180,17 @@ def material(repo, pull, settings):
     return parts, hashlib.sha256(json.dumps([pull['base']['ref'], sorted(parts.items())]).encode()).hexdigest()[:16], (base, old)
 
 
-def not_yet(repo, pull, digest):
-    """Raise Leave if exactly this was reviewed here before, or was refused under another commit."""
-    for (verdict, commit, read), posted in marked(repo, pull['number'], MARK):
-        if read == digest and (verdict == 'changes' or commit == pull['head']['sha']) and may_push(repo, (posted['user'] or {}).get('login') or ''):
-            raise Leave('This was reviewed already, with the verdict `%s`: %s' % (verdict, posted['html_url']))
+def not_yet(repo, pull, digest, parts):
+    """Raise Leave if exactly this was reviewed here before, or if this change was refused under any commit."""
+    for verdict, read, name, commit, where in ours(repo, pull['number']):
+        if verdict == 'changes' and name == review.name_of(parts) or (read, commit) == (digest, pull['head']['sha']):
+            raise Leave('This was reviewed already, with the verdict `%s`: %s' % (verdict, where))
 
 
 def start(repo, pull, settings, options):
     parts, digest, ends = material(repo, pull, settings)
     ready(repo, pull, settings, options, parts, ends)
-    not_yet(repo, pull, digest)
+    not_yet(repo, pull, digest, parts)
     number, commit = pull['number'], pull['head']['sha']
     folder = tempfile.mkdtemp(prefix='land-%d-' % number)
     path, answer = os.path.join(folder, 'review.md'), os.path.join(folder, 'answer.json')
@@ -192,7 +199,7 @@ def start(repo, pull, settings, options):
             if name and merge.for_a_person(name, merge.BY_HAND + settings['person'])]
     with open(path, 'w', encoding='utf-8') as f:
         f.write(review.brief('in this file, below. Each part starts at a line with `%s` and its name' % border.strip()))
-        f.write((CARE % ', '.join(care) if care else '') + ANSWER % (answer, json.dumps(review.ANSWER)))
+        f.write((CARE % json.dumps(care) if care else '') + ANSWER % (answer, json.dumps(review.ANSWER)))
         for name, text in parts.items():
             f.write('\n%s%s\n%s' % (border, name, text))
     with open(os.path.join(folder, 'about.json'), 'w', encoding='utf-8') as f:
@@ -201,7 +208,7 @@ def start(repo, pull, settings, options):
           'Then run: land.py finish %d %s' % (path, number, answer))
 
 
-def post(repo, pull, path, digest):
+def post(repo, pull, path, digest, parts):
     """Put the answer on the pull request.  Raise Leave if it does not approve."""
     try:
         with open(os.path.join(os.path.dirname(path), 'about.json'), encoding='utf-8') as f:
@@ -219,8 +226,8 @@ def post(repo, pull, path, digest):
         raise Leave('This is a review of %s in %s#%d, and not of what is there now. Start again.' % (about['commit'][:10], about['repo'], about['number']))
     if about['digest'] != digest:
         raise Leave(CHANGED)
-    not_yet(repo, pull, digest)
-    mark = MARK % ('approve' if approved else 'changes', about['commit'], digest)
+    not_yet(repo, pull, digest, parts)
+    mark = MARK % (OURS, ' '.join(['approve' if approved else 'changes', digest, review.name_of(parts), about['commit']]))
     github('repos/%s/pulls/%d/reviews' % (repo, pull['number']), '-f', 'event=COMMENT', '-f', 'commit_id=' + about['commit'],
            '-f', 'body=%s\n\n%s' % (text, mark))
     print(text)
@@ -230,8 +237,8 @@ def finish(repo, pull, settings, options):
     number, commit = pull['number'], pull['head']['sha']
     parts, digest, ends = material(repo, pull, settings)
     if options.answer:
-        post(repo, pull, options.answer, digest)
-    verdict, reviewed, read, where = last_review(repo, number) or (None,) * 4
+        post(repo, pull, options.answer, digest, parts)
+    verdict, read, reviewed, where = last_review(repo, number) or (None,) * 4
     if reviewed != commit:
         raise Leave('No review of %s is posted.' % commit[:10])
     if read != digest:
