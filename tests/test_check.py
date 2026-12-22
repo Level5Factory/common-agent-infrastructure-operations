@@ -1,3 +1,4 @@
+import hashlib
 import json
 import subprocess
 import sys
@@ -114,3 +115,40 @@ def test_secrets_are_looked_for_in_the_whole_history_or_not_at_all(box, monkeypa
 def test_one_failure_is_enough_and_the_rest_still_runs(check, monkeypatch):
     monkeypatch.setitem(ck.KINDS, 'lint', lambda files: [['false'], ['echo', 'still here']])
     assert check('lint', **{'README.md': 'Hello.\n'}) == (1, 'still here\n1')
+
+
+INDEX = '---\nokf_version: "0.3"\n---\n\n# Pages\n'
+
+
+def test_documentation_is_checked_by_the_format_that_it_says_it_has(box, monkeypatch):
+    monkeypatch.setattr(ck, 'fetch', lambda name: name)
+    box.commit(**{'docs/index.md': '# Only a list\n', 'README.md': '---\nokf_version: "0.3"\n---\n'})
+    assert ck.docs(ck.tracked([])) == []
+    box.commit(**{'guide/index.md': INDEX, 'wiki/index.md': INDEX, 'wiki/manifest.ai-xf.yaml': 'ai-xf: "0.6"\nname: a\nconformance: 1\n',
+                  'lone/manifest.ai-xf.yaml': 'ai-xf: "0.6"\nname: b\n'})
+    assert [c[1:] for c in ck.docs(ck.tracked([]))] == [
+        ['okf', 'guide'], ['okf', 'wiki'], ['okf', 'lone'],
+        ['ai-xf', 'lone', '--level', '2'], ['ai-xf', 'wiki', '--level', '1']]
+
+
+@pytest.mark.parametrize('manifest', ['conformance: 7\n', 'conformance: full\n', '- a\n', 'a: [\n'])
+def test_a_manifest_without_a_level_that_exists_fails(box, monkeypatch, manifest):
+    monkeypatch.setattr(ck, 'fetch', lambda name: 'tool')
+    box.commit(**{'manifest.ai-xf.yaml': manifest})
+    with pytest.raises(SystemExit, match='manifest.ai-xf.yaml'):
+        ck.docs(['manifest.ai-xf.yaml'])
+
+
+def test_a_validator_that_is_not_the_one_we_know_does_not_run(monkeypatch, tmp_path):
+    def curl(command, check):
+        assert check and command[-1] == 'https://raw.githubusercontent.com/a/b/tool.py'
+        with open(command[command.index('-o') + 1], 'w', encoding='utf-8') as f:
+            f.write('print()')
+    file = tmp_path / 'formats.toml'
+    file.write_text(''.join('[%s]\nvalidator = "a/b/tool.py"\nsha256 = "%s"\n' % (name, hashlib.sha256(text).hexdigest())
+                            for name, text in (('good', b'print()'), ('bad', b'other'))))
+    monkeypatch.setattr(ck, 'FORMATS', str(file))
+    monkeypatch.setattr(ck.subprocess, 'run', curl)
+    assert ck.fetch('good').endswith('/tool.py')
+    with pytest.raises(SystemExit, match='not the file'):
+        ck.fetch('bad')

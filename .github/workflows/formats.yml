@@ -1,0 +1,78 @@
+# Once a week: is there a newer version of what is in tools/formats.toml? Then try it, and open a pull request with it.
+name: formats
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: formats
+
+jobs:
+  # This job runs programs that nobody here has looked at yet, so it may only read.
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      news: ${{ steps.update.outputs.news }}
+      result: ${{ steps.try.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - id: update
+        run: |
+          news=$(python3 tools/formats.py update | paste -sd ';' | sed 's/;/; /g')
+          echo "news=$news" | tee -a "$GITHUB_OUTPUT"
+      - id: try
+        if: steps.update.outputs.news != ''
+        continue-on-error: true
+        run: python3 tools/formats.py try
+
+  propose:
+    needs: try
+    if: needs.try.outputs.news != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          NEWS: ${{ needs.try.outputs.news }}
+          RESULT: ${{ needs.try.outputs.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh auth setup-git
+          if git ls-remote --exit-code origin 'refs/heads/formats-*'; then
+            echo "::notice::An earlier proposal is still there. Merge it, or close it and delete its branch."
+            exit 0
+          fi
+          branch="formats-$GITHUB_RUN_ID"
+          git switch -qc "$branch"
+          python3 tools/formats.py update
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -qam "Documentation formats: $NEWS"
+          git push -q origin "$branch"
+          printf '%s\n\nTrying the new versions on a small wiki: **%s** ([run](%s)).\n\nGitHub starts the checks when somebody presses "Approve workflows to run". Read what changed in the new versions before you merge.\n' \
+            "$NEWS" "$RESULT" "$RUN" > "$RUNNER_TEMP/body.md"
+          if ! gh pr create --title "Documentation formats: $NEWS" --body-file "$RUNNER_TEMP/body.md"; then
+            git push -q origin --delete "$branch"
+            echo "::error::Turn on 'Allow GitHub Actions to create and approve pull requests' under Settings, Actions, General."
+            exit 1
+          fi

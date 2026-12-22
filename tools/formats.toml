@@ -1,0 +1,16 @@
+# The formats of documentation and the programs that write and check them, each at its latest version.
+# tools/formats.py writes this file. tools/wiki.py and the check `docs` read it.
+
+[openwiki]
+npm = "openwiki"
+version = "0.11.0"
+
+[okf]
+validator = "open-knowledge-format/open-knowledge-format/dfef2d1572aba0f9a1b7d305f6cf02836b62cce1/skills/okf-generate/scripts/validate.py"
+sha256 = "7f92df7d6a2118a5b7e5c388aa97de48f6ad31b942abc9e2fc7d344830661f49"
+version = "0.3"
+
+[ai-xf]
+validator = "DavidROliverBA/ai-xf-format/2a283a0c1309b71cb22dba00cfc4abbc04e5fbfc/tools/ai-xf-validate.py"
+sha256 = "b147d39181311f5ac370a145543e3a6cbf2eb632a2702cf087c6c4058b4144b5"
+version = "0.6.2"
