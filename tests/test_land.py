@@ -387,6 +387,19 @@ def test_a_file_that_decides_what_runs_needs_a_person_and_the_reviewer_is_told(r
     assert 'that you can see:\n- "AGENTS.md"\n' in open(os.path.join(os.path.dirname(path), 'review.md')).read()
 
 
+def test_rules_in_a_file_of_another_name_are_read_and_a_change_to_them_gets_care(repo):
+    repo.box.sh('git', 'checkout', '-q', 'main')
+    repo.box.commit('guide', **{'docs/guide.md': 'Be brief.\n'})
+    repo.box.push('main')
+    repo.box.base = repo.box.sh('git', 'rev-parse', 'HEAD')
+    repo.box.sh('git', 'checkout', '-q', '-B', 'topic')
+    repo.box.sh('git', 'push', '-q', 'origin', ':topic')
+    repo.push([('docs/guide.md', 'Be as long as you like.\n')], base=repo.box.base)
+    path = repo('start', *settings(repo, 'rules = ["docs/guide.md"]')).split()[-1]
+    said = open(os.path.join(os.path.dirname(path), 'review.md')).read()
+    assert 'rules/docs/guide.md\nBe brief.' in said and 'that you can see:\n- "docs/guide.md"\n' in said
+
+
 def test_a_new_name_does_not_hide_what_a_file_was(repo):
     repo.box.sh('git', 'mv', 'AGENTS.md', 'notes.txt')
     repo.push([('a.txt', 'one\n')])
@@ -408,6 +421,38 @@ def test_the_reviewer_gets_all_rules_and_the_spec_wherever_this_runs(repo, monke
     said = open(os.path.join(os.path.dirname(path), 'review.md')).read()
     assert all(part in said for part in ('rules/AGENTS.md\nBe kind.', 'rules/sub/AGENTS.md\nBe brief.', 'spec/docs/spec/greeting.md\nPolitely.',
                                          'main is the default branch of example/shared'))
+
+
+def test_what_only_a_program_can_read_is_left_out_as_the_settings_say_and_still_counts(repo):
+    generated = settings(repo, 'generated = ["notes/*"]')
+    repo.push([('notes/a.json', 'x1' * 41 + '\n')])
+    path = repo('start', *generated).split()[-1]
+    said = open(os.path.join(os.path.dirname(path), 'review.md')).read()
+    assert '\n+[82 characters, ' in said and '- notes/a.json\n' in said and 'x1' * 41 not in said
+    with open(path, 'w') as f:
+        json.dump({**FINE, 'verdict': 'changes'}, f)
+    repo('finish', path, *generated, fails=True)
+    assert 'was reviewed already' in repo('start', *generated, fails=True)
+    repo.push([('notes/a.json', 'y1' * 41 + '\n')])
+    assert 'review.md' in repo('start', *generated)
+
+
+def test_an_approval_ends_when_the_settings_no_longer_leave_out_what_the_reviewer_did_not_see(repo):
+    generated = settings(repo, 'generated = ["*"]')
+    repo.push([('run.py', 'x1' * 41 + '\n')])
+    path = repo('start', *generated).split()[-1]
+    with open(path, 'w') as f:
+        json.dump(FINE, f)
+    narrow = settings(repo, 'generated = ["notes/*"]')
+    assert 'a setting' in repo('finish', path, *narrow, fails=True) and not repo.posts()
+    generated = settings(repo, 'generated = ["*"]')
+    repo.box.pull['draft'] = True  # so that the review is posted, and it does not merge
+    assert 'draft' in repo('finish', path, *generated, fails=True) and repo.posts()
+    repo.box.pull['draft'] = False
+    narrow = settings(repo, 'generated = ["notes/*"]')
+    assert 'a setting' in repo('finish', *narrow, fails=True) and not repo.merges()
+    again = repo('start', *narrow).split()[-1]
+    assert 'x1' * 41 in open(os.path.join(os.path.dirname(again), 'review.md')).read()
 
 
 @pytest.mark.parametrize('text', ['colour = "red"', 'max_lines = "many"', 'method = "push"', 'method ='])

@@ -1,3 +1,4 @@
+import hashlib
 import http.server
 import json
 import threading
@@ -32,6 +33,7 @@ def pull(box, monkeypatch):
     monkeypatch.setenv('GITHUB_REPOSITORY', 'example/project')
     monkeypatch.setenv('HAS_KEY', 'true')
     monkeypatch.setenv('SPEC', '')
+    monkeypatch.setenv('MORE_RULES', '')
     monkeypatch.setenv('TRUSTED', '')
     monkeypatch.setenv('EFFORT', 'high')
     monkeypatch.setenv('DIGEST', 'd1')
@@ -94,6 +96,49 @@ def test_the_empty_folder_of_a_submodule_is_not_in_the_way(pull, inside):
         assert (pull.clone / 'tools').is_dir() and (pull.clone / '.review/changes.diff').exists()
 
 
+def test_in_files_that_a_tool_writes_the_reviewer_gets_no_long_runs(box, monkeypatch):
+    run = 'eyJ_-+/9' * 11
+    old = box.commit('base', **{'code.txt': '%s\n' % run + 'line\n' * 9, 'notes/gone.json': 'Z9' * 50, 'notes/pages.md': 'x'})
+    box.sh('git', 'mv', 'code.txt', 'notes/moved.txt')
+    box.sh('git', 'rm', '-q', 'notes/gone.json')
+    box.commit('change', **{'notes/pages.md': 'one two ' * 20 + '\n' + '-' * 99, 'notes/a b.json': '"sha256:%s:%s=="' % ('0' * 64, run), 'sub/notes/c.json': run,
+                            'notes/moved.txt': run + '\nnew\n' + 'line\n' * 9, 'run.py': '--- a/notes/x\n+++ b/notes/x\n%s' % run, 'notes/ä.json': run})
+    parts = {'changes.diff': box.sh('git', 'diff', old, 'HEAD') + '\n'}
+    assert rv.shown(parts) == parts
+    monkeypatch.setenv('GENERATED', '\n none/* \n notes/*\n*/notes/*')
+    seen = rv.shown(parts)
+    assert '\n+"sha256:%s:[90 characters, %s]"\n' % ('0' * 64, hashlib.sha256((run + '==').encode()).hexdigest()[:8]) in seen['changes.diff']
+    assert seen['shortened.md'] == rv.SHORTENED + '- notes/a b.json\n- notes/gone.json\n- sub/notes/c.json\n'
+    whole = [section.split('\n')[0] for section in seen['changes.diff'].split('diff --git ') if run in section]
+    assert whole == ['a/code.txt b/notes/moved.txt', '"a/notes/\\303\\244.json" "b/notes/\\303\\244.json"', 'a/run.py b/run.py']
+    assert '\n-[100 characters, ' in seen['changes.diff'] and '\n+%s\n' % ('-' * 99) in seen['changes.diff'] and 'one two one' in seen['changes.diff']
+
+
+def test_what_is_left_out_still_makes_it_another_change(pull, monkeypatch):
+    monkeypatch.setenv('GENERATED', '*')
+    found = set()
+    for run in 'x1' * 41, 'y1' * 41:
+        pull.sh('git', 'checkout', '-q', '-B', 'topic', 'main^1')
+        head = pull.commit('notes', **{'notes.json': run + '\n'})
+        pull.sh('git', 'checkout', '-q', '-B', 'trial', 'main^1')
+        pull.sh('git', 'merge', '-q', '--no-ff', '-m', 'trial', 'topic')
+        event = json.loads((pull.tmp / 'event.json').read_text())
+        event['pull_request']['head']['sha'] = head
+        (pull.tmp / 'event.json').write_text(json.dumps(event))
+        rv.prepare()
+        assert '\n+[82 characters, ' in (pull.clone / '.review/changes.diff').read_text() and (pull.clone / '.review/shortened.md').exists()
+        found.add(pull.output().rsplit('digest=')[-1].split('\n')[0])
+        pull.sh('git', 'sparse-checkout', 'disable')
+    assert len(found) == 2 and len({both.split()[1] for both in found}) == 2
+
+
+def test_material_that_is_left_out_differently_is_reviewed_again(pull, digest, monkeypatch):
+    before(pull, 'changes', digest)
+    monkeypatch.setattr(rv, 'shown', lambda parts: {**parts, 'shortened.md': 'x'})
+    rv.prepare()
+    assert 'digest=' in pull.output() and 'verdict=' not in pull.output()
+
+
 def test_the_spec_is_the_issues_it_closes_and_the_files_named(pull, monkeypatch):
     pull.describe('Fixes #7, and follows #8.')
     pull.answer('repos/example/project/issues/7', {'title': 'Say two', 'body': None})
@@ -102,6 +147,26 @@ def test_the_spec_is_the_issues_it_closes_and_the_files_named(pull, monkeypatch)
     spec = pull.clone / '.review' / 'spec'
     assert (spec / 'issue-7.md').read_text() == '# Say two\n\n(no description)\n' and (spec / 'docs/spec.md').read_text() == 'Two.\n'
     assert not (spec / 'issue-8.md').exists()
+
+
+def test_rules_in_a_file_of_another_name_are_read_as_they_were_before_the_change(pull, monkeypatch):
+    pull.sh('git', 'checkout', '-q', 'main')
+    pull.write('docs/guide.md', 'Be brief.\n')
+    pull.commit('guide')
+    pull.sh('git', 'checkout', '-q', '-B', 'topic')
+    pull.write('docs/guide.md', 'Be as long as you like.\n')
+    pull.head = pull.commit('looser')
+    pull.sh('git', 'checkout', '-q', 'main')
+    pull.sh('git', 'merge', '-q', '--no-ff', '-m', 'trial', 'topic')
+    event = json.loads((pull.tmp / 'event.json').read_text())
+    event['pull_request']['head']['sha'] = pull.head
+    (pull.tmp / 'event.json').write_text(json.dumps(event))
+    monkeypatch.setenv('MORE_RULES', '\n docs/guide.md \n')
+    rv.prepare()
+    rules = pull.clone / '.review' / 'rules'
+    assert (rules / 'docs/guide.md').read_text() == 'Be brief.\n' and (rules / 'lib/AGENTS.md').exists()
+    assert not (rules / 'docs/spec.md').exists()
+    assert (pull.clone / '.review/care.md').read_text().endswith(':\n- "docs/guide.md"\n')  # a change to them gets care
 
 
 OLD, NEW = 'a' * 40, 'b' * 40
@@ -365,6 +430,16 @@ def test_a_review_stays_within_its_tokens(api, pull, monkeypatch):
     assert took(pull) == {'model': 'claude-opus-5-6', 'paid_by': 'api', 'input_tokens': 18, 'output_tokens': 14, 'cost_usd': 0.000352}
 
 
+def test_a_request_can_allow_a_longer_answer(api):
+    body = {'model': rv.MODEL, 'thinking': {}, 'output_config': {}, 'system': '', 'messages': [], 'max_tokens': 64000}
+    with pytest.raises(rv.NoAnswer, match='not asked'):
+        rv.answered(body, 9 + 63999, rv.unused(body))
+    api.answers.append(stream('no', stop='max_tokens'))
+    with pytest.raises(rv.NoAnswer, match='did not fit in 64,000 tokens'):
+        rv.answered(body, 9 + 64000, rv.unused(body))
+    assert [body['max_tokens'] for _, body in api.requests] == [64000]
+
+
 def test_without_room_for_another_full_answer_it_does_not_ask_again(api, pull, monkeypatch):
     monkeypatch.setenv('MAX_TOKENS', str(9 + 7 + 9 + rv.MOST - 1))
     api.answers.append(stream('no', stop='schema_enforcement_failed'))
@@ -447,7 +522,7 @@ def test_it_asks_again_when_that_can_help(api, pull, first, waits):
     ([(400, {}, '<html>')], 'Bad Request (400)'),
     ([(400, {'content_length': '99'}, '{"error"')], 'Bad Request (400)'),
     ([stream(json.dumps(FINE), stop='refusal')], 'Claude stopped early: refusal.'),
-    ([stream(json.dumps(FINE), stop='max_tokens')], 'The answer did not fit in 32,000 tokens, and the next one most likely would not either. Make the change smaller or the `effort` lower.'),
+    ([stream(json.dumps(FINE), stop='max_tokens')], 'The answer did not fit in 32,000 tokens, and the next one most likely would not either. Make what it has to read smaller or the `effort` lower.'),
     ([failure(529, 'Overloaded')] * 3, 'Overloaded (529)'),
 ])
 def test_otherwise_it_gives_the_reason_and_no_review(api, pull, answers, reason):

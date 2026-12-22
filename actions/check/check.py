@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Run one kind of check, or all of them, on the files that git tracks: build, types, tests, lint, secrets, security or docs.
+"""Run one kind of check, or all of them, on the files that git tracks: build, types, tests, lint, secrets, security, docs
+or copies.
 
     check.py KIND          or `all`, for every kind one after the other
 
@@ -24,13 +25,14 @@ import tomllib
 
 TOOLS = {'build': ['PyYAML==6.0.3'], 'types': ['mypy==2.5.0'], 'tests': ['pytest==9.1.1'],
          'lint': ['ruff==0.17.8', 'actionlint-py==1.7.12.25'], 'secrets': [], 'security': ['bandit==1.9.4', 'zizmor==1.33.1'],
-         'docs': ['PyYAML==6.0.3']}
+         'docs': ['PyYAML==6.0.3'], 'copies': []}
 GITLEAKS = '8.30.1'
 GITLEAKS_FILES = {  # of that release, by machine, each with its SHA-256
     ('Linux', 'x86_64'): ('linux_x64', '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'),
     ('Linux', 'aarch64'): ('linux_arm64', 'e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080')}
+SHARED = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../tools/')
 # The validators that the makers of the two formats publish, at a commit, with the SHA-256 of each
-FORMATS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../tools/formats.toml')
+FORMATS = SHARED + 'formats.toml'
 MANIFEST = 'manifest.ai-xf.yaml'
 CODE = ('.py', '.sh', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.go', '.rs', '.java', '.kt', '.rb', '.c', '.cc', '.cpp', '.cs', '.swift')
 PYTHON = [sys.executable, '-m']
@@ -209,8 +211,13 @@ def docs(files):
     return commands
 
 
+def copies(files):
+    """Files shared with other repositories are as in their source."""
+    return [[sys.executable, SHARED + 'copies.py', 'check']] if 'copies.toml' in files else []
+
+
 # Those that only read the files come first.  The others can run code from the repository, which could change what comes after.
-KINDS = {f.__name__: f for f in (secrets, security, lint, docs, build, types, tests)}
+KINDS = {f.__name__: f for f in (secrets, security, lint, docs, copies, build, types, tests)}
 
 
 def every_kind():

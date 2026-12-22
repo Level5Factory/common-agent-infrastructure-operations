@@ -9,9 +9,11 @@ Small tools for repositories where several agents and people work at once. They 
 | Main guard | Opens an issue when a push goes around your pull requests or rewrites history | GitHub action | [docs/main-guard.md](docs/main-guard.md) |
 | Review and merge | Has Claude review each pull request, and merges it when the review, the tests and the scans all pass | Two GitHub actions | [docs/review-and-merge.md](docs/review-and-merge.md) |
 | Review and merge from a session | Lets an agent have its pull request reviewed by a second agent with a fresh context, and merge it when the review and all checks pass. It needs no key | Command, `tools/land.py` | [docs/land.md](docs/land.md) |
+| Reading | Has Claude read the whole repository for faults, or for documentation that does not fit the code, and keeps what it finds in one issue | GitHub action | [docs/reading.md](docs/reading.md) |
 | Checks | Runs the build, types, tests, linter, scans for secrets and security holes, and checks of the documentation that fit what is in the repository | GitHub action | [docs/checks.md](docs/checks.md) |
 | Audit | Lists what each repository of an organization lacks: files, protection, security settings, passing workflows | Command, `tools/audit.py` | [docs/audit.md](docs/audit.md) |
 | Leak guard | Stops a push that would carry private terms, and checks any text for them. It never prints the term | Command and git hook, `tools/leaks.py` | [docs/leaks.md](docs/leaks.md) |
+| Shared files | Keeps copies of files that several repositories share equal to their source, and brings them up to date | Command, `tools/copies.py` | [docs/copies.md](docs/copies.md) |
 | Budget | Shows what GitHub Actions and Claude's reviews used, where it went and whether the pace fits. It needs no key. For private repositories | GitHub action | [docs/budget.md](docs/budget.md) |
 | Documentation | Has an agent write a wiki of the code that says which lines each statement rests on, in open formats: OpenWiki, OKF and AI-XF | Command, `tools/wiki.py` | [docs/documentation.md](docs/documentation.md) |
 | Git mend | One call to commit, bring a branch up to date and push, even after a squash; to find the commit that brought work into the main branch; and to see who else changes the same files | Command, `tools/git_mend.py` | [docs/git-mend.md](docs/git-mend.md) |
@@ -19,7 +21,7 @@ Small tools for repositories where several agents and people work at once. They 
 
 **Do several repositories of one organization use these?** Then they do not call this repository. They call one of the organization's own, which holds its choice of tools and settings: see [A layer for your organization](docs/organization-layer.md).
 
-Each tool works alone. They need Python 3.11 or later, git and the [gh](https://cli.github.com) command, and no other package. There are three exceptions: the wiki also needs Node.js and PyYAML, the review a Claude subscription or API key, and the checks install the tools that they run.
+Each tool works alone. They need Python 3.11 or later, git and the [gh](https://cli.github.com) command, and no other package. There are some exceptions: the wiki also needs Node.js and PyYAML, the review a Claude subscription or API key, the reading an API key, and the checks install the tools that they run.
 
 ## Use an action
 
