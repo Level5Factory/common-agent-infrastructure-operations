@@ -344,7 +344,7 @@ def test_an_update_waits_until_it_is_worth_it_and_then_shows_what_changed_and_no
     said = wiki('due')
     assert said.startswith('Not due: 2 of 4 statements') and 'due 0' in said and 'shop.py' not in said
     said = wiki('due', '1')
-    assert said.startswith('Due.\n\n' + wk.TODO + '\n2 of 4 statements')  # what stays the same comes first
+    assert said.startswith('Due.\n\n' + wk.TODO % {'level': ''} + '\n2 of 4 statements')  # what stays the same comes first
     assert said.split('\n\n')[3:7] == [
         'openwiki/orders.md\n- ca2a2a2a: An order can be cancelled.\n  shop.py#L4-L5 (now L5-L8)',
         'openwiki/parts/stock.md\n- cb2b2b2b: x is one.\n  old.py#L1-L1 (not found)',
@@ -410,6 +410,34 @@ def test_a_wiki_from_somebody_else_shows_no_file_that_is_not_in_the_repository(w
         os.remove('openwiki/' + link)
 
 
+def test_a_level_has_updates_of_its_own_and_the_commands_for_them(wiki):
+    written(wiki)
+    os.mkdir('my part')
+    wiki.box.sh('git', 'mv', 'openwiki', 'my part/openwiki')
+    path = 'my part/openwiki/.page-manifest.json'
+    wiki.box.commit(**{'shop.py': CHANGED, path: (wiki.box.clone / path).read_text().replace('/openwiki/', '/my part/openwiki/')})
+    said = wiki('--level', 'my part', 'due')
+    assert said.startswith('Not due: 1 of 4') and "`wiki.py --level 'my part' due 0`" in said
+    said = wiki('--level', 'my part', 'due', '0')
+    assert "`wiki.py --level 'my part' update <file>`" in said and "`wiki.py --level 'my part' proof`" in said
+    wiki.box.write('my part/' + STOCK, TEXT + 'Mine.\n')
+    wiki('--level', 'my part', 'update', '-', given={'confirmed': ['ca2']})
+    assert [p['path'] for p in handed(wiki, 'submit_plan')[0]['pages']] == ['/my part/' + ORDERS, '/my part/' + STOCK]
+    assert '## my part/' + STOCK + '\nMine.\n' in wiki('--level', 'my part', 'proof').replace('# Engine\n', '')
+    with pytest.raises(SystemExit, match='There is no wiki here yet'):
+        wiki('due')
+
+
+def test_a_commit_that_is_missing_is_named_only_if_the_old_code_is_needed(wiki):
+    written(wiki)
+    path = 'openwiki/.page-manifest.json'
+    wiki.box.write(path, (wiki.box.clone / path).read_text().replace(wiki.box.sh('git', 'rev-parse', 'HEAD~1').strip(), '2' * 40))
+    assert wiki('due', '0').startswith('Not due')
+    wiki.box.write('shop.py', CHANGED)
+    with pytest.raises(SystemExit, match='(?s)git fetch origin 2222.*begin update'):
+        wiki('due', '0')
+
+
 @pytest.mark.parametrize('old, new, changed, now', [
     ('abXcdXe', 'abcdXe', True, 'not found'), ('abXcdXe', 'yabXcdXe', False, 'now L4-L4'), ('abXcde', 'cdeabX', False, 'now L6-L6'),
     ('abXcde', 'abXcXde', False, 'now L3-L3'), ('abXcde', 'yabXcXde', False, 'now L4-L4'), ('abXcde', '', True, 'not found'), ('abXcde', 'abcde', True, 'not found')])
@@ -425,8 +453,13 @@ def test_old_code_is_read_only_where_the_sums_differ_and_signs_that_are_no_utf_8
     with open('code', 'wb') as f:
         f.write(b'a\ncaf\xe9\n')
     noted = 'repo-lines-v1:sha256:%s:e30' % hashlib.sha256('caf\ufffd\n'.encode()).hexdigest()
+    os.mkdir('C#')
+    wiki.box.write('C#/a b.py', 'a\nb')
+    last = 'repo-lines-v1:sha256:%s:e30' % hashlib.sha256(b'b').hexdigest()  # there is no line feed at the end
     monkeypatch.setattr(wk, 'at', None)
     assert not wk.Cited({'resource': 'repo://code#L2', 'version': noted}, ['1' * 40], {'code'}).changed
+    found = wk.Cited({**wk.cite('C#/a b.py#L2')[0], 'version': last}, ['1' * 40], {'C#/a b.py'})
+    assert not found.changed and str(found) == 'C#/a b.py#L2-L2'
 
 
 @pytest.mark.parametrize('new, first, last, where, said', [

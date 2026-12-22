@@ -116,8 +116,9 @@ def attempt():
         wiki('finish')
         run('git', 'add', '-A')
         run('git', 'commit', '-qm', 'Wiki')
+        code = '"""Greetings."""\n\ndef greet(name):\n    return "Hello, " + name + "!"\n'
         with open(os.path.join(box, 'greet.py'), 'w', encoding='utf-8') as f:
-            f.write('"""Greetings."""\n\ndef greet(name):\n    return "Hello, " + name + "!"\n')
+            f.write(code)
         run('git', 'commit', '-qam', 'Say it aloud')
         said = wiki('due', '0')
         ids = re.findall(r'(?m)^- (c\w+): greet puts Hello before a name\.\n  greet\.py#L1-L2 \(now L3-L4\)$', said)
@@ -141,6 +142,14 @@ def attempt():
         run('git', 'add', '-A')
         if any('"complete"' not in answer for answer in answers) or 'greet is loud.' not in wiki('proof', 'HEAD~1'):
             raise Failed('It does not take in a correction while the code is as it was.')
+        for above in '# One\n', '# One\n# Two\n':  # in between a page is handed in without a word about its statement
+            with open(os.path.join(box, 'greet.py'), 'w', encoding='utf-8') as f:
+                f.write(above + code)
+            write('quickstart', 'parts/farewell')
+            run('git', 'commit', '-qam', 'Move the code')
+            if 'Not due: 0 of 3' not in wiki('due', '0'):
+                raise Failed('It takes lines that have only moved for changed ones.')
+            wiki('update', '-', given={})
         return run(sys.executable, os.path.join(HERE, '../actions/check/check.py'), 'docs')
 
 

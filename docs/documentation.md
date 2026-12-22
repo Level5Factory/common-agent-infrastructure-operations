@@ -119,7 +119,7 @@ A level is there as soon as it has a wiki. No file lists them.
 
 ## Keep the wiki true
 
-Run `wiki.py due` once a week or after a larger change, not after each pull request. It takes a second, needs no model and starts nothing. It answers `Not due` if nothing has changed that the wiki rests on, or if the last update is less than 7 days old and fewer than 10 statements are concerned. `due 3` waits only 3 days, and `due 0` not at all.
+Run `wiki.py due` once a week or after a larger change, not after each pull request. It takes a second, needs no model and starts nothing. It answers `Not due` if nothing has changed that the wiki rests on, or if the last update is less than 7 days old and fewer than 10 statements are concerned. `due 3` waits only 3 days, and `due 0` not at all. For the wiki of a level, it is `wiki.py --level research due`, and the commands that it prints name the level too.
 
 If an update is due, it prints the statements whose lines have changed, how these lines have changed, the new files, and three more steps:
 

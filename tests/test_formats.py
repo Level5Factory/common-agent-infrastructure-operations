@@ -90,10 +90,10 @@ def test_an_address_that_does_not_answer_is_named(monkeypatch):
         fm.main([])
 
 
-@pytest.mark.parametrize('wrong', [None, 'check.py docs ended with 1', 'which statements rest on code', 'that it has just updated', 'a correction'])
+@pytest.mark.parametrize('wrong', [None, 'check.py docs ended with 1', 'which statements rest on code', 'that it has just updated', 'a correction', 'only moved'])
 def test_the_trial_writes_two_pages_then_changes_them_and_checks_them(monkeypatch, wrong):
     asked, jobs = [], ['openwiki/quickstart.md', 'openwiki/parts/greeting.md']
-    due = ['Not due: %d of 3' % bool(wrong and 'just' in wrong), '- c%d: greet puts Hello before a name.\n  greet.py#L1-L2 (now L3-L4)\n' * 2 % (1, 2)]
+    due = ['Not due: %d of 3' % (wrong == 'only moved'), 'Not due: 0 of 3', 'Not due: %d of 3' % bool(wrong and 'just' in wrong), '- c%d: greet puts Hello before a name.\n  greet.py#L1-L2 (now L3-L4)\n' * 2 % (1, 2)]
 
     def run(command, input, cwd, **_):
         asked.append(command[2] if command[1].endswith('wiki.py') else ' '.join(command[1:])[-13:])
@@ -117,7 +117,7 @@ def test_the_trial_writes_two_pages_then_changes_them_and_checks_them(monkeypatc
         with pytest.raises(SystemExit, match=wrong):
             fm.main(['try'])
     steps = ['begin', 'plan', 'next', 'submit', 'next', 'submit', 'next', 'finish', 'due', 'update', 'due', 'proof',
-             'update', 'update', 'proof', 'check.py docs']
+             'update', 'update', 'proof', 'due', 'update', 'due', 'update', 'check.py docs']
     done = [a for a in asked if a in steps]
     assert done == steps[:len(done)]
-    assert len(done) == {'which statements rest on code': 9, 'that it has just updated': 11, 'a correction': 14}.get(wrong, 16)
+    assert len(done) == {'which statements rest on code': 9, 'that it has just updated': 11, 'a correction': 14, 'only moved': 18}.get(wrong, 20)

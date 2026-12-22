@@ -31,6 +31,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -67,8 +68,8 @@ What to do, on a new branch from the main branch with nothing else in it. You ne
        - page: openwiki/orders.md      # new, in a page that is there or in one that you wrote
          statement: An order can be paid in parts.
          evidence: [src/orders.py#L40-L58]
-3. `wiki.py update <file>` does the rest. `deletePages: [...]` in the file deletes pages.
-4. Have a fresh agent run `wiki.py proof` and do what it says. Mend what it finds, and run `update` once more. Commit it after that.
+3. `wiki.py%(level)s update <file>` does the rest. `deletePages: [...]` in the file deletes pages.
+4. Have a fresh agent run `wiki.py%(level)s proof` and do what it says. Mend what it finds, and run `update` once more. Commit it after that.
 """
 PROOF = """\
 Check this part of a wiki against the code. You get the text that is new in its pages, the statements that are new or whose code
@@ -378,7 +379,15 @@ def commit_of(name):
 def at(commit, path):
     """What a file held in a commit, given by its full name, or nothing."""
     done = subprocess.run(['git', 'show', '--end-of-options', '%s:%s' % (commit, path)], capture_output=True)
+    if commit and done.returncode and not commit_of(commit):
+        raise lacking(commit)
     return done.stdout.decode('utf-8', 'surrogateescape') if commit and done.returncode == 0 else ''
+
+
+def lacking(commit):
+    return Failed('This clone lacks a commit that the wiki describes. Fetch it first: git fetch origin %s\n'
+                  'GitHub has it even if it was only in the branch of a pull request. If nobody has it any more, '
+                  'start with `begin update` instead, as docs/documentation.md says.' % commit)
 
 
 def claims_in(wiki, commit=None):
@@ -419,7 +428,8 @@ class Cited:
         whoever prints a line takes it from `lines`."""
         cited, known = CITED.fullmatch(evidence['resource']), LINES.fullmatch(evidence.get('version', ''))
         self.before = urllib.parse.unquote(evidence['resource'].removeprefix('repo://'))
-        self.path, self.changed, self.now, self.said, self.lines = self.before.split('#L')[0], True, None, '', []
+        self.path = urllib.parse.unquote(cited[1]) if cited else self.before
+        self.changed, self.now, self.said, self.lines = True, None, '', []
         if not cited or not known:  # a whole file, or something that this does not understand
             return
         first, last = int(cited[2]) - 1, int(cited[3] or cited[2])
@@ -483,12 +493,12 @@ def added(level, commit):
 
 def due(level, days):
     """Whether the wiki is due for an update, and what an agent has to know for it."""
+    which = {'level': '' if level == '.' else ' --level ' + shlex.quote(level)}  # in the commands that it names
     wiki = folder(level)
     last = read(wiki + '/.last-update.json')
     commit = commit_of(last.get('gitHead'))
     if not commit:
-        raise Failed('This clone lacks the commit of the last update. Fetch it first: git fetch origin %s\n'
-                     'GitHub has it even if it was only in the branch of a pull request.' % last.get('gitHead'))
+        raise lacking(last.get('gitHead'))
     known, cited = looked_up(wiki)
     pages, code, changed = {}, {}, {name: where for name, where in cited.items() if any(c.changed for c in where)}
     for name, where in changed.items():
@@ -503,8 +513,8 @@ def due(level, days):
     if not (changed or new):
         return 'Not due: ' + said
     if age < days and len(changed) < MANY:
-        return 'Not due: ' + said + '`wiki.py due 0` shows them all the same.\n'
-    parts = ['Due.\n\n', TODO, '\n', said] + ['\n%s\n%s' % (page, ''.join(lines)) for page, lines in sorted(pages.items())]
+        return 'Not due: ' + said + '`wiki.py%(level)s due 0` shows them all the same.\n' % which
+    parts = ['Due.\n\n', TODO % which, '\n', said] + ['\n%s\n%s' % (page, ''.join(lines)) for page, lines in sorted(pages.items())]
     parts += ['\n%s, for %s\n%s' % (path, ', '.join(dict.fromkeys(names)), text) for (path, text), names in sorted(code.items())]
     if new:
         parts.append('\nNew files, with their number of lines: %s\n' % ', '.join(new[:40] + ['and %d more' % (len(new) - 40)] * (len(new) > 40)))
