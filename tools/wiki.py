@@ -10,16 +10,20 @@
 Run it at the top of the repository.  `wiki.py --level <folder> <command>` is for the wiki of a part that has its own, in
 <folder>/openwiki.  The files are YAML, or JSON if PyYAML is missing, and `-` is the standard input.  The agent that calls this
 is the model: it reads and writes the pages itself, so no key is needed and nothing is sent anywhere else.
-Python 3.11 or later, git and Node.js 22.22 or later.  See docs/documentation.md.
+Linux or macOS, Python 3.11 or later, git and Node.js 22.22 or later.  See docs/documentation.md.
 """
 import contextlib
+import fcntl
+import glob
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
 import tomllib
+import urllib.parse
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'formats.toml'), 'rb') as versions:
     FORMATS = tomllib.load(versions)
@@ -29,6 +33,7 @@ FOLDER = 'openwiki'
 MANIFEST = 'manifest.ai-xf.yaml'
 WORKFLOW = '.github/workflows/openwiki-update.yml'
 CONFIG, IGNORE = '.openwiki.json', '.openwikiignore'
+SECTION = re.compile('<!-- OPENWIKI:START -->.*?<!-- OPENWIKI:END -->', re.S)  # what OpenWiki writes into the files for agents
 USAGE = {'begin': (0, 1), 'plan': (1, 1), 'next': (0, 0), 'submit': (1, 1), 'finish': (0, 0)}
 
 
@@ -44,6 +49,7 @@ class OpenWiki:
         settings = int(os.environ.get('GIT_CONFIG_COUNT') or 0)
         env = {**os.environ, 'OPENWIKI_TELEMETRY_DISABLED': '1', 'DO_NOT_TRACK': '1',  # or it reports each run to its makers
                'npm_config_ignore_scripts': 'true',  # nothing that it is made of runs anything while it is installed
+               'npm_config_before': FORMATS['openwiki']['before'],  # and all of it is at the version of that day
                'GIT_CONFIG_COUNT': str(settings + 1), 'GIT_CONFIG_KEY_%d' % settings: 'core.excludesFile', 'GIT_CONFIG_VALUE_%d' % settings: ignore}
         try:
             self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf-8', env=env)
@@ -97,39 +103,73 @@ def folder(level):
 
 
 def scope(level):
-    """The rules that show OpenWiki this level alone, and of a level below it only the README."""
+    """The rules that show OpenWiki this level alone, and of the levels right below it only the README.
+
+    A rule that shows something works only if nothing above it is hidden, as in .gitignore.  So they go down folder by folder."""
     name = os.path.basename(folder('.'))
-    marks = git('ls-files', '-co', '--exclude-standard', '--', *('*/%s/%s' % (name, mark) for mark in ('.last-update.json', '.run.json')))
-    others = sorted({os.path.dirname(os.path.dirname(mark)) for mark in marks.splitlines() if os.path.dirname(mark) != folder('.')} - {level})
+    marks = git('ls-files', '-z', '-co', '--exclude-standard', '--', *('*/%s/%s' % (name, mark) for mark in ('.last-update.json', '.run.json')))
+    others = sorted({os.path.dirname(os.path.dirname(mark)) for mark in marks.split('\0') if os.path.dirname(mark) not in ('', folder('.'))} - {level})
+    rules, above = [], ''
+    for part in [] if level == '.' else level.split('/'):
+        rules += [above + '/*', '!%s/%s' % (above, part)]
+        above += '/' + part
     below = [o for o in others if level == '.' or o.startswith(level + '/')]
-    return ([] if level == '.' else ['/*', '!/' + level]) + [rule for o in below for rule in ('/' + o, '!/%s/README.md' % o)]
+    return rules + [rule for o in below if not any(o.startswith(b + '/') for b in below) for rule in ('/%s/*' % o, '!/%s/README.md' % o)]
+
+
+def content(path):
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding='utf-8', errors='surrogateescape', newline='') as f:
+        return f.read()
+
+
+def write(path, text):
+    """Make a file hold this text, or be gone if there is none."""
+    if text is not None:
+        with open(path, 'w', encoding='utf-8', errors='surrogateescape', newline='') as f:
+            f.write(text)
+    elif os.path.exists(path):
+        os.remove(path)
+
+
+def put_back(note):
+    """Give the files that a level changed what they held before, except one that somebody else has changed since."""
+    for path, (before, ours) in json.loads(content(note) or '{}').items():
+        now = content(path)
+        if now is not None and (now == ours or path not in (CONFIG, IGNORE) and
+                                SECTION.sub('', now).strip() == SECTION.sub('', before or '').strip()):
+            write(path, before)
+    write(note, None)
 
 
 @contextlib.contextmanager
 def scoped(level):
-    """OpenWiki knows one wiki for each repository.  Point it at this level while it runs, and put back what was there."""
-    rules, wiki = scope(level), folder(level)
-    kept = {}
-    for path in ([IGNORE] if rules else []) + ([CONFIG, 'AGENTS.md', 'CLAUDE.md'] if level != '.' else []):
-        kept[path] = None
-        if os.path.isfile(path):
-            with open(path, 'rb') as f:
-                kept[path] = f.read()
-    try:
-        if rules:
-            with open(IGNORE, 'wb') as f:  # the repository's own rules come last, so that they win
-                f.write('\n'.join([*rules, '']).encode() + (kept[IGNORE] or b''))
+    """OpenWiki knows one wiki for each repository.  Point it at this level while it runs, and put back what was there.
+
+    What was there is first noted in git's own folder.  If this is killed, the next command puts it back from there."""
+    own = git('rev-parse', '--absolute-git-dir')
+    note = os.path.join(own, 'wiki-level.json')
+    with open(os.path.join(own, 'wiki.lock'), 'w', encoding='utf-8') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as e:
+            raise Failed('Another command of wiki.py is still at work in this checkout.') from e
+        put_back(note)
+        rules, new = scope(level), {}
+        if rules:  # the repository's own rules come last, so that they win
+            new[IGNORE] = '\n'.join([*rules, '']) + (content(IGNORE) or '')
         if level != '.':
-            with open(CONFIG, 'w', encoding='utf-8') as f:
-                json.dump({'wikiDirectory': wiki}, f)
-        yield
-    finally:
-        for path, content in kept.items():
-            if content is not None:
-                with open(path, 'wb') as f:
-                    f.write(content)
-            elif os.path.exists(path):
-                os.remove(path)
+            new.update({CONFIG: json.dumps({'wikiDirectory': folder(level)}), 'AGENTS.md': None, 'CLAUDE.md': None})
+        write(note + '.new', json.dumps({path: (content(path), ours) for path, ours in new.items()}))
+        os.replace(note + '.new', note)
+        try:
+            for path, ours in new.items():
+                if ours is not None:
+                    write(path, ours)
+            yield
+        finally:
+            put_back(note)
 
 
 def slug(text):
@@ -144,33 +184,61 @@ def id_of(text):
 
 
 def give_id(page, wiki):
-    """Give a page the permanent id that AI-XF asks for.  An id that the page has, or had in the last commit, stays."""
+    """Give a page the permanent id that AI-XF asks for.  The one that it had in the last commit stays, whatever it says now."""
     with open(page, encoding='utf-8') as f:
         text = f.read()
-    if id_of(text) or not text.startswith('---\n'):
+    if not text.startswith('---\n'):
         return
-    name = id_of(git('show', 'HEAD:' + page)) or slug(os.path.relpath(page, wiki)[:-len('.md')])
-    with open(page, 'w', encoding='utf-8') as f:
-        f.write('---\nid: %s\n' % name + text[len('---\n'):])
+    now = id_of(text)
+    name = id_of(git('show', 'HEAD:' + page)) or now or slug(os.path.relpath(page, wiki)[:-len('.md')])
+    taken = [path for path in glob.glob(glob.escape(wiki) + '/**/*.md', recursive=True)
+             if os.path.normpath(path) != os.path.normpath(page) and id_of(content(path) or '') == name]
+    if not name or taken:
+        raise Failed('%s needs an `id` of its own at its top: %s.' % (page, '%s has the id %s already' % (taken[0], name) if taken else 'its name gives none'))
+    if now != name:
+        top, end, rest = text[len('---\n'):].partition('---\n')
+        with open(page, 'w', encoding='utf-8') as f:
+            f.write('---\nid: %s\n' % name + re.sub(r'(?m)^id:.*\n', '', top) + end + rest)
+
+
+def repository():
+    """The owner and the name of this repository, and whether GitHub says that it is still called that.
+
+    The address of a clone can hold an old name, which GitHub sends on, and also a password, which must not get anywhere."""
+    url = git('remote', 'get-url', 'origin')
+    url = urllib.parse.urlsplit(url if '://' in url else 'ssh://' + url.replace(':', '/', 1))
+    parts = [part for part in re.sub(r'(\.git)?/*$', '', url.path.split('@')[-1]).split('/') if part][-2:]
+    if url.hostname != 'github.com' or len(parts) != 2:
+        return parts, False
+    try:
+        done = subprocess.run(['gh', 'api', 'repos/' + '/'.join(parts)], capture_output=True, text=True)
+        return json.loads(done.stdout)['full_name'].split('/'), True
+    except (OSError, ValueError, KeyError, TypeError):
+        return parts, False
 
 
 def write_manifest(wiki, level):
-    """AI-XF's description of the whole wiki.  In one that is there only the version moves: the namespace must never change."""
+    """AI-XF's description of the whole wiki, and what to know about a new one.  In one that is there only the version moves: the
+    namespace must never change."""
     path = os.path.join(wiki, MANIFEST)
     if os.path.exists(path):
         with open(path, encoding='utf-8') as f:
             text = f.read()
         with open(path, 'w', encoding='utf-8') as f:
             f.write(re.sub(r'(?m)^ai-xf:.*$', 'ai-xf: "%s"' % AI_XF, text))
-        return
-    parts = re.split('[/:]', re.sub(r'(\.git)?/*$', '', git('remote', 'get-url', 'origin')))[-2:]
+        return {}
+    parts, sure = repository()
     below = '' if level == '.' else '-' + level
-    name = slug((slug(parts[-1]) or os.path.basename(os.getcwd())) + below)
+    name = slug((slug(parts[-1]) if parts else '') + below) or slug(os.path.basename(os.getcwd()) + below)
+    space = slug('-'.join(parts) + below) or name
     with open(path, 'w', encoding='utf-8') as f:
-        f.write('ai-xf: "%s"\nname: %s\nnamespace: %s\nconformance: 2\n' % (AI_XF, name, slug('-'.join(parts) + below) if parts[-1] else name))
+        f.write('ai-xf: "%s"\nname: %s\nnamespace: %s\nconformance: 2\n' % (AI_XF, name, space))
+    return {'namespace': space, 'look': 'The namespace in %s must never change after the first merge. %s' % (
+        path, 'GitHub confirmed the name of the repository.' if sure else 'It is from the address of this clone, so correct it if the repository was renamed.')}
 
 
 def read(path):
+    """The names and values in a file."""
     try:
         if path == '-':
             text = sys.stdin.read()
@@ -178,14 +246,18 @@ def read(path):
             with open(path, encoding='utf-8') as f:
                 text = f.read()
         try:
-            return json.loads(text)
+            found = json.loads(text)
         except ValueError:
             import yaml
-            return yaml.safe_load(text)
-    except (OSError, ImportError) as e:
+            try:
+                found = yaml.safe_load(text)
+            except yaml.YAMLError as e:
+                raise Failed('%s: %s' % (path, e)) from e
+    except (OSError, ImportError, ValueError) as e:
         raise Failed('%s: %s' % (path, e)) from e
-    except yaml.YAMLError as e:
-        raise Failed('%s: %s' % (path, e)) from e
+    if not isinstance(found, dict):
+        raise Failed('%s holds no names with values, such as `pages:` or `claims:`.' % path)
+    return found
 
 
 def ignored(path):
@@ -233,8 +305,7 @@ def run(server, command, args, level):
         return server.call('submit_plan', runId=run_id, **read(args[0]))
     if command == 'finish':
         answer = server.call('finish', runId=run_id)
-        write_manifest(wiki, level)
-        return answer
+        return {**answer, **write_manifest(wiki, level)}
     answer = server.call('next_page', runId=run_id)
     if command == 'submit':
         if 'job' not in answer:
@@ -270,4 +341,5 @@ def main(argv, server=('npx', '-y', OPENWIKI, 'mcp', '--host', 'coding-agent')):
 
 
 if __name__ == '__main__':
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so that what a level changed is put back
     main(sys.argv[1:])

@@ -1,9 +1,11 @@
 # The formats of documentation and the programs that write and check them, each at its latest version.
 # tools/formats.py writes this file. tools/wiki.py and the check `docs` read it.
+# `before` is when that version came out. What the program is made of is taken as it was then, so it does not change either.
 
 [openwiki]
 npm = "openwiki"
 version = "0.11.0"
+before = "2026-12-20T20:46:26.739Z"
 
 [okf]
 validator = "open-knowledge-format/open-knowledge-format/dfef2d1572aba0f9a1b7d305f6cf02836b62cce1/skills/okf-generate/scripts/validate.py"

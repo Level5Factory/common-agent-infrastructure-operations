@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       news: ${{ steps.update.outputs.news }}
+      tried: ${{ steps.update.outputs.tried }}
       result: ${{ steps.try.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,6 +35,7 @@ jobs:
         run: |
           python3 tools/formats.py update > "$RUNNER_TEMP/news" # on its own, so that the step fails when this does
           echo "news=$(paste -sd ';' "$RUNNER_TEMP/news" | sed 's/;/; /g')" | tee -a "$GITHUB_OUTPUT"
+          echo "tried=$(git hash-object tools/formats.toml)" >> "$GITHUB_OUTPUT"
       - id: try
         if: steps.update.outputs.news != ''
         continue-on-error: true
@@ -54,6 +56,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           NEWS: ${{ needs.try.outputs.news }}
+          TRIED: ${{ needs.try.outputs.tried }}
           RESULT: ${{ needs.try.outputs.result }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -62,9 +65,13 @@ jobs:
             echo "::notice::An earlier proposal is still there. Merge it, or close it and delete its branch."
             exit 0
           fi
+          python3 tools/formats.py update # again, so that nothing from the job that ran the new programs gets in here
+          if [ "$(git hash-object tools/formats.toml)" != "$TRIED" ]; then
+            echo "::error::Something else came out since the trial, so nothing is proposed. Start this workflow again."
+            exit 1
+          fi
           branch="formats-$GITHUB_RUN_ID"
           git switch -qc "$branch"
-          python3 tools/formats.py update
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -qam "Documentation formats: $NEWS"

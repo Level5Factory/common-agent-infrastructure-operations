@@ -27,12 +27,12 @@ A repository describes only itself. What concerns another one goes there.
 
 ## Write the wiki
 
-[`tools/wiki.py`](../tools/wiki.py) runs OpenWiki from inside a coding agent. The agent reads the code and writes the pages itself. It needs Python 3.11, PyYAML, git and Node.js 22.22 or later, and no key. (Without PyYAML it takes JSON.)
+[`tools/wiki.py`](../tools/wiki.py) runs OpenWiki from inside a coding agent. The agent reads the code and writes the pages itself. It needs Linux or macOS (or WSL), Python 3.11, PyYAML, git and Node.js 22.22 or later, and no key. (Without PyYAML it takes JSON.)
 
 Start on a new branch from your main branch, with nothing else in it, because OpenWiki remembers the commit that it described. Run everything at the top of the repository. `COMMON` stands for the folder where you have this repository.
 
 1. **Start:** `python3 COMMON/tools/wiki.py begin`. If a run was interrupted, this goes on with it.
-2. **Plan.** Read the code first. Then hand in the pages with `wiki.py plan plan.yaml`. Choose them by subject, not by folder, and always include the quickstart. A small repository needs 3 to 6 pages.
+2. **Plan.** Read the code first. Then hand in the pages with `wiki.py plan plan.yaml`. Choose them by subject, not by folder, and always include the quickstart. A small repository needs 3 to 6 pages, and one that is almost empty fewer.
 
    ```yaml
    pages:
@@ -58,11 +58,11 @@ Start on a new branch from your main branch, with nothing else in it, because Op
 
    Keep both files outside of the repository, or OpenWiki takes them for source. `-` stands for the standard input.
 
-4. **Finish:** `wiki.py finish`.
+4. **Finish:** `wiki.py finish`. The first time, it prints the `namespace` of the wiki. Check it now, because it [must not change later](#merging-it).
 5. **Say what the wiki is about.** Add a `title`, a `description` and a `license` under `okf_version` in `openwiki/index.md`. They stay when the index is written again.
 6. **Check:** `python3 COMMON/actions/check/check.py docs`, after `git add`.
 
-A page starts like this. OpenWiki adds `generated`, `verified` and `sources`, and the tool adds the `id`. Never change an id, even if the page moves.
+A page starts like this. OpenWiki adds `generated`, `verified` and `sources`, and the tool adds the `id`. Never change an id, even if the page moves. If a page has another id than in the last commit, the tool puts the old one back.
 
 ```yaml
 ---
@@ -98,7 +98,8 @@ A level is there as soon as it has a wiki. No file lists them.
 
 - Put `--level` first in every command: `wiki.py --level research begin`. Without it, you write the wiki of the whole.
 - Start with the lowest level and go up. The one above then describes its parts from their finished wikis, and does not read their code again.
-- Each level sees its own files, and the `README.md` of the levels below it. A change in one level leaves the others as they are.
+- Each level sees its own files, and the `README.md` of the levels right below it. A change in one level leaves the others as they are.
+- With `--level`, the tool changes OpenWiki's settings for the length of one command. If a command is killed in the middle, the next one puts them back. In one checkout only one command runs at a time.
 - Link up and down on each quickstart, with the full address, because OpenWiki knows only one wiki at a time and would call a relative link broken. The name of another wiki is the `namespace` in its `manifest.ai-xf.yaml`:
 
   ```yaml
@@ -136,7 +137,7 @@ Do not use the scheduled workflow that OpenWiki offers. It runs a model of its o
 
 - The first run adds a section about the wiki to `AGENTS.md`, between `<!-- OPENWIKI:START -->` and `<!-- OPENWIKI:END -->`. It touches nothing outside of these marks. A person merges that change, because the file tells agents how to work. If a part of your `AGENTS.md` is copied from elsewhere, keep this section outside of it. The levels below the top add nothing.
 - A new wiki has more lines than [review and merge](review-and-merge.md) merges by itself, so a person merges it.
-- `manifest.ai-xf.yaml` gives the wiki its `namespace`, which other wikis use to link to it: the owner, the repository and the level, such as `acme-shop-research`. Look at it before the first merge, because it must never change after that.
+- `manifest.ai-xf.yaml` gives the wiki its `namespace`, which other wikis use to link to it: the owner, the repository and the level, such as `acme-shop-research`. It must never change after the first merge. The tool asks GitHub, through `gh`, what the repository is called now, because a clone can still have an old name. If it says that it could not ask, look yourself.
 - The [check action](checks.md) has a kind `docs`. It runs the validators of OKF and AI-XF on every folder that says it has one of these formats. A repository without any passes.
 
 ## New versions
@@ -144,6 +145,8 @@ Do not use the scheduled workflow that OpenWiki offers. It runs a model of its o
 Once a week, [a workflow here](../.github/workflows/formats.yml) looks for newer versions. If there is one, it writes a small wiki with it, runs the check, and opens a pull request that says how that went. You get the new versions when you move to a newer commit of this repository. Your repositories need no schedule of their own.
 
 `wiki.py begin update` then brings the wiki to the new version at its next update.
+
+The version of OpenWiki also fixes what OpenWiki itself is made of: `before` in the file is the moment when that version came out, and npm takes nothing newer.
 
 To look at once, run `python3 tools/formats.py update` and then `python3 tools/formats.py try`.
 

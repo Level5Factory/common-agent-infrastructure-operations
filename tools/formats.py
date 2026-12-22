@@ -44,7 +44,9 @@ def head(repository):
 def latest(entry):
     """The same entry at the version that its makers now offer."""
     if 'npm' in entry:
-        return {**entry, 'version': json.loads(get('https://registry.npmjs.org/%s/latest' % entry['npm']))['version']}
+        package = json.loads(get('https://registry.npmjs.org/' + entry['npm']))
+        version = package['dist-tags']['latest']
+        return {'npm': entry['npm'], 'version': version, 'before': package['time'][version]}
     owner, name, _, path = entry['validator'].split('/', 3)
     base = '%s/%s/%s/' % (owner, name, head(owner + '/' + name))
     version = re.search(r'\*\*Version:?(?:\*\*)?\s*(\d+(?:\.\d+)*)', get(RAW + base + 'SPEC.md').decode())
