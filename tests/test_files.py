@@ -62,11 +62,12 @@ def test_the_guides_name_every_setting_and_every_link_leads_somewhere():
             assert os.path.exists(os.path.join(os.path.dirname(path), link)), '%s: %s' % (path, link)
 
 
-@pytest.mark.parametrize('action, guide', [('review', 'review-and-merge'), ('merge', 'review-and-merge'), ('check', 'checks')])
+@pytest.mark.parametrize('action, guide', [('review', 'review-and-merge'), ('merge', 'review-and-merge'), ('check', 'checks'), ('budget', 'budget')])
 def test_the_guide_names_every_setting_of_these_actions(action, guide):
     inputs = yaml.safe_load(read('%s/actions/%s/action.yml' % (ROOT, action)))['inputs']
     guide = read('%s/docs/%s.md' % (ROOT, guide))
-    secrets = {'claude-code-oauth-token': 'CLAUDE_CODE_OAUTH_TOKEN', 'anthropic-api-key': 'ANTHROPIC_API_KEY'}
+    secrets = {'claude-code-oauth-token': 'CLAUDE_CODE_OAUTH_TOKEN', 'anthropic-api-key': 'ANTHROPIC_API_KEY',
+               'github-token': 'BILLING_TOKEN', 'anthropic-admin-key': 'ANTHROPIC_ADMIN_KEY', 'settings': '.github/budgets.toml'}
     assert not [name for name in inputs if '`%s`' % secrets.get(name, name) not in guide]
 
 
