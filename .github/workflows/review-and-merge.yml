@@ -54,8 +54,7 @@ jobs:
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           effort: medium
-          light: | # the pages of the wiki, which no agent takes orders from
-            *openwiki/quickstart.md
+          light: | # what the wiki's tool writes, but not the page that agents read first
             *openwiki/index.md
             *openwiki/*/*.md
             *openwiki/manifest.ai-xf.yaml
