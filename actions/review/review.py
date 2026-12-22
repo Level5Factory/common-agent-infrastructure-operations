@@ -8,6 +8,7 @@
     SPEC                                                  patterns of files that belong to the spec, one on each line (prepare)
     HAS_KEY                                               `true` when there is a key to call Claude with (prepare)
     REVIEW                                                the answer, as JSON (publish)
+    LOG                                                   the file in which Claude Code kept what happened (publish)
     GH_TOKEN                                              reads issues (prepare), writes to the pull request (publish)
 
 Both set the output `verdict`: `none` when there is no key, and otherwise `approve` or `changes`.  An answer that is missing
@@ -102,6 +103,16 @@ def comment(verdict, review):
     return '\n'.join(lines)
 
 
+def refusal():
+    """What Claude Code gave as the reason, if it ended with an error, such as a key that is not valid."""
+    try:
+        with open(os.environ.get('LOG') or os.devnull, encoding='utf-8') as f:
+            last = [m for m in json.load(f) if m['type'] == 'result'][-1]
+        return quiet(last['result'])[:300] if last['is_error'] else None
+    except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+        return None
+
+
 def publish():
     pull = pull_request()
     try:
@@ -111,7 +122,8 @@ def publish():
         text = comment(verdict, review)
     except (ValueError, TypeError, KeyError):
         output('verdict', 'changes')
-        sys.exit('The review gave no answer that can be used, so this does not count as approved. Run the job again.')
+        sys.exit('::error title=Not reviewed::The review gave no answer that can be used, so this does not count as approved. '
+                 'Run the job again once that is solved. The reason: %s' % (refusal() or 'see the log of the step before.'))
     print(text)
     output('verdict', verdict)
     done = subprocess.run(['gh', 'api', 'repos/%s/pulls/%d/reviews' % (os.environ['GITHUB_REPOSITORY'], pull['number']),

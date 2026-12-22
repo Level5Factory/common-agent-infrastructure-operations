@@ -125,6 +125,21 @@ def test_an_answer_that_is_missing_or_broken_is_no_approval(pull, monkeypatch, a
     assert out == 'verdict=changes\n' and 'no answer' in ended and posts == []
 
 
+@pytest.mark.parametrize('log, said', [
+    ([{'type': 'system'}, {'type': 'result', 'is_error': True, 'result': 'Invalid API key\n· Fix it'}], 'The reason: Invalid API key · Fix it'),
+    ([{'type': 'result', 'is_error': False, 'result': 'All good.'}], 'The reason: see the log'),
+    ([{'type': 'result', 'is_error': True}], 'The reason: see the log'),
+    ([], 'The reason: see the log'),
+    (None, 'The reason: see the log'),
+])
+def test_when_claude_could_not_answer_the_reason_is_given(pull, monkeypatch, log, said):
+    if log is not None:
+        (pull.tmp / 'log.json').write_text(json.dumps(log))
+    monkeypatch.setenv('LOG', str(pull.tmp / 'log.json') if log is not None else '')
+    out, ended, posts = publish(pull, monkeypatch, '')
+    assert out == 'verdict=changes\n' and said in ended and posts == []
+
+
 def test_a_review_that_cannot_be_posted_still_counts(pull, monkeypatch, capsys):
     pull.answer('repos/example/project/pulls/5/reviews', 'down')
     out, ended, _ = publish(pull, monkeypatch, FINE)

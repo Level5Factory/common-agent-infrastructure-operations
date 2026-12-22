@@ -70,10 +70,12 @@ runs:
           --json-schema '{"type":"object","additionalProperties":false,"required":["verdict","summary","findings"],"properties":{"verdict":{"enum":["approve","changes"]},"summary":{"type":"string","description":"What the change does and why this is the verdict, in one to three sentences"},"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["severity","path","line","text"],"properties":{"severity":{"enum":["blocking","minor"]},"path":{"type":"string"},"line":{"type":"integer","description":"0 when it is about the whole file"},"text":{"type":"string"}}}}}}'
           ${{ inputs.model != '' && format('--model {0}', inputs.model) || '' }}
     - id: publish
-      if: steps.prepare.outputs.verdict != 'none'
+      # also when Claude could not answer, to say why
+      if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.prepare.outputs.verdict != 'none' }}
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
         REVIEW: ${{ steps.claude.outputs.structured_output }}
+        LOG: ${{ steps.claude.outputs.execution_file }}
         SCRIPT: ${{ github.action_path }}/review.py
       run: python3 "$SCRIPT" publish
