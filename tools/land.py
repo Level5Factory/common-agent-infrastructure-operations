@@ -117,12 +117,13 @@ def left_undone(repo, pull, workflow, parts):
     for words, posted in marked(repo, pull['number'], THEIRS):
         if (posted['user'] or {}).get('login') != review.BOT or len(words) < 2:
             continue
-        verdict, _, *name = words
-        if verdict == 'changes' and stands(name[0] if name else '', posted['commit_id'], parts, commit):
+        verdict, _, *names = words
+        if verdict == 'changes' and stands(names[0] if names else '', posted['commit_id'], parts, commit):
             raise Leave('A workflow has refused exactly this: %s. Mend what it found, or say in the description why that is wrong or what is different now.' % posted['html_url'])
-        if verdict == 'approve' and last and posted['commit_id'] == commit and posted['submitted_at'] >= last['run_started_at']:
-            if name in ([], [review.name_of(parts)]):  # another description needs another review.  An older version of the action gives no name
-                approved = approved or posted['html_url']
+        # another description or other rules need another review, and an older version of the action does not say what it read
+        read = names == [review.name_of(parts), review.held_to(parts, pull['base']['ref'])]
+        if verdict == 'approve' and read and last and posted['commit_id'] == commit and posted['submitted_at'] >= last['run_started_at']:
+            approved = approved or posted['html_url']
     return last and last['id'], approved
 
 
@@ -170,7 +171,7 @@ def ready(repo, pull, settings, options, parts, digest, ends):
         why.append(str(e))
     code = hashlib.sha256(json.dumps([repo, number, why]).encode()).hexdigest()[:8]
     if why and options.agreed != code:
-        raise Leave('%s Once a person has said yes to exactly that, add --agreed %s.' % (' '.join(why), code))
+        raise Leave('%s Once a person has said yes to exactly that, add this: --agreed %s' % (' '.join(why), code))
 
 
 def may_push(repo, login, known={}):

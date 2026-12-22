@@ -88,7 +88,7 @@ def repo(box, capsys, monkeypatch):
 
 
 def code(said):
-    return re.search(r'--agreed ([0-9a-f]{8})\.\n$', said)[1]
+    return re.search(r'--agreed ([0-9a-f]{8})\n$', said)[1]
 
 
 def settings(repo, text):
@@ -210,9 +210,11 @@ def test_a_commit_status_is_a_check_too(repo):
 
 
 def by_workflow(repo, verdict, at='2030-01-02T10:03:00Z', login='github-actions[bot]', commit=None, name=None):
-    """A review that the workflow posted.  `name` is that of the change; by default the one of the change as it is now."""
+    """A review that the workflow posted.  `name` is what the mark says it read; by default the change and the rules as they are now."""
     pull = {'head': {'sha': repo.box.head}, 'base': {'ref': 'main'}, 'number': 5}
-    name = land.review.name_of(land.material('example/project', pull, land.DEFAULTS)[0]) if name is None else name
+    if name is None:
+        parts = land.material('example/project', pull, land.DEFAULTS)[0]
+        name = '%s %s' % (land.review.name_of(parts), land.review.held_to(parts, 'main'))
     repo.box.reviews.append({'user': {'login': login}, 'body': 'So.\n<!-- claude-review: %s d %s-->' % (verdict, name and name + ' '), 'html_url': 'https://example.com/2',
                              'state': 'COMMENTED', 'commit_id': commit or repo.box.head, 'submitted_at': at})
 
@@ -228,21 +230,30 @@ def test_nothing_is_reviewed_twice_where_a_workflow_reviews(repo, ended, posted,
     assert said in repo('start', fails=True) and not repo.posts()
 
 
-@pytest.mark.parametrize('name', [None, ''])
-def test_a_session_merges_what_the_workflow_approved_and_left_open(repo, name):
+def test_a_session_merges_what_the_workflow_approved_and_left_open(repo):
     repo.push([('uv.lock', 'x\n')], workflow='success')
-    by_workflow(repo, 'approve', name=name)
+    by_workflow(repo, 'approve')
     first = repo('finish', fails=True)
     assert 'It changes uv.lock' in first and not repo.merges()
     assert 'Merged' in repo('finish', '--agreed', code(first)) and not repo.posts()
 
 
-@pytest.mark.parametrize('what, said', [('description', 'No review of'), ('commit', 'No review of'), ('refusal', 'The review asked for changes')])
+@pytest.mark.parametrize('what, said', [('refusal', 'The review asked for changes')] + [(what, 'No review of') for what in (
+    'description', 'commit', 'rule', 'branch', 'version')])
 def test_an_approval_by_the_workflow_counts_only_for_what_it_read(repo, what, said):
     repo.push([('a.txt', 'three\n')], workflow='failure' if what == 'refusal' else 'success')
     if what == 'refusal':
         assert 'asked for changes' in repo('finish', repo.review({**FINE, 'verdict': 'changes'}), fails=True)
-    by_workflow(repo, 'approve')
+    by_workflow(repo, 'approve', name='' if what == 'version' else None)  # an older version of the action gives none
+    if what == 'rule':
+        repo.box.sh('git', 'checkout', '-q', 'main')
+        newer = repo.box.commit('stricter', **{'AGENTS.md': 'Never greet.\n'})
+        repo.box.push('main')
+        repo.box.answer('%s/compare/main...%s' % (R, repo.box.head), {'base_commit': {'sha': newer}, 'merge_base_commit': {'sha': repo.box.base}})
+    if what == 'branch':
+        repo.box.sh('git', 'push', '-q', 'origin', 'main:dev')
+        repo.box.pull['base'] = {'ref': 'dev'}
+        repo.box.answer('%s/compare/dev...%s' % (R, repo.box.head), {'base_commit': {'sha': repo.box.base}, 'merge_base_commit': {'sha': repo.box.base}})
     if what == 'description':
         repo.box.answer(R + '/issues/5', {'title': 'Greet twice', 'body': 'Closes #7'})
     if what == 'commit':
@@ -281,7 +292,7 @@ def test_a_refusal_of_this_commit_stands_even_if_the_lines_around_the_change_are
     repo.push([('a.txt', 'three\n')])
     by_workflow(repo, 'changes')
     review = repo.box.reviews[0]
-    review['body'] = re.sub('-[0-9a-f]{16} -->', '-%s -->' % ('0' * 16), review['body'])
+    review['body'] = re.sub('-[0-9a-f]{16} ', '-%s ' % ('0' * 16), review['body'])
     assert 'refused exactly this' in repo('start', fails=True)
     repo.push([])
     assert repo('start')

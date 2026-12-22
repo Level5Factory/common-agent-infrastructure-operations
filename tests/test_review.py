@@ -24,7 +24,7 @@ def pull(box, monkeypatch):
 
     def describe(body):
         box.answer('repos/example/project/issues/5', {'title': 'Greet', 'body': body})
-    event = {'pull_request': {'number': 5, 'title': 'Old', 'body': 'Closes #404', 'head': {'sha': head}}, 'repository': {'private': False}}
+    event = {'pull_request': {'number': 5, 'title': 'Old', 'body': 'Closes #404', 'head': {'sha': head}, 'base': {'ref': 'main'}}, 'repository': {'private': False}}
     (box.tmp / 'event.json').write_text(json.dumps(event))
     describe(None)
     (box.tmp / 'output').write_text('')
@@ -325,6 +325,12 @@ def test_a_change_keeps_its_name_when_only_the_branch_that_it_goes_into_moves_on
     assert name(picture) != name(picture.replace('1..2', '1..3')) and name('old mode 100644\nnew mode 100755\n') != name('')
     assert name(change) != name(change.replace('+three\n 4\n', ' 4\n+three\n'))  # the same line in another place
     assert len({name(change), name(change.replace('+three', '+four')), name(change.replace('b/a', 'b/c')), name(change, '# Wave')}) == 4
+
+
+def test_the_mark_says_what_the_change_was_held_to(digest):
+    rules = {'rules/REVIEW.md': 'Be strict.\n', 'rules/lib/AGENTS.md': 'Test it.\n'}
+    assert digest.split()[2] == rv.held_to({'changes.diff': 'x', **rules}, 'main') != rv.held_to(rules, 'dev')
+    assert len({rv.held_to(parts, 'main') for parts in (rules, {**rules, 'rules/REVIEW.md': ''}, {**rules, 'spec/a.md': ''})}) == 3
 
 
 def test_but_an_approval_is_not_remembered_because_a_pushed_workflow_could_post_one(pull, digest):

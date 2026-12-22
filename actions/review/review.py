@@ -292,6 +292,12 @@ def name_of(parts):
     return '-'.join(hashlib.sha256(text.encode()).hexdigest()[:16] for text in (parts['pull-request.md'], '\n'.join(lines)))
 
 
+def held_to(parts, branch):
+    """A name for what a change is held to: the rules, the spec, and the branch that it goes into."""
+    known = [branch, sorted((name, text) for name, text in parts.items() if name.startswith(('rules/', 'spec/')))]
+    return hashlib.sha256(json.dumps(known).encode()).hexdigest()[:16]
+
+
 def shown(parts):
     """The parts as the reviewer gets them: without what only a program can read, in the files that GENERATED names."""
     def shorten(run):
@@ -332,7 +338,7 @@ def prepare():
         output('verdict', 'changes')
         sys.exit('::error title=Reviewed before::Claude has asked for changes in exactly this already: %s. Push a commit, or change the '
                  'description and run the job again, to have it reviewed again.' % before)
-    output('digest', digest + ' ' + name_of(parts))
+    output('digest', ' '.join((digest, name_of(parts), held_to(parts, pull['base']['ref']))))
     # Take the rest out of sight, unless it has changes of its own. `git sparse-checkout disable` brings it back
     git('sparse-checkout', 'set', '--no-cone', '!/*')
     left = [f for f in git('ls-files', '-z').split('\0') if f and shows(f)]
