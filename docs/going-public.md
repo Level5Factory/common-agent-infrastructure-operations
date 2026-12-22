@@ -15,6 +15,8 @@ A review on GitHub is none of the three, because it comes after the push.
 - What a workflow writes by itself, such as a review by a model or a weekly report. Nobody can read that first, so there [the guard alone decides](#what-a-workflow-writes-by-itself).
 - What a workflow prints. In a public repository [everybody can see the logs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility). So before you push a workflow, or a script that one runs, ask what it could print.
 
+How you guard your private terms is no secret, and neither is the name of a setting or of a secret that holds them, such as `PRIVATE_TERMS`. The list, its terms and what a search with them finds are private.
+
 When in doubt, it is private. What is public already, such as a quote from the same repository, needs no second check.
 
 ## Keep it cheap

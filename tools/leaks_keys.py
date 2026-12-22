@@ -13,12 +13,13 @@ LOOKS = {  # whose, what stands in each of them, so that a text without it costs
     'Groq': (('gsk_',), r'gsk_[A-Za-z0-9]{40,}'),
     'Google': (('AIza', 'GOCSPX-', 'ya29.'), r'AIza[\w-]{35}(?![\w-])|GOCSPX-[\w-]{28}|ya29\.[\w-]{60,}'),
     'Cursor': (('key_',), r'key_[0-9a-f]{64}\b'),
-    'Hugging Face': (('hf_', 'api_org_'), r'(?:hf|api_org)_[A-Za-z]{34,}\b'),
+    'Hugging Face': (('hf_', 'api_org_'), r'(?:hf|api_org)_[A-Za-z0-9]{34,}\b'),
     'Perplexity': (('pplx-',), r'pplx-[A-Za-z0-9]{40,}'),
     'Replicate': (('r8_',), r'r8_[A-Za-z0-9]{37}'),
     'LangSmith': (('lsv2_',), r'lsv2_(?:pt|sk)_[0-9a-f]{32}_[0-9a-f]{10}'),
     'Tavily': (('tvly-',), r'tvly-[\w-]{32,}'),
-    'AWS': (('AKIA', 'ASIA', 'ABIA', 'ACCA', 'ABSK'), r'(?:AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b|ABSK[A-Za-z0-9+/]{100,}'),
+    'AWS': (('AKIA', 'ASIA', 'ABIA', 'ACCA', 'ABSK', 'ecret', 'SECRET'),
+            r'(?:AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b|ABSK[A-Za-z0-9+/]{100,}|(?i:(?:aws)?secret[_-]?(?:access[_-]?)?key)["\']?\s{0,9}(?:=>|[=:,])?\s{0,9}["\']?[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])'),
     'Azure': (('AccountKey=', 'SharedAccessKey=', 'Q~'), r'(?:AccountKey|SharedAccessKey)=[A-Za-z0-9+/]{40,}={0,2}|[\w.~]{3}\dQ~[\w.~-]{31,34}(?![\w.~-])'),
     'Slack': (('xox', 'xapp-', 'hooks.slack.com'), r'xox[a-eoprs]-[\w%-]{20,}|xapp-\d-[\w-]{20,}|hooks\.slack\.com/(?:services|workflows|triggers)/[\w/]{30,}'),
     'Discord': (('/api/webhooks/', '.'), r'discord(?:app)?\.com/api/webhooks/\d{15,}/[\w-]{50,}|[MNO][A-Za-z0-9]{23,27}\.[\w-]{6}\.[\w-]{27,40}(?![\w-])'),
@@ -59,7 +60,7 @@ LOOKS = {  # whose, what stands in each of them, so that a text without it costs
         ('PRIVATE KEY', 'Private-Lines:', 'AGE-SECRET-KEY-1', '"kty"'),
         r'-----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----(?:(?:\s|\\[nr])*+(?:\w[\w-]*+: (?:(?!\\[nr]).)*+(?:\s|\\[nr])++)*+[A-Za-z0-9+/]{16,}|(?:[\s"\'`#+*>|,;/]|\\[nr\\])*+[A-Za-z0-9+/]{40,})'
         r'|Private-Lines: \d+\s+[A-Za-z0-9+/=]{16,}|AGE-SECRET-KEY-1[A-Z0-9]{50,}|"kty"\s*:\s*"\w{2,3}"[^{}]{0,4000}"d"\s*:\s*"[\w-]{30,}"|"d"\s*:\s*"[\w-]{30,}"[^{}]{0,4000}"kty"'),
-    'a password in an address': (('://',), r'://[^\s/:@"\'<>]*:(?!\\*\$\{?\w+\}?@|\\*\$?\{|\*+@)[^\s/:@"\'<>]{6,}@[\w.-]+')}
+    'a password in an address': (('://',), r'://[^\s/:@"\'<>]*:(?!\\*\$\{?\w+\}?@|\\*\$?\{|\*+@)[^\s/:@"\'<>]{6,}@[\w.\[-]+')}
 SIGNS = [(sign, whose) for whose, (signs, _) in LOOKS.items() for sign in signs]
 KEYS = {whose: re.compile(pattern) for whose, (_, pattern) in LOOKS.items()}
 FOR_SHOW = re.compile(  # words that say so, the same name for user and password, a variable, the digest of an image, and keys that the guides of their services show

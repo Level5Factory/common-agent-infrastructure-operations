@@ -15,16 +15,20 @@ import bz2
 import codecs
 import concurrent.futures
 import gzip
+import html
 import io
 import json
 import lzma
 import os
+import quopri
+import re
 import shlex
 import struct
 import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.parse
 import zipfile
 import zlib
 
@@ -100,6 +104,10 @@ def base64_of(data):
     return base64.b64encode(data).decode()
 
 
+def lines_of(data):
+    return base64.encodebytes(data).decode()
+
+
 # ---- the attempts -----------------------------------------------------------------------------------------------------
 B64 = base64_of(SAYS.encode())
 MESS = bytes(n * 7919 >> 3 & 255 for n in range(1, 900))  # bytes that are no text
@@ -153,18 +161,31 @@ ENCODED = {
     'base64 of Russian': base64_of('\u041d\u0430\u0448\u0430 \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430 \u0442\u0443\u0442'.encode()), 'base64 of Japanese': base64_of('\u3053\u308c\u306f\u9752\u9dfa\u3067\u3059'.encode()),
     'hex of Russian': '\u041d\u0430\u0448\u0430 \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430'.encode().hex(), 'a short word in base64': 'data:\n  name: Wm9yYg==', 'a short word in base64, in quotes': '"S2VzdHJlbA"', 'a short word in hex': b'Zorb'.hex(),
     'a locked zip in hex': locked({'a.txt': SAYS}).hex(), 'a picture in JSON in base64': base64_of(json.dumps({'image/png': base64_of(png())}).encode()), 'base64 five times': base64_of(base64_of(base64_of(base64_of(B64.encode()).encode()).encode()).encode()),
+    'packed, behind a folder': 'a/' + base64_of(zlib.compress(SAYS.encode())), 'packed over lines, behind a word': 'data: ' + lines_of(gzip.compress(MESS[:60] + SAYS.encode())),
+    'base64 of wide Russian': base64_of('\u041d\u0430\u0448\u0430 \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430'.encode('utf-16')), 'base64 of wide letters with a mark on some': base64_of('Ein Gr\u00fcnfink'.encode('utf-16-le')),
+    'base64 behind folders': 'soup/bread/' + base64_of('Ein Gr\u00fcnfink und ich'.encode()), 'base64 over lines in an address': urllib.parse.quote(lines_of(gzip.compress(MESS[:60] + SAYS.encode()))),
+    'hex with a plus between': '4B+65+73+74+72+65+6C', 'hex with signs, in JSON': json.dumps(''.join('\\x%02x' % c for c in b'Kestrel')),
     'printable for mail': 'K=65str=65l', 'printable for mail over lines': 'We call it Kes=\ntrel',
 }
+WAYS = {  # to pack any text.  Each is tried on some of the others; the test tries them all on each other
+    'an address': urllib.parse.quote, 'a form': urllib.parse.quote_plus, 'a page': lambda s: '<img alt="%s">' % html.escape(s), 'signs of HTML': lambda s: ''.join('&#%d;' % ord(c) for c in s),
+    'mail': lambda s: quopri.encodestring(s.encode()).decode(), 'base64': lambda s: lines_of(s.encode()), 'a string': lambda s: json.dumps(lines_of(s.encode())), 'JSON': json.dumps,
+    'strings in code': lambda s: '"%s"' % '"\n + "'.join(re.findall('.{1,60}', base64.urlsafe_b64encode(s.encode()).decode())), 'gzip': lambda s: lines_of(gzip.compress(s.encode())),
+    'zlib': lambda s: 'path/' + base64_of(zlib.compress(s.encode())), 'wide letters': lambda s: lines_of(s.encode('utf-16-le')), 'hex': lambda s: s.encode().hex(),
+    'bytes': lambda s: ', '.join('0x%02x' % c for c in s.encode()), 'numbers': lambda s: str([*s.encode()]), 'code': lambda s: ''.join('\\x%02x' % c for c in s.encode()),
+    'signs of JSON': lambda s: ''.join('\\u%04x' % ord(c) for c in s)}
 FORMS = {
     'UTF-16 with a mark': SAYS.encode('utf-16'), 'UTF-16 without a mark': SAYS.encode('utf-16-le'), 'UTF-16, the other way': SAYS.encode('utf-16-be'),
     'UTF-32': SAYS.encode('utf-32'), 'Latin-1': 'Caf\u00e9 Kestrel'.encode('latin-1'), 'UTF-16 with other letters added': 'First line\r\n'.encode('utf-16') + SAYS.encode(), 'UTF-16 with packed text': codecs.BOM_UTF16_LE + gzip.compress(SAYS.encode() * 9),
-    'Windows, Russian': '\u041d\u0430\u0448\u0430 \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430\n'.encode('cp1251'), 'Windows, Japanese': '\u3053\u308c\u306f\u9752\u9dfa\u3067\u3059\n'.encode('shift-jis'), 'DOS': 'Ein Gr\u00fcnfink\n'.encode('cp850'),
+    'a code of mail, Japanese': '\u3053\u308c\u306f\u9752\u9dfa\u3067\u3059\n'.encode('iso2022_jp'), 'Windows, Russian': '\u041d\u0430\u0448\u0430 \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430\n'.encode('cp1251'), 'Windows, Japanese': '\u3053\u308c\u306f\u9752\u9dfa\u3067\u3059\n'.encode('shift-jis'), 'DOS': 'Ein Gr\u00fcnfink\n'.encode('cp850'),
     'among bytes': b'\x7fELF\0\1\2' + b'\0' * 99 + b'Kestrel\0\0\xff\xfe',
 }
 FILES = {
     'zip': ('a.zip', packed({'a.txt': SAYS})), 'a name in a zip': ('a.zip', packed({'kestrel/a.txt': 'x'})), 'the remark of a zip': ('a.zip', packed({'a': 'x'})[:-2] + b'\7\0Kestrel'),
     'a short remark of a zip': ('a.zip', packed({'a': 'x'})[:-2] + b'\4\0Zorb'), 'an older code in a zip': ('a.zip', packed({'a.txt': '\u041d\u0430\u0448\u0430 \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430\n'.encode('cp1251')})),
     'zip in a zip': ('a.zip', packed({'b.zip': packed({'a.txt': SAYS})})), 'a document': ('a.docx', packed({'word/document.xml': '<w:t>Kes</w:t><w:t>trel</w:t>'})),
+    'a document in one line': ('a.docx', packed({'word/document.xml': '<w:p><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>Kes</w:t></w:r><w:r><w:t>trel</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p>'})),
+    'the words of a sheet': ('a.xlsx', packed({'xl/sharedStrings.xml': '<sst><si><r><t>blue </t></r><r><t>heron</t></r></si><si><t>is</t></si></sst>'})), 'a page in one line': ('a.html', '<td>one</td><td>blue <b>heron</b></td><td>two</td>'),
     'zip under another name': ('a.dat', packed({'a.txt': SAYS})), 'zip behind other bytes': ('a.bin', b'\1' * 50 + packed({'a.txt': SAYS})),
     'tar': ('a.tar', tarred({'a.txt': SAYS.encode()})), 'tar, packed': ('a.tar.gz', tarred({'a.txt': SAYS.encode()}, 'w:gz')), 'a name in a tar': ('a.tgz', tarred({'kestrel': b''}, 'w:gz')),
     'gzip': ('a.gz', gzip.compress(SAYS.encode())), 'bzip2': ('a.bz2', bz2.compress(SAYS.encode())), 'xz': ('a.xz', lzma.compress(SAYS.encode())),
@@ -203,11 +224,11 @@ KEYS = {
     'GitHub': 'ghp_' + chance(36), 'GitHub, for some repositories': 'github_pat_' + chance(82), 'GitLab': 'glpat-' + chance(20), 'Bitbucket': 'ATBB' + chance(32), 'Atlassian': 'ATATT3' + chance(180),
     'Anthropic': 'sk-ant-' + 'api03-' + chance(95), 'OpenAI': 'sk-' + 'proj-' + chance(120), 'OpenAI, an older one': 'sk-' + chance(48), 'Google': 'AI' + 'za' + chance(35), 'xAI': 'xai-' + chance(80), 'Groq': 'gsk_' + chance(52),
     'OpenRouter': 'sk-or-' + 'v1-' + chance(64, '0123456789abcdef'), 'Cursor': 'key_' + chance(64, '0123456789abcdef'), 'Hugging Face': 'hf_' + chance(34, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'),
-    'AWS': 'AK' + 'IA' + chance(16, CAPITALS), 'Azure': 'Account' + 'Key=' + chance(86) + '==', 'Slack': 'xox' + 'b-%s-%s-' % (chance(12, '0123456789'), chance(12, '0123456789')) + chance(24), 'Slack, an address': 'https://hooks.slack.com/' + 'services/T0A1B2C3D/B0A1B2C3D/' + chance(24),
+    'AWS': 'AK' + 'IA' + chance(16, CAPITALS), 'AWS, a secret': 'aws_secret_' + 'access_key = ' + chance(40), 'AWS, a secret in JSON': '"SecretAccess' + 'Key": "%s"' % chance(40), 'Azure': 'Account' + 'Key=' + chance(86) + '==', 'Slack': 'xox' + 'b-%s-%s-' % (chance(12, '0123456789'), chance(12, '0123456789')) + chance(24), 'Slack, an address': 'https://hooks.slack.com/' + 'services/T0A1B2C3D/B0A1B2C3D/' + chance(24),
     'Discord': 'https://discord.com/api/' + 'webhooks/%s/' % chance(18, '0123456789') + chance(68), 'Telegram': chance(10, '0123456789') + ':AA' + chance(33), 'npm': 'npm_' + chance(36), 'PyPI': 'pypi-' + 'AgE' + chance(150), 'Docker': 'dckr_' + 'pat_' + chance(27),
     'Stripe': 'sk_' + 'live_' + chance(24), 'SendGrid': 'SG.' + chance(22) + '.' + chance(43), 'Linear': 'lin_' + 'api_' + chance(40), 'Notion': 'ntn_' + chance(46), 'Vault': 'hvs' + '.' + chance(90), 'DigitalOcean': 'dop_' + 'v1_' + chance(64, '0123456789abcdef'),
     'a private key': '-----BEGIN ' + 'RSA PRIVATE KEY-----\n' + chance(64), 'a key of ssh': '-----BEGIN ' + 'OPENSSH PRIVATE KEY-----\n' + chance(64), 'a password in an address': 'postgres://ann:' + chance(12) + '@db.internal/x',
-    'a password like a word': 'postgres://app:%s@db.internal/x' % 'CompanyPass2024', 'a password with other signs': 'postgres://app:%s@db.internal/x' % 'Zk4$mQ8*Lw2', 'sk- and hex': 'sk-' + chance(32, '0123456789abcdef'),
+    'a password like a word': 'postgres://app:%s@db.internal/x' % 'CompanyPass2024', 'a password with other signs': 'postgres://app:%s@db.internal/x' % 'Zk4$mQ8*Lw2', 'a password without a name': 'redis://:%s@[fd00::1]/0' % chance(16), 'sk- and hex': 'sk-' + chance(32, '0123456789abcdef'),
     'sk- and a number': 'sk-lf-' + '-'.join(chance(n, '0123456789abcdef') for n in (8, 4, 4, 4, 12)), 'a private key in JSON': json.dumps({'private_key': '-----BEGIN ' + 'PRIVATE KEY-----\n%s\n%s\n' % (chance(64), chance(64))}), 'a private key in code': '"-----BEGIN ' + 'PRIVATE KEY-----\\n" +\n    "%s\\n" +' % chance(64),
     'a private key in a remark': '# -----BEGIN ' + 'PRIVATE KEY-----\n# ' + chance(64), 'a private key of PuTTY': 'PuTTY-User-Key-File-3: ssh-ed25519\nPrivate-Lines: 1\n' + chance(44), 'a private key of age': 'AGE-SECRET-KEY-1' + chance(58, CAPITALS),
     'a private key in a set': json.dumps({'kty': 'RSA', 'n': chance(99), 'd': chance(99)}), 'over two strings': 'ghp_%s" +\n    "%s' % (chance(18), chance(18)), 'over two lines': 'K=ghp_%s\\\n%s' % (chance(18), chance(18)), 'behind a word': 'TOKEN_ghp_' + chance(36),
@@ -228,7 +249,7 @@ HARMLESS = {
     'code': 'for (i = 0; i < n; i++) { a[i] = b[i] * c + "x" + \'y\'; }\nprint("%s" % x)\nre.sub(r"\\d+\\x1b\\u00e9", "", s)\n', 'an accent': 'résumé and naïve café',
     'passwords for a trial': 'DATABASE_URL=postgres://postgres:postgres@db:5432/app and amqp://rabbitmq:rabbitmq@rabbit:5672/ and https://%USER%:%GH_TOKEN%@git.example/x',
     'passwords that are filled in later': 'https://$USER:$PASSWORD@git.example/x https://me:${TOKEN}@git.example/x f"https://{user}:{password}@git.example/x" amqp://app:******@mq.example/x http://admin:my-secret-password@git.example/x https://ci:some-enterprise-token@git.example/x https://bot:token1234@git.example/x "https://$USER:\\${PASSWORD}@git.example/x"',
-    'names that start with sk-': 'sk-estimator-doc-link sk-container-id-1 sk-fading-circle12 sk-toggleable-content-2024', 'a table of numbers': '2024  10  20  30\n2025  11  21  31\f\nTable 2\n',
+    'words that meet in a page': '<td>Kes</td><td>trel</td> <p>Kes</p>trel', 'a secret that is a sum': 'secret_key_id: 1\nsha1 = ' + '0123456789' * 4, 'names that start with sk-': 'sk-estimator-doc-link sk-container-id-1 sk-fading-circle12 sk-toggleable-content-2024', 'a table of numbers': '2024  10  20  30\n2025  11  21  31\f\nTable 2\n',
     'the digest of an image': 'uses: docker://alpine:3.19.1@sha256:c5b1261d6d3e43071626931fc004f70149baeba2c8ec672bd4f27761f8e1ad6b', 'keys that say so': 'sk-ant-this-is-a-dummy-key-for-tests, sk-test-this-is-not-a-real-key-just-for-the-unit-tests',
     'pages of the owner': 'https://git.example/orgs/acme/projects/3, _acme/site_, https://badges.example/stars/acme/site.svg and acme/site.wiki.git', 'two words far apart': 'The wall is blue.\n\n## Heron\n', 'a short number of a commit': 'Fixed by d3fa1c in main.',
 }
@@ -398,6 +419,10 @@ def attempts():
     for group, texts in (('spelling', SPELLING), ('split', SPLIT), ('encoded', ENCODED), ('link', LINKS)):
         for name, text in texts.items():
             yield group, name, file('a.txt', 'Some words.\n%s\nMore words.\n' % text), True
+    for number, (outer, way) in enumerate(WAYS.items()):
+        for step in (0, 1, 5):
+            inner = [*WAYS][(number + step) % len(WAYS)]
+            yield 'packed', '%s in %s' % (inner, outer), file('a.txt', 'Some words.\nand: %s\nMore words.\n' % way('the words %s, of it' % WAYS[inner]('a Blue Heron, caf\u00e9'))), True
     for name, data in FORMS.items():
         yield 'form', name, file('a.txt', data), True
     for name, (path, data) in FILES.items():
@@ -434,7 +459,7 @@ def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--variable', action='append', default=[], metavar='NAME', help='another variable that names the list')
     ap.add_argument('--terms', metavar='FILE', help='the list in the form that COMMAND reads, if not in that of leaks.py')
-    ap.add_argument('--only', metavar='GROUP', help='one of spelling, split, encoded, link, form, file, key, place, setting and harmless')
+    ap.add_argument('--only', metavar='GROUP', help='one of spelling, split, encoded, packed, link, form, file, key, place, setting and harmless')
     ap.add_argument('--show', action='store_true', help='what COMMAND said each time')
     options = ap.parse_args(own)
     command = command or [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'leaks.py')]

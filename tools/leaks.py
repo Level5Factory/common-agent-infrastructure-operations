@@ -13,13 +13,16 @@ Python 3.11 or later and git.  See docs/leaks.md.
 """
 import argparse
 import bisect
+import contextlib
 import copy
 import hashlib
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import traceback
 import unicodedata
@@ -30,6 +33,7 @@ from leaks_keys import keys  # noqa: E402
 
 KEY = 'what looks like a key, '
 FAULT = 'the guard itself failed on it: %s'
+LONGEST = 60, 100000  # seconds for a text, and one more for so many letters
 WORDS = ('re', 'term', 'zone', 'author', 'private', 'owner', 'public')  # a line that starts with one of these and a colon is not a plain term
 GIT = ['git', '--no-replace-objects']
 SOLID = ('[\u0e00-\u0eff\u1000-\u109f\u1100-\u11ff\u1780-\u17ff\u3005\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\U00020000-\U0003ffff]')
@@ -45,6 +49,28 @@ FIELD = r'["\'\s,;&]+(?:--repo(?:sitory)?[\s=]+|(?:repo(?:sitory)?(?:[_-]?name)?
 
 class Unchecked(Exception):
     """Something could not be checked, so nothing may pass."""
+
+
+class TooLong(Unchecked):
+    pass
+
+
+@contextlib.contextmanager
+def no_longer(seconds):
+    """Stop what takes longer, also in the middle of a search, so that no text keeps a push waiting.  Windows has no such clock."""
+    def stop(*_):
+        raise TooLong('it takes longer than %d seconds' % seconds)
+
+    if not hasattr(signal, 'setitimer') or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    before = signal.signal(signal.SIGALRM, stop)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
 
 
 def fault(e):
@@ -310,6 +336,15 @@ class Search:
         `unread` gets what `forms` cannot read."""
         text = unicodedata.normalize('NFC', text)
         rules, found = self.rules if rules is None else rules, set()
+        with no_longer(LONGEST[0] + len(text) // LONGEST[1]):
+            self.compare(text, rules, found, binary, unread)
+        rows, before = text.split('\n'), None
+        for order, n, first, last, term in sorted(found):
+            if (order, n, first) != before:
+                before = order, n, first
+                yield first, term, '\n'.join(rows[first - 1:last])
+
+    def compare(self, text, rules, found, binary, unread):
         for form, lines in [(text, None), *forms(text, unread)]:  # the text as it is only for the regular expressions
             low, ends = form.replace('\u0130', 'I').lower(), None  # the only letter that becomes two
             near = self.likely(low)
@@ -320,11 +355,6 @@ class Search:
                 ends = [m.start() for m in re.finditer('\n', form)] if ends is None else ends
                 first, last = (bisect.bisect_left(ends, place) for place in (start, end))
                 found.add((order, n, *((lines[first], lines[last]) if lines else (first + 1, last + 1)), term))
-        rows, before = text.split('\n'), None
-        for order, n, first, last, term in sorted(found):
-            if (order, n, first) != before:
-                before = order, n, first
-                yield first, term, '\n'.join(rows[first - 1:last])
 
     def likely(self, text):
         """The longest words of the terms that may stand in the text.  Most words of a text were in others before, so this is fast."""
@@ -371,11 +401,14 @@ class Search:
             within = ', in %s' % (self.shown(name, 'a file with such a name') or 'what is packed there') if number else ''
             found += [(within, term, None) for _, term, _ in self.hits(name)] if name else []
             unread = []
-            found += [('%s:%d' % (within, line), term, None if number else whole) for line, term, whole in self.hits(tidy(part.text), binary=bool(part.why), unread=unread)]
+            try:
+                found += [('%s:%d' % (within, line), term, None if number else whole) for line, term, whole in self.hits(tidy(part.text), binary=bool(part.why), unread=unread)]
+                if self.accented and not (part.raw.isascii() and b'\x1b$' not in part.raw):
+                    found += [('%s:%d' % (within, line), term, None) for text in in_other_letters(part.raw) for line, term, _ in self.hits(tidy(text), self.accented)]
+            except TooLong as e:
+                unread = [(1, str(e), part.data)]
             closed += [(within, part.why, part.data)] if part.why else []
             closed += [('%s:%d' % (within, line), why, more) for line, why, more in unread]
-            if self.accented and not part.raw.isascii():
-                found += [('%s:%d' % (within, line), term, None) for text in in_other_letters(part.raw) for line, term, _ in self.hits(tidy(text), self.accented)]
 
     def read(self, name):
         """The kind and the content of a git object."""

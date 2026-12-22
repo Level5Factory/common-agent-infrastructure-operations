@@ -5,6 +5,7 @@ import codecs
 import collections
 import html
 import io
+import itertools
 import lzma
 import re
 import struct
@@ -36,6 +37,7 @@ JOINS = [
     (re.compile(r'\{\\["\'`^~=.]\{?([a-zA-Z])\}{1,2}'), r'\1'),
     (re.compile(r'\\-|(?<=[a-zA-Z{])\\["\'`^~=.]\{?(?=[a-zA-Z])|\\[a-zA-Z]{1,20}\*?(?:\{|-?\d+ ?| )'), ''),
     # a word in several parts: marks and remarks within it, strings that code puts together, and the end of a line
+    (re.compile(r'(?i)</?(?:\w+:)?(?:td|th|tr|p|div|li|br|dt|dd|h[1-6]|option|button|label|si|c|row|tab)(?:\s[^<>]{0,5000})?/?>'), lambda m: ' ' + '\n' * m[0].count('\n')),  # what stands on its own
     (re.compile(r'<!--(?:(?!-->|<!--).){0,2000}-->|</?[a-zA-Z][^<>]{0,5000}>|[*`~]+', re.S), lambda m: '\n' * m[0].count('\n')),
     (re.compile(r'(?<=\w)([ \t]?)["\'`][ \t]*' + PLUS + r'(?:[\\_]?(\n)[ \t]*' + PLUS + r')?[a-zA-Z$@]{0,2}["\'`](\w*)'), r'\1\3\2'),
     (re.compile(r'(?<=\w)[-\\][ \t]*(\n)[#*/>|+%;"\'\- \t]*(\w+)'), r'\2\1')]
@@ -113,11 +115,11 @@ def spellings(text):
 
 # ---- encoded text -----------------------------------------------------------------------------------------------------
 def letters(data):
-    return data.decode('utf-8', 'or-latin-1' if len(data) == 1 and data > b'\xbf' else 'replace').replace('\n', ' ').replace('\r', ' ')
+    return data.decode('utf-8', 'or-latin-1' if len(data) == 1 and data > b'\xbf' else 'replace').replace('\r', '').replace('\n', '\v')  # the lines keep their numbers
 
 
 def sign(number):
-    return chr(number) if 31 < number < 0x110000 or number == 27 else ' '
+    return chr(number) if 31 < number < 0x110000 or number == 27 else '\v' if number == 10 else ' '
 
 
 def once(found):
@@ -143,24 +145,25 @@ def header(found):
 ESCAPES = [  # a sign that stands in each, the whole, and what it stands for
     ('=?', re.compile(r'=\?[\w-]+\?[bBqQ]\?[^?\s]*\?=(?:\s+=\?[\w-]+\?[bBqQ]\?[^?\s]*\?=)*'), header),
     ('%', re.compile(r'(?:%[0-9a-fA-F]{2})+'), lambda m: letters(bytes.fromhex(m[0].replace('%', '')))),
-    ('\\x', re.compile(r'(?:\\x[0-9a-fA-F]{2})+'), lambda m: letters(bytes.fromhex(m[0].replace('\\x', '')))),
-    ('\\', re.compile(r'(?:\\[0-3][0-7]{2})+'), lambda m: letters(bytes(int(n, 8) for n in m[0][1:].split('\\')))),
+    ('\\x', re.compile(r'(?<!\\)(?:\\++x[0-9a-fA-F]{2})+'), lambda m: letters(bytes.fromhex(re.sub(r'\\+x', '', m[0])))),
+    ('\\', re.compile(r'(?<!\\)(?:\\++[0-3][0-7]{2})+'), lambda m: letters(bytes(int(n, 8) for n in re.findall('[0-7]+', m[0])))),
     ('\\', re.compile(r'(?<!\\)\\++(?:u\{?([0-9a-fA-F]{2,6})\}|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))'), lambda m: sign(int(next(filter(None, m.groups())), 16))),
-    ('&', re.compile(r'&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,24});'), lambda m: html.unescape(m[0]).replace('\n', ' ')),
+    ('&', re.compile(r'&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,24});'), lambda m: html.unescape(m[0]).replace('\n', '\v')),
     ('=', re.compile(r'(?:=[0-9A-F]{2})+'), lambda m: letters(bytes.fromhex(m[0].replace('=', '')))),
-    ('=\n', re.compile(r'(?<=\w)=(\n)(\w+)'), r'\2\1'),
+    ('=\n', re.compile(r'(?:(?<=[\w%&#;\\])|(?<=[^\n]{60}))=(\n)(\S+)'), r'\2\1'),
     ('\\\'', re.compile(r'\\\'([89a-f][0-9a-f])'), lambda m: bytes.fromhex(m[1]).decode('cp1252', 'replace')),  # RTF
     ('\\/', re.compile(r'(?<!\\)\\++/'), '/'),
     ('[', re.compile(r'(?:\\e|\^\[)(?=\[)'), '\x1b'),
+    ('\\', re.compile(r'(?<!\\)(?:\\++r)?\\++n'), '\v'),
     ('\\', re.compile(r'(?<!\\)\\++(?:f[BIPR]|[abdefnrstvwABDSWZ])'), ' '),  # the end of a line, a tab, a border of a word, bold for `man`
     ('%', re.compile(r'%[-+ 0-9.]*[sdvrq](?=\w)'), ' ')]
 TWICE = re.compile('[\xc2-\xf4][\x80-\xbf\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013-\u203a\u20ac\u2122]{1,3}')
 BASE64 = re.compile(r'[A-Za-z0-9+/_-]{8,}|[A-Za-z0-9+/]{6,7}(?==)|(?<=["\'`=])[A-Za-z0-9+/]{6,7}(?=["\'`])')
-FOLDED = re.compile(r'(?m)(?:^[ \t>"\'#*+]*+[A-Za-z0-9+/_-]{40,}\\?["\',]*[ \t]*\+?\n)+[ \t>"\'#*+]*[A-Za-z0-9+/_-]+')
-INLINE = re.compile(r'(?:\\n(?<=[A-Za-z0-9+/]{40}\\n)|\\r\\n(?<=[A-Za-z0-9+/]{40}\\r\\n))(?=[A-Za-z0-9+/=])')  # base64 over lines, within a string of JSON
-HEX = re.compile(r'(?<![0-9a-zA-Z])(?:(?:0x|\\x)?(?:[0-9a-fA-F]{2}){1,2}(?:[ ,:;-]{1,2}|,?\n[ \t]{0,20})){4,}(?:0x)?(?:[0-9a-fA-F]{2}){1,2}(?![0-9a-zA-Z])|(?:[0-9a-fA-F]{2}){4,}')
+FOLDED = re.compile(r'(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{40,}\\?["\',]*[ \t]*\+?\n{1,3}(?:[ \t>"\'#*+]*+[A-Za-z0-9+/_-]{40,}\\?["\',]*[ \t]*\+?\n{1,3})*[ \t>"\'#*+]*[A-Za-z0-9+/_-]+')
+INLINE = re.compile(r'(?:\\n(?<=[A-Za-z0-9+/]{40}\\n)|\\r\\n(?<=[A-Za-z0-9+/]{40}\\r\\n)|\v(?<=[A-Za-z0-9+/]{40}\v))(?=[A-Za-z0-9+/=])')  # base64 over lines, within a string of JSON
+HEX = re.compile(r'(?<![0-9a-zA-Z])(?:(?:0x|\\x)?(?:[0-9a-fA-F]{2}){1,2}(?:[ ,:;+-]{1,2}|,?\n[ \t]{0,20})){4,}(?:0x)?(?:[0-9a-fA-F]{2}){1,2}(?![0-9a-zA-Z])|(?:[0-9a-fA-F]{2}){4,}')
 DUMP = re.compile(r'(?m)(?:^[ \t]*[0-9a-fA-F]{4,16}:?[ \t]+(?:[0-9a-fA-F]{2,4} {1,2}){2,16}.*(?:\n|\Z)){2,}')  # as xxd and hexdump write it
-NUMBERS = re.compile(r'(?<![\w.])(?:\d{1,3}(?:,\s{0,20}|\s{1,20})){4,}\d{1,3}(?![\w.])')
+NUMBERS = re.compile(r'(?<![\w.])(?:\d{1,3}(?:,[\s+]{0,20}|\s{1,20})){4,}\d{1,3}(?![\w.])')
 PLANT = str.maketrans('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789')  # as in links to PlantUML
 
 
@@ -193,6 +196,8 @@ def decoded(text):
     for line, run in places(BASE64):
         for data in tries(run):
             yield line, data, False
+        for found in itertools.islice(re.finditer('[/+]', run[:100]), 3):  # behind the folders of a path, or the words of a form; what is packed must start at the right letter
+            yield line, next(tries(run[found.end():])), False
         if len(last := run.rpartition('/')[2]) > 40:
             yield line, inflated(next(tries(last.translate(PLANT)))), False
     for line, run in places(FOLDED):
@@ -217,7 +222,10 @@ SHOWN = bytes([*range(32, 127), 9, 10, 13])
 
 def telling(data):
     """The bytes as text if they look like one.  Most runs of letters are no code for others, and give a mess."""
-    if data.count(0) * 3 > len(data):
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) or data.count(0) * 3 > len(data):
+        text, all_of_it = as_text(data[:len(data) // 2 * 2])
+        if all_of_it:
+            return text
         data = data.replace(b'\0', b'')
     if len(data) < 4:
         return ''

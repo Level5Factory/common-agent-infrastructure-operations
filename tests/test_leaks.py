@@ -1,8 +1,10 @@
 import base64
 import gzip
 import io
+import itertools
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -895,6 +897,30 @@ def test_a_term_across_the_lines_of_base64(private, before):
 def test_a_text_in_wide_letters_without_a_mark_is_read_whole():
     for code in ('utf-16-le', 'utf-16-be'):
         assert leaks.as_text('Ein Gr\u00fcnfink\n'.encode(code)) == ('Ein Gr\u00fcnfink\n', True)
+
+
+def test_a_term_is_found_in_whatever_is_packed_in_whatever(private):
+    search, missed = leaks.Search([leaks.List(1, private('Blue Heron', 'Gr\u00fcnfink'))]), []
+    for inner, outer in itertools.product(attempts.WAYS, repeat=2):
+        for text in ('the blue-heron, "leek"', 'ein Gr\u00fcnfink, \u3053\u308c'):
+            packed = 'x: %s\n' % attempts.WAYS[outer]('soup for %s, salt' % attempts.WAYS[inner](text))
+            missed += [] if search.look(packed.encode())[0] else [(inner, outer)]
+    assert missed == []
+
+
+def test_no_text_keeps_a_push_waiting(box, private, said, monkeypatch):
+    private('heron')
+    monkeypatch.setattr(leaks, 'LONGEST', (1, 10 ** 9))
+    monkeypatch.setattr(leaks, 'keys', lambda text: re.findall('(?:a|aa)*b', 'a' * 60) if 'slow' in text else [])  # this would take years
+    box.commit('start', **{'a.txt': 'slow\n', 'b.txt': 'a heron\n'})
+    code, out, err = said('.')
+    assert code == 1 and [line.partition(' (')[0] for line in out] == ['b.txt:1: list 1, line 2', 'a.txt:1: cannot be read, it takes longer than 1 seconds']
+    box.sh('git', 'config', '--add', 'leaks.seen', box.sh('git', 'hash-object', 'a.txt'))
+    (box.clone / 'b.txt').write_text('fine')
+    assert said('.')[0] == 0
+    box.commit('a slow one')
+    code, _, err = said('--history')
+    assert code == 2 and 'not checked: it takes longer than 1 seconds' in err
 
 
 def test_each_service_has_an_attempt():
