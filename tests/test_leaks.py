@@ -1,5 +1,7 @@
+import base64
 import gzip
 import io
+import json
 import os
 import shutil
 import stat
@@ -239,7 +241,7 @@ def test_many_places_in_one_long_line_are_one_finding(private):
 
 @pytest.mark.parametrize('text, found', [
     ('see Blue\u200b Heron', 'list 1, line 2'), ('nothing at all, about desk-something-very-long-indeed', ''), ('ghp_' + 'a1B2c3D4e5' * 4, 'what looks like a key, GitHub'),
-    ('https://ann:%s@db.internal/x' % 'correct4horse', 'what looks like a key, a password in an address'), ('https://ann@db.internal/x and ann:b@c', '')])
+    ('https://ann:%s@db.internal/x' % 'correct4horse', 'what looks like a key, a password in an address'), ('"https:\\/\\/ann:%s@db.internal\\/x"' % 'correct4horse', 'what looks like a key, a password in an address'), ('https://ann@db.internal/x and ann:b@c', '')])
 def test_a_text_that_is_about_to_be_published(private, text, found):
     assert leaks.unfit('It says\n' + text, [leaks.List(1, private('Blue Heron'))]) == (['the text:2: ' + found] if found else [])
     assert leaks.unfit('It says\n' + text, []) == (['the text:2: ' + found] if 'key' in found else [])
@@ -611,7 +613,7 @@ def test_all_repositories_of_an_owner_are_private_but_those_that_are_named(priva
 
 
 @pytest.mark.parametrize('term, text, found', [
-    ('acme-tools', 'AcmeTools, acme tools', True), ('k-', 'a k', False), ('--dry', '--dry', True), ('ab', 'runAbNow ab2', False), ('ab', 'run ab now', True), ('heron', 'theherons heronry', False), ('heron', 'HERON_2', True),
+    ('acme-tools', 'AcmeTools, acme tools', True), ('kestrel', 'pie\u200bk\u0435strel\u200bpie', True), ('kestrel', 'piek\u0435strel', False), ('k-', 'a k', False), ('--dry', '--dry', True), ('ab', 'runAbNow ab2', False), ('ab', 'run ab now', True), ('heron', 'theherons heronry', False), ('heron', 'HERON_2', True),
     ('zorb', 'com/zorb/a/b2/C.java', True), ('zorb', '9cW+8QzXk1uVb7tYp0sR3wEq5aZ/zorb+9cW8QzXk1uVb7tYp0sR3wEq5aZ', False), ('hxt', 'src/hxt/x', True), ('defa', 'the commit d3fa', False), ('kestrel2', 'Kestrel 2', True),
     ('BlueHeron', 'blue heron', True), ('blue heron', 'It is blue.\n\nHeron', False), ('blue heron', '| blue%s |\n| heron' % (' ' * 60), True), ('acme.example', 'acme-example', True), ('acme.example', 'acme. Example', False),
     ('acme/tools', '"owner": "acme",\n"repo": "tools"', True), ('acme/tools', 'the acme name tools', False), ('+++', 'a +++ b', True), ('c++', 'some C++ here', True), ('teal', 'sha512-9cW+8QzTealXk1uVb7tYp0sR3wEq5aZ', False), ('teal', 'src/base64/loadTealThings2.py', True), ('teal', '9cW+8QzXk1uVb7tYp0sR3wEq5aZ\nteal', True)])
@@ -639,7 +641,7 @@ def test_what_cannot_be_read_holds_the_push_until_somebody_has_looked(box, priva
 
 def test_a_key_that_is_only_for_show_passes_once_somebody_has_looked(box, private, said):
     private('heron')
-    box.write('test.pem', '-----BEGIN PRIVATE KEY-----\n%s\nheron\n' % ('MIIEvQ1BADa9' * 5))
+    box.write('test.pem', '-----BEGIN %s-----\n%s\nheron\n' % ('PRIVATE KEY', 'MIIEvQ1BADa9' * 5))
     term, key = said('test.pem')[1]
     name = box.sh('git', 'hash-object', 'test.pem').strip()
     assert key == 'test.pem:1: what looks like a key, a private key (%s)' % name and term == 'test.pem:3: list 1, line 2'
@@ -818,3 +820,30 @@ def test_each_failed_question_to_git_holds_a_push(box, private, said, monkeypatc
     for broken in range(1, len(asked) + 1):
         asked.clear()
         assert said('--push', 'origin', str(box.remote), given=refs)[0] == 2, asked[broken - 1]
+
+
+def test_what_lies_in_a_file_is_found_and_not_only_named(private):
+    search, unread = leaks.Search([leaks.List(1, private(*attempts.TERMS.splitlines()))]), []
+    for name, (_, data) in attempts.FILES.items():
+        found, closed = search.look(data.encode() if isinstance(data, str) else data)
+        unread += [] if found else [name]
+        assert found or closed
+    assert unread == ['a locked zip', 'a broken zip', '7z', 'zstd', 'rar', 'a picture', 'a program with a zip behind it', 'a picture in a notebook',
+                      'a locked zip in a mail', 'a patch with a file that is no text', 'a file kept elsewhere']
+
+
+def test_what_was_unpacked_does_not_count_again():
+    assert sys.modules['leaks_forms'].without(b'one two three', [(4, 7)]) == b'one \n three'
+
+
+@pytest.mark.parametrize('before', range(48, 58))
+def test_a_term_across_the_lines_of_base64(private, before):
+    text = base64.encodebytes(b'x' * before + b' Kestrel ' + b'y' * 60).decode()
+    known = [leaks.List(1, private('Kestrel'))]
+    for way in (text, json.dumps({'content': text}), ''.join('+    %s\n' % line for line in text.splitlines())):
+        assert leaks.unfit(way, known)
+
+
+def test_a_text_in_wide_letters_without_a_mark_is_read_whole():
+    for code in ('utf-16-le', 'utf-16-be'):
+        assert leaks.as_text('Ein Gr\u00fcnfink\n'.encode(code)) == ('Ein Gr\u00fcnfink\n', True)

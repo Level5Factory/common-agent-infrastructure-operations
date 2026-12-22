@@ -777,7 +777,7 @@ def test_a_review_that_is_not_fit_for_the_public_is_posted_without_its_reasons(p
     assert out == 'verdict=%s\n' % answer['verdict'] and 'not cleared for the public' in post['body'] and post['body'].endswith('\n<!-- review: %s d1 hidden -->' % answer['verdict'])
     assert not any(word in shown for word in ('heron', 'Heron', 'greeting', 'sk-ant', 'list 1')) and ('in a session of an agent: https://' in post['body']) == bool(ended)
     assert shown.count('is no list of private terms here') == (not terms) and shown.count('list of private terms cannot be used') == (terms == 're:(')
-    assert not rv.fit('sk-ant-%s' % ('a1' * 20)) and 'list of' not in capsys.readouterr().out  # that is said only once
+    assert not rv.fit('sk-ant-%s' % ('a1B2c3D4e5' * 4)) and 'list of' not in capsys.readouterr().out  # that is said only once
 
 
 def test_in_a_private_repository_nothing_is_left_out(pull, monkeypatch, capsys):

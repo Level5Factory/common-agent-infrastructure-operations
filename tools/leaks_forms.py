@@ -297,7 +297,7 @@ def as_text(data):
             continue
         if readable(text) and sum(c.isascii() for c in text) > len(text) * 0.5:
             return text, True
-    if (len(data) - len(data.translate(None, UNSEEN)) - 1) * 20 <= len(data):
+    if (len(data) - len(data.translate(None, UNSEEN)) - 1) * 20 <= len(data) and not data.startswith(tuple(mark for mark, _ in KINDS)):
         text = data.decode('utf-8', 'or-latin-1')
         if readable(text, text.count('\0')):  # a text with some odd signs, such as names with a zero between them
             return text, True

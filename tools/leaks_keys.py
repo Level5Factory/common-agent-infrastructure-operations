@@ -1,7 +1,7 @@
 """How the keys of many services look, and those that only show in a guide or a test how one looks.  For leaks.py."""
 import re
 
-KEYS = {  # whose, what stands in each of them, so that a text without it costs nothing, and the whole
+LOOKS = {  # whose, what stands in each of them, so that a text without it costs nothing, and the whole
     'GitHub': (('gho_', 'ghp_', 'ghr_', 'ghs_', 'ghu_', 'github_pat_'), r'gh[pousr]_[A-Za-z0-9]{36,}|ghs_\d+_eyJ[\w.-]{40,}|github_pat_\w{60,}'),
     'GitLab': (('gl', 'GR1348941'), r'gl(?:pat|ptt|dt|rt|cbt|soat|ft|oas|imt|agent|ffct)-[\w-]{20,}|GR1348941[\w-]{20}'),
     'Bitbucket or Atlassian': (('ATATT', 'ATBB', 'ATCTT'), r'AT(?:ATT|BB|CTT)[\w=-]{28,}'),
@@ -59,8 +59,8 @@ KEYS = {  # whose, what stands in each of them, so that a text without it costs 
         r'-----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----(?:(?:\s|\\[nr])*+(?:\w[\w-]*+: (?:(?!\\[nr]).)*+(?:\s|\\[nr])++)*+[A-Za-z0-9+/]{16,}|(?:[\s"\'`#+*>|,;/]|\\[nr\\])*+[A-Za-z0-9+/]{40,})'
         r'|Private-Lines: \d+\s+[A-Za-z0-9+/=]{16,}|AGE-SECRET-KEY-1[A-Z0-9]{50,}|"kty"\s*:\s*"\w{2,3}"[^{}]{0,4000}"d"\s*:\s*"[\w-]{30,}"|"d"\s*:\s*"[\w-]{30,}"[^{}]{0,4000}"kty"'),
     'a password in an address': (('://',), r'://[^\s/:@"\'<>{}$]*:[^\s/:@"\'<>{}$*]{6,}@[\w.-]+')}
-SIGNS = [(sign, whose) for whose, (signs, _) in KEYS.items() for sign in signs]
-KEYS = {whose: re.compile(pattern) for whose, (_, pattern) in KEYS.items()}
+SIGNS = [(sign, whose) for whose, (signs, _) in LOOKS.items() for sign in signs]
+KEYS = {whose: re.compile(pattern) for whose, (_, pattern) in LOOKS.items()}
 FOR_SHOW = re.compile(  # words that say so, the same name for user and password, a variable, the digest of an image, and keys that the guides of their services show
     r'(?i)example|placeholder|redacted|fake|dummy|not-?a-?real|your[-_]|xxxx|abcdefgh|1234567890|@(?:localhost|host|127\.0\.0\.1)\b'
     r'|://([^/:@]+):\1@|\[password\]@|%[a-z_]+%@|@sha(?:256|512)\b'
