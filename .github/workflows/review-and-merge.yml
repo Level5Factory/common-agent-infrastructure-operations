@@ -31,7 +31,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - id: review
-        uses: Level5Factory/common-agent-infrastructure-operations/actions/review@0fc95ed6eebc1c99e783459b1e4b2248fe734913
+        uses: Level5Factory/common-agent-infrastructure-operations/actions/review@bcddcf61215f1fa354015de0abdb3b86039ad04e
         with:
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -45,10 +45,11 @@ jobs:
       contents: write
       issues: write # so that the merge closes the issues that it names
       pull-requests: write
+      actions: read
       checks: read
       statuses: read
     steps:
-      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@0fc95ed6eebc1c99e783459b1e4b2248fe734913
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@bcddcf61215f1fa354015de0abdb3b86039ad04e
         with:
           checks: |
             build: build
