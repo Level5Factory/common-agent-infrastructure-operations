@@ -197,6 +197,7 @@ def test_it_asks_again_when_that_can_help(api, pull, first, waits):
 @pytest.mark.parametrize('answers, reason', [
     ([failure(401, 'invalid\nx-api-key')], 'invalid x-api-key (401)'),
     ([(400, {}, '<html>')], 'Bad Request (400)'),
+    ([(400, {'content_length': '99'}, '{"error"')], 'Bad Request (400)'),
     ([stream(json.dumps(FINE), stop='refusal')], 'Claude stopped early: refusal.'),
     ([stream(json.dumps(FINE), stop='max_tokens')], 'Claude stopped early: max_tokens.'),
     ([failure(529, 'Overloaded')] * 3, 'Overloaded (529)'),

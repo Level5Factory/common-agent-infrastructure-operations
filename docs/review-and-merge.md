@@ -50,7 +50,7 @@ Set these under `with:` in the workflow.
 
 | Action | Setting | Default | What it does |
 | --- | --- | --- | --- |
-| `review` | `model` | `claude-opus-5-6` with a key, Claude Code's own with a token | The model that reviews |
+| `review` | `model` | `claude-opus-5-6` with a key, Claude Code's own with a token | The model that reviews. With a key, give its full name |
 | `review` | `spec` | none | Files that say what the software must do, one pattern on each line |
 | `merge` | `method` | `squash` | `squash`, `merge` or `rebase` |
 | `merge` | `checks` | none | The check that covers each kind, as `kind: name`, one on each line. The name is the one that GitHub shows |
@@ -64,7 +64,7 @@ Set these under `with:` in the workflow.
 - **Keep the two jobs in a workflow file of their own.** The other jobs in that file do not count as checks, because the job that merges cannot wait for itself. Every other workflow that runs on the commit is waited for to its end.
 - **A check belongs to a commit, not to a pull request.** If the same commit was checked for another branch, that result counts here too. To move a pull request to another branch, push a commit afterwards.
 - **A review can miss things.** Anybody who can push a branch can get a change merged if the reviewer sees nothing wrong with it. Keep real tests beside it, and list in `by-hand` whatever must never merge unseen, such as `pyproject.toml` if it holds settings of your checks.
-- **The reviewer can only read.** With a token, Claude Code reads the files and has no shell and no web access. With a key, everything goes to the Claude API in one request, without any tools. The job that merges runs without the reviewer.
+- **The reviewer can only read.** With a token, Claude Code reads the files and has no shell and no web access. With a key, everything goes to the Claude API in one request, without any tools, so a change too large for one request waits for a person. The job that merges runs without the reviewer.
 - **Some organizations need another model.** `claude-opus-5-6` is not there for an organization that lets Anthropic keep no data, unless Anthropic has allowed it. Name another one under `model`.
 - **A safety filter can stop a review**, most likely of code about security. With a key, the API then has another model do it where it can. If that does not help, the change counts as not approved, and a person looks at it.
 - **A revert counts if git or GitHub wrote its title**, as in `Revert "Add a greeting"`. A change taken back in other words is not seen. With `rebase` or `merge`, each commit that is taken back counts as one.

@@ -169,7 +169,7 @@ def events(body):
     except urllib.error.HTTPError as e:
         try:
             said = json.loads(e.read())['error']['message']
-        except (OSError, ValueError, TypeError, KeyError):
+        except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError):
             said = e.reason
         after = e.headers.get('retry-after') or ''
         busy = e.code in (408, 409, 429) or e.code >= 500

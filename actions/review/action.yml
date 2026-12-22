@@ -8,7 +8,7 @@ inputs:
     description: A key for the Claude API. Used when there is no claude-code-oauth-token.
     default: ""
   model:
-    description: The model to review with. Empty means claude-opus-5-6 with a key, and the default of Claude Code with a token.
+    description: The model to review with. With a key, give its full name, as in `claude-opus-5-6`, which is also the default. With a token, empty means the default of Claude Code.
     default: ""
   spec:
     description: Files that say what the software must do, for the reviewer to read, one pattern on each line. `*` matches any text, `/` included.
