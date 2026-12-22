@@ -395,13 +395,14 @@ def one_answer(body, limit, used):
     Only the end of an answer says how many tokens it has.  One that breaks off counts with as many as it was allowed."""
     with claude('/count_tokens', {k: body[k] for k in ('model', 'thinking', 'output_config', 'system', 'messages')}) as counted:
         size = json.load(counted)['input_tokens']
-    if limit - size < MOST:
+    most = body.get('max_tokens') or MOST
+    if limit - size < most:
         # without the numbers, which not everybody may see: see SHOW_USAGE
-        raise NoAnswer('Claude was not asked' + (' again' if used['output_tokens'] else '') + ', because `max-tokens` leaves too little for this change and a full answer. Make the change smaller or the limit larger.')
+        raise NoAnswer('Claude was not asked' + (' again' if used['output_tokens'] else '') + ', because `max-tokens` leaves too little for all that it has to read and a full answer. Make that smaller or the limit larger.')
     text, stop = None, None
     took = {'input_tokens': 0, 'output_tokens': 0}
     try:
-        with claude('', {**body, 'stream': True, 'max_tokens': MOST}) as answer:
+        with claude('', {**body, 'stream': True, 'max_tokens': most}) as answer:
             # in pieces, while it is being written, so that a long one does not time out
             for event in (json.loads(line[5:]) for line in answer if line.startswith(b'data:')):
                 kind = event['type']
@@ -409,7 +410,7 @@ def one_answer(body, limit, used):
                     used['model'] = event['message']['model']
                     took.update({k: event['message']['usage'].get(k) or 0 for k in took})
                 elif kind == 'content_block_start':
-                    took['output_tokens'] = MOST
+                    took['output_tokens'] = most
                     if event['content_block']['type'] == 'text':
                         text = ''  # the last text is the answer
                 elif kind == 'content_block_delta' and event['delta']['type'] == 'text_delta':
@@ -429,7 +430,7 @@ def one_answer(body, limit, used):
         used['cost_usd'] = None if read is None or used['cost_usd'] is None else round(
             used['cost_usd'] + (took['input_tokens'] * read + took['output_tokens'] * written) / 1e6, 6)
     if stop == 'max_tokens':
-        raise NoAnswer('The answer did not fit in {:,} tokens, and the next one most likely would not either. Make the change smaller or the `effort` lower.'.format(MOST))
+        raise NoAnswer('The answer did not fit in {:,} tokens, and the next one most likely would not either. Make what it has to read smaller or the `effort` lower.'.format(most))
     if stop != 'end_turn':
         # an answer that did not fit the wanted form can do so the next time
         raise NoAnswer('Claude stopped early: %s.' % stop, 0 if stop == 'schema_enforcement_failed' else None)
@@ -439,6 +440,24 @@ def one_answer(body, limit, used):
         raise NoAnswer('The answer is not JSON.', 0)
 
 
+def unused(body):
+    return {'model': body['model'], 'paid_by': 'api', 'input_tokens': 0, 'output_tokens': 0, 'cost_usd': 0}
+
+
+def answered(body, limit, used):
+    """The answer to a request, asked again where that can help.  Raise NoAnswer with all reasons if there is none."""
+    why = []
+    for left in reversed(range(TRIES)):
+        try:
+            return one_answer(body, limit - used['input_tokens'] - used['output_tokens'], used)
+        except NoAnswer as e:
+            print(e)
+            why.append(str(e))
+            if e.wait is None or not left:
+                raise NoAnswer(' '.join(dict.fromkeys(why)))
+            time.sleep(e.wait)
+
+
 def ask():
     careful = os.path.exists(os.path.join(FOLDER, 'care.md'))
     body = {'model': chosen('MODEL', careful) or MODEL, 'thinking': {'type': 'adaptive'},
@@ -446,20 +465,12 @@ def ask():
             'fallbacks': 'default',  # a safety filter can stop a review of harmless security work: then another model may do it
             'system': brief('attached'),
             'messages': [{'role': 'user', 'content': [*attached(), {'type': 'text', 'text': 'Review this pull request.'}]}]}
-    used = {'model': body['model'], 'paid_by': 'api', 'input_tokens': 0, 'output_tokens': 0, 'cost_usd': 0}
-    why = []
+    used = unused(body)
     try:
-        for left in reversed(range(TRIES)):
-            try:
-                output('review', json.dumps(one_answer(body, int(os.environ['MAX_TOKENS']) - used['input_tokens'] - used['output_tokens'], used)))
-                return
-            except NoAnswer as e:
-                print(e)
-                why.append(str(e))
-                if e.wait is None or not left:
-                    output('reason', quiet(' '.join(dict.fromkeys(why)))[:500])
-                    sys.exit(1)
-                time.sleep(e.wait)
+        output('review', json.dumps(answered(body, int(os.environ['MAX_TOKENS']), used)))
+    except NoAnswer as e:
+        output('reason', quiet(str(e))[:500])
+        sys.exit(1)
     finally:
         with open(USAGE, 'w', encoding='utf-8') as f:
             json.dump(used, f)

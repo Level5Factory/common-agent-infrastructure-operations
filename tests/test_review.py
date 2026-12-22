@@ -430,6 +430,16 @@ def test_a_review_stays_within_its_tokens(api, pull, monkeypatch):
     assert took(pull) == {'model': 'claude-opus-5-6', 'paid_by': 'api', 'input_tokens': 18, 'output_tokens': 14, 'cost_usd': 0.000352}
 
 
+def test_a_request_can_allow_a_longer_answer(api):
+    body = {'model': rv.MODEL, 'thinking': {}, 'output_config': {}, 'system': '', 'messages': [], 'max_tokens': 64000}
+    with pytest.raises(rv.NoAnswer, match='not asked'):
+        rv.answered(body, 9 + 63999, rv.unused(body))
+    api.answers.append(stream('no', stop='max_tokens'))
+    with pytest.raises(rv.NoAnswer, match='did not fit in 64,000 tokens'):
+        rv.answered(body, 9 + 64000, rv.unused(body))
+    assert [body['max_tokens'] for _, body in api.requests] == [64000]
+
+
 def test_without_room_for_another_full_answer_it_does_not_ask_again(api, pull, monkeypatch):
     monkeypatch.setenv('MAX_TOKENS', str(9 + 7 + 9 + rv.MOST - 1))
     api.answers.append(stream('no', stop='schema_enforcement_failed'))
@@ -512,7 +522,7 @@ def test_it_asks_again_when_that_can_help(api, pull, first, waits):
     ([(400, {}, '<html>')], 'Bad Request (400)'),
     ([(400, {'content_length': '99'}, '{"error"')], 'Bad Request (400)'),
     ([stream(json.dumps(FINE), stop='refusal')], 'Claude stopped early: refusal.'),
-    ([stream(json.dumps(FINE), stop='max_tokens')], 'The answer did not fit in 32,000 tokens, and the next one most likely would not either. Make the change smaller or the `effort` lower.'),
+    ([stream(json.dumps(FINE), stop='max_tokens')], 'The answer did not fit in 32,000 tokens, and the next one most likely would not either. Make what it has to read smaller or the `effort` lower.'),
     ([failure(529, 'Overloaded')] * 3, 'Overloaded (529)'),
 ])
 def test_otherwise_it_gives_the_reason_and_no_review(api, pull, answers, reason):
