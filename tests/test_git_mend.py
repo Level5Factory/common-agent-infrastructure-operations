@@ -160,11 +160,34 @@ def test_who_else_changes_the_same_files(work, capsys):
     work.sh('git', 'merge', '-q', '--no-edit', 'origin/main')
     status, said = trace(capsys)
     assert 'fix: 1 commit not in main; ' in said and ' a (' in said and 'mine' not in said and ' b' not in said  # b is main's
+    assert 'conflicts' not in said
+    work.sh('git', 'checkout', '-q', 'fix')
+    work.commit('both', z='4\n2\n3\n')
+    work.push('fix', 'mine')
+    work.sh('git', 'checkout', '-q', 'mine')
+    for said in (trace(capsys)[1], trace(capsys, 'fix')[1]):
+        assert 'fix: 2 commits not in main; conflicts with you in a (' in said  # by the name that I know
     work.sh('git', 'branch', '-q', '-u', 'origin/fix', 'fix')
     work.sh('git', 'branch', '-q', '-D', 'fix', cwd=work.remote)
     assert trace(capsys)[0] == 0
     work.sh('git', 'remote', 'prune', 'origin')
     assert trace(capsys)[0] == 0 and 'no longer on origin' in trace(capsys, 'fix')[1]
+
+
+def test_where_a_merge_would_conflict(work, capsys):
+    first = on_main(work, 'Fix (#1)', squash='fix')
+    work.commit('more', a='ONE\n2\nthree\n', b='bee\n', d='a file\n')
+    work.push('fix')
+    work.sh('git', 'checkout', '-qb', 'mine', 'origin/main')
+    work.commit('mine', a='uno\n2\n3\n')
+    said = trace(capsys)[1]
+    assert said.startswith('fix: 1 commit not in main; the work up to %s is, as %s Fix (#1); also changes a (' % (work.second[:7], first[:7]))
+    on_main(work, b='B\n')
+    work.sh('git', 'merge', '-q', '--no-edit', 'origin/main')
+    assert 'conflicts' not in trace(capsys)[1]  # it does in b, but not with me
+    work.commit('folder', **{'d/e': 'e\n'})
+    for said in (trace(capsys)[1], trace(capsys, 'fix')[1]):
+        assert 'Fix (#1); conflicts with you in d; also changes a (' in said
 
 
 def test_what_both_have_is_not_a_change_of_the_other(work, capsys):

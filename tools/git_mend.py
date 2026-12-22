@@ -105,7 +105,15 @@ class Clone:
         """What a merge would give, without doing it: (the tree, the files in conflict).  `since` stands for the common commit."""
         done = self.git('merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', *['--merge-base=%s' % since] * bool(since), ours, theirs, ok=(0, 1))
         tree, *files = filter(None, done.stdout.split('\0'))
+        for side in (ours, theirs):  # git calls a file that is in the way of a folder NAME~SIDE
+            files = [name.partition('~' + side.replace('/', '_'))[0] for name in files]
         return tree, sorted(set(files)) if done.returncode else []
+
+    def conflicts(self, ours, theirs, since=None):
+        """The files in which a merge would conflict, by the names from before `theirs` renamed them"""
+        fields = self.git('diff-tree', '-r', '-z', '-M', '--diff-filter=R', '--name-status', since or self.text('merge-base', ours, theirs), theirs).stdout.split('\0')
+        before = dict(zip(fields[2::3], fields[1::3]))
+        return {before.get(name, name) for name in self.merged(ours, theirs, since)[1]}
 
     def merges(self, since, pairs):
         """The tree that each merge of two commits would give, or None where files conflict.  `since` stands for the common commit
@@ -168,7 +176,7 @@ def trace(clone, onto=None, names=()):
     edits = clone.changes() if clone.text('rev-parse', '--is-inside-work-tree') == 'true' else set()
     fork = head and clone.text('merge-base', main, head, ok=(0, 1))
     mine = edits | (clone.files(fork, head) & clone.files(clone.landed(head, main)[0] or fork, head) if fork else set())
-    for name, commit in (find(clone, names, known) if names else {name: known[name] for name in known if name not in gone}).items():
+    for name, commit in (find(clone, names, known) if names else {name: known[name] for name in known if mine and name not in gone}).items():
         fork, share = clone.text('merge-base', main, commit, ok=(0, 1)), head and clone.text('merge-base', head, commit, ok=(0, 1))
         both = mine & clone.files(fork, commit) if fork else set()
         both &= clone.files(share, commit) if share else both  # what we both have is no news
@@ -188,8 +196,9 @@ def trace(clone, onto=None, names=()):
         whole = brought(clone, commit, main) if names else None
         if whole:
             said.append('a branch that holds it was merged as ' + clone.title(whole))
-        # main may conflict with it too, but in files that are not mine
-        conflicts = mine & set(clone.merged(head, commit, done if done and clone.has(by, head) else None)[1]) if both and share else set()
+        conflicts = clone.conflicts(head, commit, done if done and clone.has(by, head) else None) if mine and share else set()
+        if conflicts - mine and fork:  # main may conflict with it too
+            conflicts -= clone.conflicts(main, commit, done) - mine
         if conflicts:
             said.append('conflicts with you in ' + ', '.join(sorted(conflicts)))
         if both - conflicts:
