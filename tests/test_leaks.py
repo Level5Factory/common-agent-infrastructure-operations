@@ -186,10 +186,26 @@ def test_the_folders_of_this_computer_do_not_count(box, private, said, monkeypat
     monkeypatch.chdir(box.tmp)
     named = 'the name of a file: list 1, line 2'
     assert said(str(home))[1] == said('blue-heron')[1] == ['a.md:1: list 1, line 2', named]
+    assert said('blue-heron/a.md')[1] == ['a.md:1: list 1, line 2']
     monkeypatch.chdir(box.remote)
     for path in (str(home / 'a.md'), '../blue-heron/a.md'):
         assert said(path)[1] == ['a.md:1: list 1, line 2']
-    assert said(str(home / 'blue'))[1] == [named]
+    for path in (str(home / 'blue'), str(home / 'blue' / 'heron.md'), '../blue-heron/blue/heron.md'):
+        assert said(path)[1] == [named]  # but those inside the repository do
+    monkeypatch.chdir(home / 'blue')
+    assert said('heron.md')[1] == said('../blue/heron.md')[1] == [named]
+    monkeypatch.chdir('/')
+    (box.tmp / 'blue').mkdir()
+    (box.tmp / 'blue' / 'heron.md').write_text('teal')  # in no repository
+    assert said(str(box.tmp / 'blue' / 'heron.md'))[0] == 0
+
+
+def test_a_name_is_not_shown_because_of_the_folders_before_it(box, private, said):
+    private('re:^hx')
+    box.write('hx-1.md', 'x\nhx')
+    box.write('..a/b.md', 'hx')
+    assert said(str(box.clone / 'hx-1.md'))[1] == ['the name of a file: list 1, line 2', '(a file with such a name):2: list 1, line 2']
+    assert said('..a/b.md')[1] == ['..a/b.md:1: list 1, line 2']
 
 
 def test_a_clone_that_is_behind_says_so(box, private, said):

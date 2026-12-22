@@ -46,6 +46,14 @@ def text_of(data):
     return unicodedata.normalize('NFC', re.sub('\r\n?', '\n', text.removeprefix('\ufeff')))
 
 
+def inside_of(folder):
+    """The way from the root of the repository to this folder, with a `/` at its end; nothing where there is no repository."""
+    r = subprocess.run([*GIT, '-C', folder, 'rev-parse', '--show-prefix'], capture_output=True, env={**os.environ, 'LC_ALL': 'C'})
+    if r.returncode and b'not a git repository' not in r.stderr:
+        raise Unchecked('git rev-parse: %s' % text_of(r.stderr).strip())
+    return os.fsdecode(r.stdout).removesuffix('\n')
+
+
 def content(path):
     try:
         with open(path, 'rb') as f:
@@ -191,10 +199,9 @@ class Search:
                 self.text(text_of(sys.stdin.buffer.read()), 'the text')
                 continue
             if not os.path.isdir(path):
-                name = os.path.normpath(path)
-                self.file(content(path), path, os.path.basename(name) if os.path.isabs(name) or name.startswith('..') else name)
+                self.file(content(path), path, inside_of(os.path.dirname(path) or '.') + os.path.basename(path))
                 continue
-            above = os.fsdecode(git('-C', path, 'rev-parse', '--show-prefix')[:-1])  # from the repository's root to here
+            above = inside_of(path)
             for name in git('-C', path, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').split(b'\0'):
                 inside = os.path.join(path, os.fsdecode(name))
                 if os.path.islink(inside):  # git keeps where it leads, and not what is there
@@ -207,8 +214,9 @@ class Search:
 
     def file(self, data, path, name):
         """The name is what may leave; the path may lead there through folders of this computer."""
-        name = self.name(text_of(os.fsencode(name)), '')
-        self.text(text_of(data), self.shown(text_of(os.fsencode(os.path.normpath(path))), name))
+        name = text_of(os.fsencode(name))
+        shown = self.name(name, '')
+        self.text(text_of(data), self.shown(text_of(os.fsencode(os.path.normpath(path))), name) if shown == name else shown)
 
     def commits(self, revisions):
         """The commits that `git rev-list` gives for the revisions, each by itself, so that what came and went counts too."""
