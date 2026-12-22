@@ -1,7 +1,16 @@
+import shutil
+
 import pytest
 from conftest import load
 
 mend = load('tools/git_mend.py')
+
+
+def sync(capsys, *args):
+    """The exit status, and what it said"""
+    status = mend.main(['sync', *args])
+    said = capsys.readouterr()
+    return status, said.out + said.err
 
 
 def on_main(box, title='other', squash=None, **files):
@@ -26,6 +35,138 @@ def work(box):
     box.second = box.commit('second', a='ONE\n2\n3\n')
     box.push('fix')
     return box
+
+
+def log(box, what='origin/main..HEAD'):
+    return box.sh('git', 'log', '--format=%s', what).split('\n')
+
+
+def test_a_branch_goes_on_after_its_first_part_was_squashed(work, capsys):
+    on_main(work, 'Fix (#1)', squash='fix')
+    on_main(work, a='uno\n2\n3\n')  # the same line changes again, so git alone would find a conflict
+    work.commit('third', c='c\n')
+    work.write('d', 'd\n')
+    status, said = sync(capsys, '-m', 'fourth')
+    assert status == 0 and 'Fix (#1)' in said and 'pushed; 2 commits ahead of main' in said
+    assert log(work) == ['fourth', 'third'] and (work.clone / 'a').read_text() == 'uno\n2\n3\n'
+    assert work.sh('git', 'rev-parse', 'fix', cwd=work.remote) == work.sh('git', 'rev-parse', 'HEAD')
+    assert sync(capsys) == (0, 'fix: 2 commits ahead of main\n')
+
+
+def test_commits_on_the_remote_are_never_replaced_unless_main_has_their_work(work, capsys):
+    on_main(work, 'Fix (#1)', squash='fix')
+    on_main(work, a='uno\n2\n3\n')
+    pushed = work.commit('third', c='c\n')
+    work.push('fix')
+    assert sync(capsys)[0] == 0
+    assert (work.clone / 'a').read_text() == 'uno\n2\n3\n' and (work.clone / 'c').exists()
+    work.sh('git', 'merge-base', '--is-ancestor', pushed, 'refs/heads/fix', cwd=work.remote)
+
+
+def test_work_taken_back_after_the_merge_is_not_lost(work, capsys):
+    on_main(work, 'Fix (#1)', squash='fix')
+    work.sh('git', 'revert', '--no-edit', work.second, work.first)
+    assert sync(capsys)[0] == 0 and len(log(work)) == 2 and (work.clone / 'a').read_text() == '1\n2\n3\n'
+
+
+def test_all_of_it_was_merged(work, capsys):
+    on_main(work, 'Fix (#1)', squash='fix')
+    status, said = sync(capsys)
+    assert status == 0 and 'no work that main lacks' in said
+    assert work.sh('git', 'rev-parse', 'HEAD') == work.sh('git', 'rev-parse', 'origin/main')
+    assert work.sh('git', 'rev-parse', 'fix', cwd=work.remote) == work.second
+
+
+def test_an_open_branch_takes_main_in(work, capsys):
+    on_main(work, b='B\n')
+    work.write('c', 'c\n')
+    work.sh('git', 'push', '-q', 'origin', 'HEAD^:refs/heads/fix', '--force')
+    assert sync(capsys, '--no-push', '-m', 'third')[0] == 0
+    assert work.sh('git', 'rev-parse', 'fix', cwd=work.remote) == work.first
+    assert sync(capsys) == (0, 'fix: pushed; 4 commits ahead of main\n')
+    assert log(work)[1:] == ['third', 'second', 'first'] and (work.clone / 'b').read_text() == 'B\n'
+    work.sh('git', 'checkout', '-q', '--orphan', 'pages')
+    assert sync(capsys, '-m', 'pages') == (0, 'pages: committed 3 files; pushed; 1 commit ahead of main\n')
+
+
+def test_a_conflict_changes_nothing_but_the_work_is_safe(work, capsys):
+    on_main(work, a='uno\n2\n3\n')
+    work.write('c', 'c\n')
+    status, said = sync(capsys, '-m', 'third')
+    assert status == 1 and 'conflicts with main in a' in said and 'git merge origin/main' in said
+    assert log(work, 'fix') == ['third', 'second', 'first', 'start'] and not work.sh('git', 'status', '--porcelain')
+    assert work.sh('git', 'rev-parse', 'fix', cwd=work.remote) == work.sh('git', 'rev-parse', 'HEAD')
+
+
+def test_somebody_else_pushed_to_the_branch(work, capsys):
+    theirs = work.commit('theirs', c='c\n')
+    work.push('fix')
+    work.sh('git', 'reset', '-q', '--hard', work.second)
+    work.commit('ours', d='d\n')
+    status, said = sync(capsys)
+    assert status == 0 and 'took in what origin/fix had' in said
+    work.sh('git', 'merge-base', '--is-ancestor', theirs, 'refs/heads/fix', cwd=work.remote)
+    work.sh('git', 'reset', '-q', '--hard', work.second)
+    work.commit('ours', c='C\n')
+    status, said = sync(capsys)
+    assert status == 1 and 'conflict in c' in said and log(work, 'HEAD')[0] == 'ours'
+
+
+def test_a_new_branch_and_several_clones_at_once(work, capsys, tmp_path):
+    shutil.copytree(work.clone, tmp_path / 'two')
+    on_main(work, b='B\n')
+    work.sh('git', 'checkout', '-q', '-B', 'main', work.second + '~2')
+    work.write('new', 'x\n')
+    assert sync(capsys, '-m', 'New')[0] == 1
+    work.write('.env', 'KEY=1\n')
+    status, said = sync(capsys, '-m', 'New', '--branch', 'new')
+    assert status == 1 and '.env' in said and log(work, 'HEAD') == ['start']
+    (work.clone / '.env').rename(work.clone / '.env.example')
+    status, said = sync(capsys, '-C', str(tmp_path), '-m', 'New', 'clone', 'two', 'none')
+    assert status == 1 and said.count('ahead of main') == 2 and 'none: ' in said
+    assert 'new' in work.remote_branches() and log(work) == ['New']  # on top of main, with no merge
+
+
+def test_a_branch_on_top_of_another_open_branch(work, capsys):
+    work.sh('git', 'checkout', '-qb', 'next')
+    work.commit('next', c='c\n')
+    on_main(work, b='B\n')
+    assert sync(capsys)[0] == 0
+    work.sh('git', 'merge-base', '--is-ancestor', work.second, 'refs/heads/next', cwd=work.remote)  # `fix` has this commit too
+
+
+def test_a_hook_that_stops_the_merge(work, capsys):
+    on_main(work, 'Fix (#1)', squash='fix')
+    on_main(work, a='uno\n2\n3\n')
+    work.commit('third', c='c\n')
+    work.push('fix')
+    before = work.sh('git', 'rev-parse', 'HEAD')
+    hook = work.clone / '.git' / 'hooks' / 'commit-msg'
+    hook.write_text('#!/bin/sh\necho not today >&2; exit 1\n')
+    hook.chmod(0o755)
+    status, said = sync(capsys)
+    assert status == 1 and 'not today' in said and work.sh('git', 'rev-parse', 'HEAD') == before
+    assert not work.sh('git', 'status', '--porcelain') and not (work.clone / '.git' / 'MERGE_HEAD').exists()
+
+
+def test_what_stops_it(work, capsys):
+    work.write('a', 'x')
+    assert '1 file not committed' in sync(capsys)[1]
+    work.sh('git', 'config', 'remote.origin.pushurl', 'nowhere')
+    assert 'committed 1 file; not pushed: ' in sync(capsys, '-m', 'x')[1]
+    work.sh('git', 'checkout', '-q', '--detach')
+    assert 'no branch is checked out' in sync(capsys)[1]
+    work.sh('git', 'checkout', '-q', 'fix')
+    assert 'no branch nowhere' in sync(capsys, '--onto', 'nowhere')[1]
+    work.sh('git', 'merge', '-q', '-s', 'ours', '--no-commit', '--no-ff', 'main~0')
+    (work.clone / '.git' / 'MERGE_HEAD').write_text(work.first + '\n')
+    assert 'a merge is half done' in sync(capsys)[1]
+
+
+def test_a_shallow_clone_gets_its_history(work, capsys, tmp_path):
+    on_main(work, b='B\n')
+    work.sh('git', 'clone', '-q', '--depth=1', '--branch=fix', 'file://%s' % work.remote, str(tmp_path / 'thin'))
+    assert sync(capsys, '-C', str(tmp_path / 'thin'))[0] == 0
 
 
 def trace(capsys, *args):

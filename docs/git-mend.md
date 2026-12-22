@@ -1,13 +1,26 @@
 # Git mend
 
-`tools/git_mend.py` answers in one call what otherwise takes many, or a script written for the occasion. It prints a line or two, so an agent spends little on reading it.
+`tools/git_mend.py` answers in one call what otherwise takes many, or a script written for the occasion. It has two commands, and each covers several cases. Each prints a line or two, so an agent spends little on reading it.
 
 ```sh
+python3 tools/git_mend.py sync -m "Say what changed"   # commit, bring up to date, push
 python3 tools/git_mend.py trace         # who else changes the same files
 python3 tools/git_mend.py trace fix-3   # is its work in main, and which commit brought it?
 ```
 
 To call it as `git mend` from anywhere, make a link to the file under the name `git-mend` in a folder of your `PATH`, and make the file executable. It needs git 2.40 or later. `-C FOLDER` works in another folder, `--onto BRANCH` compares with another branch than the remote's main one, and `--remote NAME` uses another remote than `origin`.
+
+## sync
+
+It brings the current branch up to date and pushes it. `-m TEXT` first commits every change, and `--branch NAME` first starts a branch. It takes several folders at once.
+
+- **After a squash or a rebase** main holds the work as new commits, and git no longer sees that it is the same. A plain merge then finds conflicts in work that is already in. `sync` finds the last commit whose work main has, and carries over only what came after it. That also helps a branch that was built on another one.
+- **It tries before it acts.** If files conflict, it names them and leaves the branch as it was. What you committed is still pushed, so it is safe.
+- **It never replaces a commit on the remote**, unless main has its work already. Commits that somebody else pushed to the branch are taken in. So after you changed commits yourself, with an amend or a rebase, push by hand with `--force-with-lease`.
+- **New files that look like secrets**, such as `.env` or `*.pem`, stop it before the commit.
+- On the main branch it only moves forward to what the remote has.
+
+`--no-push` leaves out the push. To go back, the branch's earlier commit is in `git reflog`.
 
 ## trace
 
@@ -22,6 +35,7 @@ It exits with 0 when all the work is in, or when nobody changes the same files.
 ## In your instructions for agents
 
 ```text
+To save work, run `git mend sync -m "what changed"`.
 Before you change a shared file, run `git mend trace`.
 ```
 
