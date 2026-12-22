@@ -1,7 +1,9 @@
 """The parts that no other test runs: the actions, the workflows and the examples."""
 import glob
+import json
 import os
 import re
+import subprocess
 import tomllib
 
 import pytest
@@ -61,6 +63,14 @@ def test_the_example_settings_are_accepted():
     assert set(tomllib.loads(read(path))) == set(cleanup.DEFAULTS)
 
 
+def test_the_example_ruleset_asks_for_the_checks_of_the_example_workflow():
+    rules = {rule['type']: rule.get('parameters') for rule in json.loads(read(ROOT + '/examples/ruleset.json'))['rules']}
+    asked = [check['context'] for check in rules['required_status_checks']['required_status_checks']]
+    assert set(asked) == set(load('actions/merge/merge.py').KINDS)
+    assert set(asked) < set(yaml.safe_load(read(ROOT + '/examples/checks.yml'))['jobs']['check']['strategy']['matrix']['kind'])
+    assert 'pull_request' in rules and rules['pull_request']['required_approving_review_count'] == 0
+
+
 def test_the_clean_up_of_a_layer_deletes_no_more_than_the_defaults():
     flow = yaml.safe_load(read(ROOT + '/examples/organization-layer/branch-cleanup.yml'))
     given = flow['jobs']['tidy']['steps'][-1]['with']
@@ -98,3 +108,25 @@ def test_the_layer_and_the_guide_to_it_fit_together():
     called = re.search(r'workflows/([\w-]+\.yml)', caller['jobs']['tidy']['uses']).group(1)
     layer = yaml.safe_load(read(ROOT + '/examples/organization-layer/' + called))
     assert layer['jobs']['tidy']['permissions'] == caller['permissions']  # a called workflow cannot have more than its caller
+
+
+def test_the_form_for_a_tool_and_the_guide_to_it_fit_together():
+    form = yaml.safe_load(read(ROOT + '/.github/ISSUE_TEMPLATE/tool-request.yml'))
+    guide = read(ROOT + '/docs/recurring-issues.md')
+    questions = [part for part in form['body'] if part['type'] != 'markdown']
+    assert form['name'] and form['description'] and 'starts with `%s`' % form['title'] in guide and 'in%3Atitle+%22tool+request%22' in guide
+    rule = re.search(r'(?s)```markdown\n(.*?)```', guide).group(1)  # copied into other projects, where it stands alone
+    assert 'docs/recurring-issues.md' in rule and 'public' in rule and 'name no project' in rule and 'three checks' in rule and 'docs/going-public.md' in rule
+    assert len(questions) == 4 and 'It has four questions: %s Only the first two ' % ' '.join(q['attributes']['label'] for q in questions) in guide
+    assert [q.get('validations', {}).get('required', False) for q in questions] == [True, True, False, False]
+
+
+def test_no_file_names_another_repository_of_the_same_owner():
+    files = subprocess.run(['git', '-C', ROOT, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], capture_output=True, check=True, text=True).stdout.split('\0')
+    named = set()
+    for file in files:  # of any kind, but not the tests, which hold invented names
+        if os.path.isfile(os.path.join(ROOT, file)) and not file.startswith('tests/'):
+            with open(os.path.join(ROOT, file), 'rb') as f:
+                named |= {(file, name.lower()) for name in re.findall(r'(?i)\blevel5factory/([\w.-]*[\w-])', f.read().decode(errors='replace'))}
+    assert len(named) > 10 and {name for _, name in named} == {
+        'common-agent-infrastructure-operations', 'agent-cognition'}  # the second is a public program that a guide tells strangers to install

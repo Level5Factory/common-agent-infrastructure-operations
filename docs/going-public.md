@@ -4,7 +4,7 @@ What reaches a public repository can't be taken back: others copy it, and git ke
 
 1. **The guard.** [`leaks.py`](leaks.md) compares what goes out with your private lists. It doesn't get tired, but it knows only the terms on the lists.
 2. **Your own reading.** Read everything that goes out once more, only for this. Look past the names: a plan, a decision, a number, a customer, a path on a computer, or an example that comes from real work gives something away too.
-3. **A second reader.** Somebody who didn't write it, and who looks only for leaks. For an agent, that is a new agent that knows nothing of the conversation.
+3. **A second reader.** Somebody who didn't write it, and who looks only for leaks. For an agent, that is a new agent that knows nothing of the conversation. If the text is about a tool for others, this reader also says [whether it is general](#keep-it-cheap).
 
 A review on GitHub is none of the three, because it comes after the push.
 
@@ -34,6 +34,8 @@ id=$(git hash-object "$keep/new") && mv "$keep/new" "$keep/$id.txt" && ls "$keep
 It names `<hash>.txt`, which the reader gets, and `<hash>.read` if exactly this was read before. If it names no file, a step failed, and nothing may go out. The files lie in `.git`, so they never go out themselves. After the first push, `origin/<your branch>..HEAD` is enough. A tag with a message needs a read of its own, `git cat-file -p <tag>`. Look at pictures and other files that aren't text yourself.
 
 **The reader is small.** [`examples/leak-reader.md`](../examples/leak-reader.md) says what to look for. Write your own list of what is private into it. In Claude Code, put it into `~/.claude/agents/` before the session starts: it then runs on a small model, with one tool and [without your project's instructions](https://code.claude.com/docs/en/sub-agents). Everywhere else, start a new agent on a small model with the same text first and the path of the file last, so that the part that never changes can be cached.
+
+**The same read answers a second question.** If you write tools for others, the reader also says whether a stranger would understand the text and could use it. If it answers `not general`, write the lines that it names again, in general words. That costs no read of its own.
 
 **Its answer is kept for exactly this content**, beside the file:
 

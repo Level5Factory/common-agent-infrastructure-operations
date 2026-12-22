@@ -36,7 +36,8 @@ GOOD = ('success', 'neutral', 'skipped')
 METHODS = ('squash', 'merge', 'rebase')
 KINDS = ('build', 'types', 'tests', 'lint', 'secrets', 'security')
 # Usually for a person, at any depth: what runs the checks, what pins the dependencies, what tells agents how to work,
-# and the settings of tests, linters and scanners
+# and the settings of tests, linters and scanners.  prompteng.toml sets up prompts for agents, and cognition.toml names the
+# commands that prove an agent's work
 BY_HAND = """
     .github/workflows/* .github/actions/* .github/dependabot.y*ml CODEOWNERS .gitlab-ci.yml .circleci/* .buildkite/*
     .travis.yml azure-pipelines*.yml Jenkinsfile
@@ -56,6 +57,10 @@ class Leave(Exception):
 
 class ForAPerson(Leave):
     """A reason that a person can overrule."""
+
+
+class Refused(Leave):
+    """GitHub did not merge it, although all that is asked for here is there."""
 
 
 class Missing(Leave):
@@ -84,7 +89,7 @@ def every(path, key=None):
 
 def patterns(given):
     """The patterns of a setting, with BY_HAND in place of `default`, and nothing in place of `none`."""
-    return [p for one in given for p in {'default': BY_HAND, 'none': []}.get(one, [one])]
+    return [p for one in given for p in {'default': BY_HAND, 'none': []}.get(one.lower(), [one])]
 
 
 def for_a_person(name, patterns):
@@ -118,17 +123,19 @@ def in_the_way(repo, number, commit, base, hold):
 
 
 def objections(repo, number, commit, base, max_lines, by_hand, hold):
-    """Raise Leave if the pull request should stay open whatever its checks say, and return it otherwise."""
+    """Raise Leave, with every reason, if the pull request should stay open whatever its checks say, and return it otherwise."""
     pull = in_the_way(repo, number, commit, base, hold)
+    why = []
     if pull['additions'] + pull['deletions'] > max_lines:
-        raise ForAPerson('It changes %d lines, and more than %d are for a person.' % (pull['additions'] + pull['deletions'], max_lines))
+        why.append('It changes %d lines, and more than %d are for a person.' % (pull['additions'] + pull['deletions'], max_lines))
     files = every('repos/%s/pulls/%d/files' % (repo, number))
     if by_hand and len(files) >= 3000:
-        raise ForAPerson('It changes so many files that GitHub does not list them all, so a person merges it.')
-    for f in files:
-        for name in filter(None, (f['filename'], f.get('previous_filename'))):
-            if for_a_person(name, by_hand):
-                raise ForAPerson('It changes %s, so a person merges it.' % name)
+        why.append('It changes so many files that GitHub does not list them all, so a person merges it.')
+    names = {name for f in files for name in (f['filename'], f.get('previous_filename')) if name and for_a_person(name, by_hand)}
+    if names:
+        why.append('It changes %s, so a person merges it.' % ', '.join(sorted(names)))
+    if why:
+        raise ForAPerson(' '.join(why))
     return pull
 
 
@@ -250,6 +257,8 @@ def way(about, method):
     allowed = [m for m in METHODS if about.get(names[m])]
     if not method and len(allowed) == 1:
         return allowed[0]
+    if not method:
+        raise Leave('Set `method` to say how to merge: the repository allows %s.' % (', '.join(allowed) or 'ways that GitHub does not tell'))
     if method not in METHODS:
         raise Leave('The setting `method` is "%s", and it has to be one of %s.' % (method, ', '.join(METHODS)))
     return method
@@ -261,7 +270,10 @@ def merge(repo, number, commit, base, run, method, checks, max_lines, by_hand, h
     pull = wait(repo, commit, run, needed, lambda: objections(repo, number, commit, base, max_lines, patterns(by_hand), hold), patience, pause)
     if reverts:
         pause_after_reverts(repo, pull, reverts, days)
-    github('repos/%s/pulls/%d/merge' % (repo, number), '-X', 'PUT', '-f', 'sha=' + commit, '-f', 'merge_method=' + method)
+    try:
+        github('repos/%s/pulls/%d/merge' % (repo, number), '-X', 'PUT', '-f', 'sha=' + commit, '-f', 'merge_method=' + method)
+    except Leave as e:
+        raise Refused('%s An agent\'s session can merge it with: land.py finish %d' % (e, number))
 
 
 def lines(name):
@@ -274,19 +286,24 @@ def main():
     repo, number, commit, base = os.environ['GITHUB_REPOSITORY'], pull['number'], pull['head']['sha'], pull['base']['ref']
     run, checks, hold = os.environ['GITHUB_RUN_ID'], lines('MERGE_CHECKS'), os.environ['MERGE_HOLD_LABEL']
     patience, only_wait = float(os.environ['MERGE_PATIENCE']), os.environ['MERGE_ONLY_WAIT'] == 'true'
-    done = True
+    by_hand, done = lines('MERGE_BY_HAND') or ['default'], True
+    if not {'default', 'none'} & {one.lower() for one in by_hand}:
+        print('::notice title=by-hand::Only the files that this setting names wait for a person, and not the usual ones. '
+              'Add a line with `default` to keep those, or one with `none` if this is meant.')
     try:
         if only_wait:
             wait(repo, commit, run, {name for _, name in named(checks)}, lambda: in_the_way(repo, number, commit, base, hold), patience)
             said = 'Every check has passed.'
         else:
             merge(repo, number, commit, base, run, os.environ['MERGE_METHOD'], checks, int(os.environ['MERGE_MAX_LINES']) or float('inf'),
-                  lines('MERGE_BY_HAND') or ['default'], hold, int(os.environ['MERGE_REVERTS']), int(os.environ['MERGE_REVERT_DAYS']), patience)
+                  by_hand, hold, int(os.environ['MERGE_REVERTS']), int(os.environ['MERGE_REVERT_DAYS']), patience)
             said = 'Merged.'
     except Leave as e:
-        done, title = False, 'Not reviewed' if only_wait else 'Left open'
-        said = '%s. %s' % (title, e)
-        print('::%s title=%s::%s' % ('error' if only_wait else 'notice', title, e))
+        # land.py goes by these titles: it merges what GitHub refused here, and asks a person about everything else
+        done, title = False, 'Not reviewed' if only_wait else 'Not merged' if isinstance(e, Refused) else 'Left open'
+        why = ' '.join(str(e).split())  # one line, because for GitHub each line is an entry of its own
+        said = '%s. %s' % (title, why)
+        print('::%s title=%s::%s' % ('error' if only_wait else 'notice', title, why.replace('%', '%25')))
     print(said)
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:

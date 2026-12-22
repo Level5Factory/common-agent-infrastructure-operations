@@ -3,7 +3,7 @@
 
     land.py start 12               once the checks have passed: write what a reviewer needs, and nothing else, into one file
     land.py finish 12 ANSWER       post the review, and merge if it approves and nothing else is in the way
-    land.py finish 12              only merge, after a review that this posted already
+    land.py finish 12              only merge, after a review that this or the workflow posted already
 
 Between the two, an agent that knows nothing of the work reads that file, and writes its answer where the file says.  Where
 a workflow reviews first, this only does what that one left undone.  Run it in a clone of the repository.  It needs Python
@@ -12,7 +12,7 @@ a workflow reviews first, this only does what that one left undone.  Run it in a
     --settings FILE    your organization's settings.  Those in .github/land.toml on the base branch come first
     --wait SECONDS     how long to wait for the checks (20)
     --message FILE     the commit message, title first, instead of GitHub's own
-    --agreed           a person has agreed to what this leaves to a person: the size, the files or the reverts
+    --agreed CODE      a person has said yes to exactly the reasons that this gave together with that code
 
 It exits with 1 and says why if the pull request stays open.
 """
@@ -45,11 +45,11 @@ DEFAULTS = {
     'rules': [],                # patterns of files with rules for agents, besides every AGENTS.md, CLAUDE.md and REVIEW.md
     'trusted': [],              # repositories, as owner/name, whose default branch counts as reviewed
     'generated': [],            # patterns of files that a tool writes.  The reviewer gets them without what only a program can read
+    'light': [],                # patterns of files that are easy to review: for a change to only these a small model is enough
     'hold_label': 'hold',       # a label that keeps a pull request open
 }
 # At the end of a review: the verdict, a name for all that was read, and one for the change alone, after this tool also the commit
-MARK = '<!-- %s: %s -->'
-OURS, THEIRS = 'land', 'claude-review'  # from this tool, and from the action in actions/review
+OURS = 'land'  # the mark of the reviews from this tool, as review.MARK is that of the action in actions/review
 
 CHANGED = 'The description, an issue, a rule, a setting or the branch that it goes into changed after the review, so that it no longer counts. Start again.'
 
@@ -73,25 +73,25 @@ def read_settings(path, about, base):
     own = review.git('show', base + ':.github/land.toml')
     try:
         with open(path or os.devnull, encoding='utf-8') as f:
-            found = {**tomllib.loads(f.read()), **tomllib.loads(own or '')}
+            found, own = tomllib.loads(f.read()), tomllib.loads(own or '')
     except (OSError, ValueError) as e:
         raise Leave('The settings cannot be read: %s' % e)
-    wrong = [k for k, v in found.items() if type(v) is not type(DEFAULTS.get(k))]
+    wrong = [k for part in (found, own) for k, v in part.items() if type(v) is not type(DEFAULTS.get(k))]
     if wrong:
         raise Leave('These settings are unknown or of the wrong kind: %s.' % ', '.join(wrong))
-    settings = {**DEFAULTS, **found}
+    if 'organization' in map(str.lower, found.get('person', [])):
+        raise Leave('Under `person`, `organization` stands for the list in %s, so it cannot be used there. `default` stands for the usual files.' % path)
+    settings = {**DEFAULTS, **found, **own}
+    if 'person' in own:
+        usual = found.get('person', DEFAULTS['person'])
+        settings['person'] = [p for one in own['person'] for p in (usual if one.lower() == 'organization' else [one])]
     settings['method'] = merge.way(about, settings['method'])
     settings['person'] = merge.patterns(settings['person'])
     return settings
 
 
-def marked(repo, number, whose):
-    """The reviews that end with such a mark, the last one first: the words in the mark, and the review.  Anybody can post one."""
-    for posted in reversed(merge.every('repos/%s/pulls/%d/reviews' % (repo, number))):
-        # its last line, because what comes before it may repeat words of the pull request
-        found = re.fullmatch(MARK % (whose, '(.*)'), (posted['body'] or '').rstrip().rsplit('\n', 1)[-1])
-        if found:
-            yield found[1].split(), posted
+def reviews(repo, number):
+    return merge.every('repos/%s/pulls/%d/reviews' % (repo, number))
 
 
 def stands(name, refused, parts, commit):
@@ -101,48 +101,86 @@ def stands(name, refused, parts, commit):
 
 
 def left_undone(repo, pull, workflow, parts):
-    """Raise Leave if the workflow reviews this commit or has approved it, or has refused this change under any commit.
+    """Raise Leave if the workflow reviews this commit now, or has refused this change under any commit.
 
-    Return its last run for this commit, or None if it did not run."""
+    Return its last run for this commit, and the address of the review if that run approved.  Each is None if there is none."""
     commit = pull['head']['sha']
     runs = [r for r in merge.every('repos/%s/actions/runs?head_sha=%s' % (repo, commit), 'workflow_runs')
             if workflow and r['path'].split('@')[0].endswith('/' + workflow) and (r['head_repository'] or {}).get('full_name') == repo]
     for run in runs:
         if not run['conclusion']:
             raise Leave('A workflow reviews this now: %s. Come back only if it ends without a review.' % run['html_url'])
-    last = max(runs, key=lambda r: r['run_started_at'], default=None)
-    for words, posted in marked(repo, pull['number'], THEIRS):
+    last, approved = max(runs, key=lambda r: r['run_started_at'], default=None), None
+    for words, posted in review.marked(reviews(repo, pull['number']), review.MARK):
         if (posted['user'] or {}).get('login') != review.BOT or len(words) < 2:
             continue
-        verdict, _, *name = words
-        if verdict == 'changes' and stands(name[0] if name else '', posted['commit_id'], parts, commit):
+        verdict, _, *names = words
+        if verdict == 'changes' and stands(names[0] if names else '', posted['commit_id'], parts, commit):
             raise Leave('A workflow has refused exactly this: %s. Mend what it found, or say in the description why that is wrong or what is different now.' % posted['html_url'])
-        if verdict == 'approve' and last and posted['commit_id'] == commit and posted['submitted_at'] >= last['run_started_at']:
-            raise Leave('A workflow has approved this: %s. It merges this too, or says why not: %s' % (posted['html_url'], last['html_url']))
-    return last and last['id']
+        # another description or other rules need another review, and an older version of the action does not say what it read
+        read = names == [review.name_of(parts), review.held_to(parts, pull['base']['ref'])]
+        if verdict == 'approve' and read and last and posted['commit_id'] == commit and posted['submitted_at'] >= last['run_started_at']:
+            approved = approved or posted['html_url']
+    return last and last['id'], approved
 
 
 def standing(repo, pull, settings, parts, ends):
-    """Raise Leave if the workflow or the state of the branch is in the way.  Return the last run of the workflow."""
+    """Raise Leave if the workflow or the state of the branch is in the way.  Return what `left_undone` does."""
     if settings['level'] and ends[0] != ends[1]:
         raise Leave('The branch does not hold all of %s. Bring it up to date first.' % pull['base']['ref'])
     return left_undone(repo, pull, settings['workflow'], parts)
 
 
-def ready(repo, pull, settings, options, parts, ends):
+def counts(repo, pull, parts, digest, approved):
+    """Raise Leave unless this very commit was approved, by the workflow at `approved` or here, and no review here refused the change."""
+    commit = pull['head']['sha']
+    said = list(ours(repo, reviews(repo, pull['number'])))
+    for verdict, _, name, reviewed, posted in said:
+        if verdict == 'changes' and stands(name, reviewed, parts, commit):
+            raise Leave('The review asked for changes: %s' % posted['html_url'])
+    if approved:
+        return
+    verdict, read, _, reviewed, _ = said[0] if said else (None,) * 5
+    if reviewed != commit:
+        raise Leave('No review of %s is posted.' % commit[:10])
+    if read != digest or verdict != 'approve':
+        raise Leave(CHANGED)
+
+
+def held(repo, commit, run, approved):
+    """Why the workflow left this commit to a person in that run: it has limits of its own.  They hold too if its approval does not count any more."""
+    notes = [note for check in merge.every('repos/%s/commits/%s/check-runs' % (repo, commit), 'check_runs')
+             if '/runs/%d/' % run in (check['details_url'] or '')
+             for note in merge.every('repos/%s/check-runs/%d/annotations' % (repo, check['id']))]
+    why = [note['message'] for note in notes if note['title'] == 'Left open']
+    if not why and (not approved or any(note['title'] == 'Not merged' for note in notes)):  # GitHub did not let it
+        return []
+    return ['The workflow left it open: %s If that is no longer so, run its job again instead.' % (' '.join(why) or 'It did not say why.')]
+
+
+def ready(repo, pull, settings, options, parts, digest, ends):
     """Raise Leave unless the checks have passed on this commit and nothing else is in the way."""
     number, commit, base = pull['number'], pull['head']['sha'], pull['base']['ref']
-    run = standing(repo, pull, settings, parts, ends)
+    run, approved = standing(repo, pull, settings, parts, ends)
+    if options.step == 'finish':
+        counts(repo, pull, parts, digest, approved)
+    elif approved:
+        raise Leave('A workflow has approved this: %s. If it leaves it open, merge it with: land.py finish %d' % (approved, number))
     merge.wait(repo, commit, run, {'*', *settings['checks']},
                lambda: merge.in_the_way(repo, number, commit, base, settings['hold_label']), options.wait)
-    if options.agreed:
-        return
+    why = held(repo, commit, run, approved) if run else []
     try:
         merge.objections(repo, number, commit, base, settings['max_lines'] or float('inf'), settings['person'], settings['hold_label'])
+    except merge.ForAPerson as e:
+        why.append(str(e))
+    try:
         if settings['reverts']:
             merge.pause_after_reverts(repo, pull, settings['reverts'], settings['revert_days'])
     except merge.ForAPerson as e:
-        raise Leave('%s Once a person has said yes to that, add --agreed.' % e)
+        why.append(str(e))
+    code = hashlib.sha256(json.dumps([repo, number, why]).encode()).hexdigest()[:8]
+    if why and options.agreed != code:
+        raise Leave('%s Once a person has said yes to exactly that, add this: --agreed %s' % (' '.join(why), code))
 
 
 def may_push(repo, login, known={}):
@@ -155,17 +193,11 @@ def may_push(repo, login, known={}):
     return known[login]
 
 
-def ours(repo, number):
-    """What is in the marks of the reviews that this tool posted, the last one first, and where each review is."""
-    for words, posted in marked(repo, number, OURS):
-        if len(words) == 4 and may_push(repo, (posted['user'] or {}).get('login') or ''):
-            yield (*words, posted['html_url'])
-
-
-def last_review(repo, number):
-    """The verdict, the digest, the commit and the address of the last review that this tool posted, or None."""
-    for verdict, digest, _, commit, where in ours(repo, number):
-        return verdict, digest, commit, where
+def ours(repo, posted):
+    """What is in the marks of those reviews that this tool posted, the last one first, and the review."""
+    for words, one in review.marked(posted, OURS):
+        if len(words) == 4 and may_push(repo, (one['user'] or {}).get('login') or ''):
+            yield (*words, one)
 
 
 def material(repo, pull, settings):
@@ -177,27 +209,31 @@ def material(repo, pull, settings):
     base, old = compared['base_commit']['sha'], compared['merge_base_commit']['sha']
     git('fetch', '-q', '--no-tags', 'origin', base, old, commit)
     os.environ.update(GITHUB_REPOSITORY=repo, SPEC='\n'.join(settings['spec']), MORE_RULES='\n'.join(settings['rules']),
-                      TRUSTED=' '.join(settings['trusted']), GENERATED='\n'.join(settings['generated']))
-    parts = review.gather(pull['number'], old, commit, base)
+                      TRUSTED=' '.join(settings['trusted']), GENERATED='\n'.join(settings['generated']), LIGHT='\n'.join(settings['light']))
+    parts = review.gather(pull['number'], old, commit, base, settings['person'])
     everything = [pull['base']['ref'], sorted(parts.items()), sorted(review.shown(parts).items())]
     return parts, hashlib.sha256(json.dumps(everything).encode()).hexdigest()[:16], (base, old)
 
 
 def not_yet(repo, pull, digest, parts):
     """Raise Leave if exactly this was reviewed here before, or if this change was refused under any commit."""
-    for verdict, read, name, commit, where in ours(repo, pull['number']):
+    for i, (verdict, read, name, commit, posted) in enumerate(ours(repo, reviews(repo, pull['number']))):
+        where = posted['html_url']
         if verdict == 'changes' and stands(name, commit, parts, pull['head']['sha']):
             raise Leave('This was reviewed already, with the verdict `changes`: %s' % where)
-    last = last_review(repo, pull['number'])
-    if last and last[:3] == ('approve', digest, pull['head']['sha']):
-        raise Leave('This was reviewed already, with the verdict `approve`: %s. To merge it, run: land.py finish %d' % (last[3], pull['number']))
+        if i == 0 and (verdict, read, commit) == ('approve', digest, pull['head']['sha']):  # the last one, by which `finish` goes
+            raise Leave('This was reviewed already, with the verdict `approve`: %s. To merge it, run: land.py finish %d' % (where, pull['number']))
 
 
 def start(repo, pull, settings, options):
     parts, digest, ends = material(repo, pull, settings)
-    ready(repo, pull, settings, options, parts, ends)
+    ready(repo, pull, settings, options, parts, digest, ends)
     not_yet(repo, pull, digest, parts)
-    parts = review.shown(parts)  # not before: a refusal stands for all of the change
+    said = reviews(repo, pull['number'])
+    refused = [posted for verdict, *_, posted in ours(repo, said) if verdict == 'changes'] + [posted for _, posted in review.refusals(said)]
+    on = {'LIGHT': ', on a small and cheap model,', 'CAREFUL': ', on the strongest model that you have,'}
+    model = on.get(review.weight(parts, review.changed(ends[1], pull['head']['sha'])), '')
+    parts = {**review.shown(parts), **review.earlier(refused)}  # not before: a refusal stands for all of the change
     number, commit = pull['number'], pull['head']['sha']
     folder = tempfile.mkdtemp(prefix='land-%d-' % number)
     path, answer = os.path.join(folder, 'review.md'), os.path.join(folder, 'answer.json')
@@ -209,8 +245,8 @@ def start(repo, pull, settings, options):
             f.write('\n%s%s\n%s' % (border, name, text))
     with open(os.path.join(folder, 'about.json'), 'w', encoding='utf-8') as f:
         json.dump({'repo': repo, 'number': number, 'commit': commit, 'digest': digest}, f)
-    print('Give an agent that knows nothing of this work the task: Read all of %s and do what it says.\n'
-          'Then run: land.py finish %d %s' % (path, number, answer))
+    print('Give an agent that knows nothing of this work%s the task: Read all of %s and do what it says.\n'
+          'Then run: land.py finish %d %s' % (model, path, number, answer))
 
 
 def post(repo, pull, path, digest, parts):
@@ -232,7 +268,7 @@ def post(repo, pull, path, digest, parts):
     if about['digest'] != digest:
         raise Leave(CHANGED)
     not_yet(repo, pull, digest, parts)
-    mark = MARK % (OURS, ' '.join(['approve' if approved else 'changes', digest, review.name_of(parts), about['commit']]))
+    mark = '<!-- %s: %s -->' % (OURS, ' '.join(['approve' if approved else 'changes', digest, review.name_of(parts), about['commit']]))
     github('repos/%s/pulls/%d/reviews' % (repo, pull['number']), '-f', 'event=COMMENT', '-f', 'commit_id=' + about['commit'],
            '-f', 'body=%s\n\n_Reviewed by an AI agent._\n\n%s' % (text, mark))
     print(text)
@@ -243,18 +279,11 @@ def finish(repo, pull, settings, options):
     parts, digest, ends = material(repo, pull, settings)
     if options.answer:
         post(repo, pull, options.answer, digest, parts)
-    verdict, read, reviewed, where = last_review(repo, number) or (None,) * 4
-    if reviewed != commit:
-        raise Leave('No review of %s is posted.' % commit[:10])
-    if read != digest:
-        raise Leave(CHANGED)
-    if verdict != 'approve':
-        raise Leave('The review asked for changes: %s' % where)
-    ready(repo, pull, settings, options, parts, ends)
+    ready(repo, pull, settings, options, parts, digest, ends)
     parts, again, ends = material(repo, pull, settings)  # because that may have waited
     if again != digest:
         raise Leave(CHANGED)
-    standing(repo, pull, settings, parts, ends)
+    counts(repo, pull, parts, digest, standing(repo, pull, settings, parts, ends)[1])
     message = []
     if options.message:
         with open(options.message, encoding='utf-8') as f:
@@ -272,7 +301,7 @@ def main(argv=None):
     parser.add_argument('--settings')
     parser.add_argument('--wait', type=float, default=20)
     parser.add_argument('--message')
-    parser.add_argument('--agreed', action='store_true')
+    parser.add_argument('--agreed')
     options = parser.parse_args(argv)
     try:
         url = re.sub(r'(\.git)?/*$', '', git('config', '--get', 'remote.origin.url').strip())

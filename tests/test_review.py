@@ -24,7 +24,7 @@ def pull(box, monkeypatch):
 
     def describe(body):
         box.answer('repos/example/project/issues/5', {'title': 'Greet', 'body': body})
-    event = {'pull_request': {'number': 5, 'title': 'Old', 'body': 'Closes #404', 'head': {'sha': head}}, 'repository': {'private': False}}
+    event = {'pull_request': {'number': 5, 'title': 'Old', 'body': 'Closes #404', 'head': {'sha': head}, 'base': {'ref': 'main'}}, 'repository': {'private': False}}
     (box.tmp / 'event.json').write_text(json.dumps(event))
     describe(None)
     (box.tmp / 'output').write_text('')
@@ -36,6 +36,7 @@ def pull(box, monkeypatch):
     monkeypatch.setenv('MORE_RULES', '')
     monkeypatch.setenv('TRUSTED', '')
     monkeypatch.setenv('EFFORT', 'high')
+    monkeypatch.setenv('LIGHT', '')
     monkeypatch.setenv('DIGEST', 'd1')
     monkeypatch.setenv('SHOW_USAGE', 'private')
     monkeypatch.setenv('GITHUB_STEP_SUMMARY', str(box.tmp / 'summary'))
@@ -114,17 +115,22 @@ def test_in_files_that_a_tool_writes_the_reviewer_gets_no_long_runs(box, monkeyp
     assert '\n-[100 characters, ' in seen['changes.diff'] and '\n+%s\n' % ('-' * 99) in seen['changes.diff'] and 'one two one' in seen['changes.diff']
 
 
+def change(pull, **files):
+    """Put another change in the place of the one in the pull request."""
+    pull.sh('git', 'checkout', '-q', '-B', 'topic', 'main^1')
+    head = pull.commit('another', **files)
+    pull.sh('git', 'checkout', '-q', '-B', 'trial', 'main^1')
+    pull.sh('git', 'merge', '-q', '--no-ff', '-m', 'trial', 'topic')
+    event = json.loads((pull.tmp / 'event.json').read_text())
+    event['pull_request']['head']['sha'] = head
+    (pull.tmp / 'event.json').write_text(json.dumps(event))
+
+
 def test_what_is_left_out_still_makes_it_another_change(pull, monkeypatch):
     monkeypatch.setenv('GENERATED', '*')
     found = set()
     for run in 'x1' * 41, 'y1' * 41:
-        pull.sh('git', 'checkout', '-q', '-B', 'topic', 'main^1')
-        head = pull.commit('notes', **{'notes.json': run + '\n'})
-        pull.sh('git', 'checkout', '-q', '-B', 'trial', 'main^1')
-        pull.sh('git', 'merge', '-q', '--no-ff', '-m', 'trial', 'topic')
-        event = json.loads((pull.tmp / 'event.json').read_text())
-        event['pull_request']['head']['sha'] = head
-        (pull.tmp / 'event.json').write_text(json.dumps(event))
+        change(pull, **{'notes.json': run + '\n'})
         rv.prepare()
         assert '\n+[82 characters, ' in (pull.clone / '.review/changes.diff').read_text() and (pull.clone / '.review/shortened.md').exists()
         found.add(pull.output().rsplit('digest=')[-1].split('\n')[0])
@@ -137,6 +143,13 @@ def test_material_that_is_left_out_differently_is_reviewed_again(pull, digest, m
     monkeypatch.setattr(rv, 'shown', lambda parts: {**parts, 'shortened.md': 'x'})
     rv.prepare()
     assert 'digest=' in pull.output() and 'verdict=' not in pull.output()
+
+
+def test_a_carriage_return_does_not_forge_a_line(pull):
+    change(pull, **{'odd.txt': 'one\rdiff --git a/x b/x\r+two\n'})
+    rv.prepare()
+    (diff,) = [part['source']['data'] for part in rv.attached() if part['title'] == 'changes.diff']
+    assert '\n+one\rdiff --git a/x b/x\r+two\n' in diff and diff.count('\ndiff --git') == 0
 
 
 def test_the_spec_is_the_issues_it_closes_and_the_files_named(pull, monkeypatch):
@@ -166,6 +179,9 @@ def test_rules_in_a_file_of_another_name_are_read_as_they_were_before_the_change
     rules = pull.clone / '.review' / 'rules'
     assert (rules / 'docs/guide.md').read_text() == 'Be brief.\n' and (rules / 'lib/AGENTS.md').exists()
     assert not (rules / 'docs/spec.md').exists()
+    monkeypatch.setenv('SPEC', '*')
+    parts = rv.gather(5, 'HEAD^1', 'HEAD', 'HEAD^1')
+    assert {'spec/docs/guide.md', 'spec/docs/spec.md'} < set(parts) and 'spec/' not in parts
     assert (pull.clone / '.review/care.md').read_text().endswith(':\n- "docs/guide.md"\n')  # a change to them gets care
 
 
@@ -294,7 +310,7 @@ def test_claude_code_gets_its_brief_and_the_form_of_the_answer(pull):
 def before(pull, verdict, digest, user='github-actions[bot]', after=''):
     """A review that is already there."""
     body = '**Review.** Text\n\n<!-- claude-review: %s %s -->%s' % (verdict, digest, after)
-    pull.answer(REVIEWS, [{'user': {'login': user}, 'body': body, 'html_url': 'https://example.com/1'}])
+    pull.answer(REVIEWS, [{'user': {'login': user}, 'body': body, 'html_url': 'https://example.com/1', 'submitted_at': '2030-01-02T10:00:00Z'}])
 
 
 @pytest.fixture
@@ -322,6 +338,28 @@ def test_a_change_keeps_its_name_when_only_the_branch_that_it_goes_into_moves_on
     assert name(picture) != name(picture.replace('1..2', '1..3')) and name('old mode 100644\nnew mode 100755\n') != name('')
     assert name(change) != name(change.replace('+three\n 4\n', ' 4\n+three\n'))  # the same line in another place
     assert len({name(change), name(change.replace('+three', '+four')), name(change.replace('b/a', 'b/c')), name(change, '# Wave')}) == 4
+
+
+def test_the_mark_says_what_the_change_was_held_to(digest):
+    rules = {'rules/REVIEW.md': 'Be strict.\n', 'rules/lib/AGENTS.md': 'Test it.\n'}
+    assert digest.split()[2] == rv.held_to({'changes.diff': 'x', **rules}, 'main') != rv.held_to(rules, 'dev')
+    assert len({rv.held_to(parts, 'main') for parts in (rules, {**rules, 'rules/REVIEW.md': ''}, {**rules, 'spec/a.md': ''})}) == 3
+
+
+def test_the_reviewer_gets_what_the_last_review_asked_for(pull):
+    said = [('github-actions[bot]', 'changes', 1, 'Old.'), ('github-actions[bot]', 'changes', 3, 'Mend `a`.'), ('github-actions[bot]', 'changes', 2, 'Older.'),
+            ('github-actions[bot]', 'approve', 4, 'Fine.'), ('ann', 'changes', 5, 'Mine.')]
+    pull.answer(REVIEWS, [{'user': {'login': who}, 'body': '%s\n\n<!-- claude-usage: {} -->\n\n<!-- claude-review: %s d -->' % (text, verdict), 'html_url': 'x',
+                           'submitted_at': '2030-01-0%dT10:00:00Z' % day} for who, verdict, day, text in said])
+    rv.prepare()
+    assert (pull.clone / '.review/earlier.md').read_text() == rv.EARLIER + 'Mend `a`.\n'
+
+
+def test_without_the_earlier_reviews_nothing_is_reviewed(pull):
+    del pull.answers[REVIEWS]
+    pull.answer('other', {})
+    with pytest.raises(SystemExit, match='The earlier reviews cannot be read'):
+        rv.prepare()
 
 
 def test_but_an_approval_is_not_remembered_because_a_pushed_workflow_could_post_one(pull, digest):
@@ -409,8 +447,9 @@ def test_the_api_gets_the_brief_and_every_file_apart_from_it(api, pull):
     rv.ask()
     (headers, body), = api.requests
     *files, last = body['messages'][0]['content']
-    assert [f['title'] for f in files] == ['care.md', 'changes.diff', 'pull-request.md', 'rules/REVIEW.md', 'rules/lib/AGENTS.md']
-    assert '-one\n+two' in files[1]['source']['data'] and last['type'] == 'text'
+    assert [f['title'] for f in files] == ['rules/REVIEW.md', 'rules/lib/AGENTS.md', 'care.md', 'changes.diff', 'pull-request.md']
+    assert ['cache_control' in f for f in files] == [False, True, False, False, False]  # up to here, the next review reads the same
+    assert '-one\n+two' in files[3]['source']['data'] and last['type'] == 'text'
     assert all('- %s: ' % area in body['system'] for area in rv.AREAS) and '%' not in body['system']
     assert body['system'].startswith('Find the reason') and body['model'] == rv.MODEL and 'tools' not in body
     assert {k.lower(): v for k, v in headers.items()}['x-api-key'] == 'key'
@@ -428,6 +467,33 @@ def test_a_review_stays_within_its_tokens(api, pull, monkeypatch):
     rv.ask()
     assert [body['max_tokens'] for _, body in api.requests] == [rv.MOST, rv.MOST]
     assert took(pull) == {'model': 'claude-opus-5-6', 'paid_by': 'api', 'input_tokens': 18, 'output_tokens': 14, 'cost_usd': 0.000352}
+
+
+def test_what_the_cache_gives_and_takes_counts(api, pull, monkeypatch):
+    def cached(**usage):
+        code, headers, text = stream(json.dumps(FINE) if usage else '-')
+        return code, headers, text.replace('"input_tokens": 9', ', '.join(['"input_tokens": 9'] + ['"cache_%s_input_tokens": %d' % kind for kind in usage.items()]))
+    api.answers += [cached(creation=1000, read=100000)]
+    rv.ask()
+    assert took(pull) == {'model': 'claude-opus-5-6', 'paid_by': 'api', 'input_tokens': 9, 'output_tokens': 7, 'cache_creation_input_tokens': 1000,
+                          'cache_read_input_tokens': 100000, 'cost_usd': round((9 * 4 + 7 * 20 + 1000 * 5 + 100000 * .2) / 1e6, 6)}
+    assert rv.bill(took(pull)) == 'claude-opus-5-6 read 101,009 tokens and wrote 7, about $0.03.'
+
+
+def test_the_tokens_from_the_cache_count_for_the_limit(api):
+    code, headers, text = stream('approve')
+    api.answers.append((code, headers, text.replace('"input_tokens": 9', '"input_tokens": 9, "cache_read_input_tokens": 60000')))
+    body = {'model': rv.MODEL, 'thinking': {}, 'output_config': {}, 'system': '', 'messages': [], 'max_tokens': rv.MOST}
+    with pytest.raises(rv.NoAnswer, match='not asked again'):
+        rv.answered(body, 9 + rv.MOST + 59999, rv.unused(body))
+
+
+@pytest.mark.parametrize('limit, most', [(100000, 32000), (200000, 50000), (400000, 64000)])
+def test_a_larger_limit_leaves_room_for_a_longer_answer(api, pull, monkeypatch, limit, most):
+    monkeypatch.setenv('MAX_TOKENS', str(limit))
+    api.answers.append(stream(json.dumps(FINE)))
+    rv.ask()
+    assert api.requests[0][1]['max_tokens'] == most
 
 
 def test_a_request_can_allow_a_longer_answer(api):
@@ -485,15 +551,17 @@ def test_another_model_can_be_named_and_an_empty_file_is_left_out(api, pull, mon
     assert api.requests[0][1]['model'] == 'claude-other' and 'rules/empty' not in json.dumps(api.requests)
 
 
-@pytest.mark.parametrize('risky, asked', [(True, ('claude-careful', 'max')), (False, ('claude-other', 'high'))])
-def test_a_change_that_needs_care_can_have_another_model_and_effort(api, pull, monkeypatch, risky, asked):
-    for name, value in (('MODEL', 'claude-other'), ('CAREFUL_MODEL', 'claude-careful'), ('CAREFUL_EFFORT', 'max')):
+@pytest.mark.parametrize('risky, light, asked', [
+    (True, '*', ('claude-careful', 'max')), (False, '', ('claude-other', 'high')), (False, 'b.txt', ('claude-other', 'high')),
+    (False, 'b.txt\n*.txt', ('claude-small', 'high'))])
+def test_the_files_of_a_change_decide_on_model_and_effort(pull, monkeypatch, risky, light, asked):
+    for name, value in (('MODEL', 'claude-other'), ('CAREFUL_MODEL', 'claude-careful'), ('CAREFUL_EFFORT', 'max'), ('LIGHT', light), ('LIGHT_MODEL', 'claude-small')):
         monkeypatch.setenv(name, value)
     if not risky:
-        (pull.clone / '.review/care.md').unlink()
-    api.answers.append(stream(json.dumps(FINE)))
-    rv.ask()
-    assert (api.requests[0][1]['model'], api.requests[0][1]['output_config']['effort']) == asked
+        monkeypatch.setattr(rv, 'BY_HAND', [])
+        monkeypatch.setattr(rv, 'changed', lambda old, new: ['a.txt'])
+    rv.prepare()
+    assert 'model=%s\neffort=%s\n' % asked in pull.output()
 
 
 def test_the_last_text_is_the_answer(api, pull):
