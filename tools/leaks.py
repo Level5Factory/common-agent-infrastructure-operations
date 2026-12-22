@@ -80,6 +80,8 @@ class List:
     def add(self, n, word, rest):
         if not rest:
             raise Unchecked('%s, line %d is empty after `%s:`' % (self.name, n, word))
+        if re.search(r'\s#', rest):  # it would become a part of the term, which then is never found
+            raise Unchecked('%s, line %d has a comment at its end: give that a line of its own, and write [#] in a pattern' % (self.name, n))
         if word == 'zone':
             self.zones.append(rest)
         elif word == 'author':
@@ -89,17 +91,16 @@ class List:
             if len(self.homes[-1]) < 2:
                 raise Unchecked('%s, line %d needs an owner and a name, such as acme/tools' % (self.name, n))
         else:
-            if word == 'term' and re.search(r'\s#', rest):
-                raise Unchecked('%s, line %d has a comment behind the term: give it a line of its own' % (self.name, n))
             if word == 'term':  # not inside a longer word, and `Blue Heron` is also blue-heron and BlueHeron
                 before, after = ('(?<![^\\W_])' * rest[0].isalnum(), '(?![^\\W_])' * rest[-1].isalnum())
                 rest = before + r'[\W_]*'.join(map(re.escape, rest.split())) + after
             self.terms.append((n, re.compile(rest, re.I | re.M)))
 
     def keeps(self, url):
-        """Whether the terms may go to this repository, because it is one of the private ones that the list names."""
+        """Whether the terms may go to this repository, because it is one of the private ones that the list names: as the
+        whole address, or without a host, which would have a dot."""
         parts = address(url)
-        return any(parts[-len(home):] == home for home in self.homes)
+        return any(home == parts or home == parts[1:] and '.' not in home[0] for home in self.homes)
 
 
 def address(url):
@@ -129,6 +130,7 @@ class Search:
 
     def hits(self, text, rules=None):
         """(line, which term, the whole line or lines) for each place where a private term stands."""
+        text = unicodedata.normalize('NFC', text)  # whoever calls, an o with two dots is one sign, as in the lists
         for ls in self.rules if rules is None else rules:
             for n, term in ls.terms:
                 for m in term.finditer(text):
@@ -181,7 +183,7 @@ class Search:
                 self.text(text_of(sys.stdin.buffer.read()), 'the text')
                 continue
             if not os.path.isdir(path):
-                self.text(text_of(content(path)), self.name(os.path.normpath(path), ''))
+                self.text(text_of(content(path)), self.name(text_of(os.fsencode(os.path.normpath(path))), ''))
                 continue
             for name in git('-C', path, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').split(b'\0'):
                 inside = os.path.join(path, os.fsdecode(name))
@@ -191,7 +193,7 @@ class Search:
                     data = content(inside)
                 else:  # a submodule, or deleted and not committed yet
                     continue
-                self.text(text_of(data), self.name(os.path.normpath(inside), ''))
+                self.text(text_of(data), self.name(text_of(os.fsencode(os.path.normpath(inside))), ''))
 
     def commits(self, revisions):
         """The commits that `git rev-list` gives for the revisions, each by itself, so that what came and went counts too."""
@@ -275,7 +277,7 @@ def main(argv=None):
         elif a.history:
             search.history()
         else:
-            search.push(a.push[1], sys.stdin.read().split('\n'))
+            search.push(a.push[1], text_of(sys.stdin.buffer.read()).split('\n'))
     except (Unchecked, OSError, ValueError) as e:
         print('leaks: not checked: %s' % search.shown(str(e), 'the reason holds a private term'), file=sys.stderr)
         return 2

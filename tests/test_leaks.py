@@ -26,7 +26,7 @@ def private(box, monkeypatch):
 def said(capsys, monkeypatch):
     def run(*args, given=''):
         capsys.readouterr()
-        monkeypatch.setattr(sys, 'stdin', io.TextIOWrapper(io.BytesIO(given.encode())))
+        monkeypatch.setattr(sys, 'stdin', io.TextIOWrapper(io.BytesIO(given if isinstance(given, bytes) else given.encode())))
         code = leaks.main(list(args))
         got = capsys.readouterr()
         return code, got.out.splitlines(), got.err
@@ -88,6 +88,20 @@ def test_no_setting_of_the_user_hides_anything(box, private, said, settings):
     code, out, _ = said('--history')
     assert code == 1 and sorted(out) == sorted('%s in commit %s: list 1, line 2' % (place, commit[:12]) for place, commit in [
         ('a b/\u00e9 "c".txt:1', first), ('data.bin:1', first), ('a.txt:1', second), ('a.txt:2', merge)])
+
+
+@pytest.mark.parametrize('name', ['Gr\u00f6\u00dfe'.encode(), 'Gro\u0308\u00dfe'.encode(), 'Gr\u00f6\u00dfe'.encode('latin-1')])
+def test_a_name_is_found_however_it_is_written(box, private, said, name):
+    private('Gr\u00f6\u00dfe')
+    path = os.path.join(os.fsencode(box.clone), name)
+    with open(path, 'wb') as f:
+        f.write(name)
+    said_first = ['the name of a file: list 1, line 2', '(a file with such a name):1: list 1, line 2']
+    assert said('.')[:2] == (1, said_first) == said(os.path.relpath(os.fsdecode(path)))[:2]
+    os.remove(path)
+    commit = box.commit('fine')
+    row = b'refs/heads/x %s refs/heads/%s %s' % (commit.encode(), name, b'0' * 40)
+    assert said('--push', 'origin', str(box.remote), given=row)[1] == ['the name of a branch or tag: list 1, line 2']
 
 
 def test_a_term_over_two_lines_counts_though_one_was_there(box, private, said):
@@ -222,7 +236,7 @@ def test_history_has_the_names_and_the_tags_too(box, private, said):
 
 
 def test_a_list_that_does_not_hold_there_is_still_not_shown(box, private, said):
-    private('heron', 'private: %s' % '/'.join(box.remote.parts[-2:]))
+    private('heron', 'private: %s' % box.remote)
     private('teal', name='second.txt')
     refs = 'HEAD^{/heron or so} %s refs/heads/main %s' % (box.commit('x', **{'heron.md': 'a teal'}), '0' * 40)
     code, out, err = said('--push', 'origin', str(box.remote), given=refs)
@@ -246,7 +260,8 @@ def test_a_list_does_not_hold_for_its_own_private_repositories(box, private, sai
     monkeypatch.setattr(leaks, 'git', lambda *a, ask=leaks.git, **k: b'' if a[0] == 'ls-remote' else ask(*a, **k))
     for url, code in [('https://github.com/acme/tools-internal.git', 0), ('git@github.com:Acme/tools-internal', 0),
                       ('ssh://git@git.example/acme/app', 0), ('git@git.example:acme/app.git', 0), ('https://github.com/acme/app', 1),
-                      ('https://github.com/acme/tools', 1), ('https://github.com/other/tools-internal', 1), ('', 1)]:
+                      ('https://github.com/acme/tools', 1), ('https://github.com/other/tools-internal', 1), ('', 1),
+                      ('https://git.example/group/acme/tools-internal', 1), ('https://other.example/git.example/acme/app', 1)]:
         assert said('--push', 'origin', url, given=refs)[0] == code
     blob = 'refs/tags/x %s refs/tags/x %s' % (box.sh('git', 'hash-object', '-w', '--stdin'), '0' * 40)
     assert said('--push', 'origin', 'git@github.com:acme/tools-internal', given=blob)[0] == 0  # nothing is asked there, so nothing is refused
@@ -256,7 +271,7 @@ def test_a_list_does_not_hold_for_its_own_private_repositories(box, private, sai
 
 
 @pytest.mark.parametrize('lines, why', [((), 'asks for nothing'), (('re:(',), 'not a regular expression'), (('zone:',), 'is empty'),
-                                        (('heron', 'private: tools'), 'needs an owner and a name'), (('heron # a bird',), 'has a comment behind')])
+                                        (('heron', 'private: tools'), 'needs an owner and a name'), (('heron # a bird',), 'has a comment'), (('re:hx # a ticket',), 'has a comment')])
 def test_a_list_that_is_wrong_lets_nothing_pass(private, said, lines, why):
     private(*lines)
     code, out, err = said('-', given='fine')

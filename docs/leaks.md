@@ -25,6 +25,8 @@ Stops private terms before they reach a repository or a page that others can rea
    | `author:` | Only such authors and committers, as `name <address>` |
    | `private:` | A repository that this list doesn't guard, because its terms belong there. With the host in front, such as `git.example/acme/tools`, only there; without it, on every host |
 
+   A comment needs a line of its own.
+
 2. Say where it is: `git config --global leaks.list ~/lists/private-terms.txt`. `LEAKS_LISTS` in the environment comes before that, and `--list` before both. Several lists can hold at once, such as one for each organization.
 3. Have git ask it before each push. Put this into `.git/hooks/pre-push`, and make the file executable:
 
