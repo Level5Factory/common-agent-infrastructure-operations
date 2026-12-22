@@ -56,6 +56,7 @@ jobs:
           api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           private-terms: ${{ secrets.PRIVATE_TERMS }} # what must not become public: docs/leaks.md
           generated: "*openwiki/.claims/*" # the notes of the wiki's tool, full of long hashes
+          max-tokens: 150000 # a change in 20 files with its tests did not fit into the usual 100000
           effort: medium
           light: | # what the wiki's tool writes, but not the page that agents read first
             *openwiki/index.md
