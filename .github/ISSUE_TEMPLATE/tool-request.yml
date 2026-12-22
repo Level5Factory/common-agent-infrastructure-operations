@@ -1,5 +1,5 @@
 name: Request for a tool
-description: Something costs time or tokens again and again, and a program could stop it
+description: Something keeps costing time or tokens, goes wrong or is awkward, and a program could help
 title: "Tool request: "
 body:
   - type: markdown
