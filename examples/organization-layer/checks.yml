@@ -1,0 +1,58 @@
+# Runs the checks.  Your repositories call it, and it also looks after this one.
+name: checks
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        description: The Python that runs the checks.
+        type: string
+        default: "3.13"
+      skip:
+        description: Files to leave out of every kind but secrets, one pattern on each line.
+        type: string
+        default: ""
+      install:
+        description: What types and tests need besides their own tool, as pip takes it, one on each line.
+        type: string
+        default: ""
+      one-job:
+        description: Run all kinds in a single job called `all`. A private repository then pays for one job.
+        type: boolean
+        default: false
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# a new push to a pull request ends the checks of the push before it.  A workflow may call this one for several versions of
+# Python, but two calls with the same version would cancel each other.
+concurrency:
+  group: checks-${{ github.workflow }}-${{ inputs.python-version }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.kind }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: ${{ fromJSON(inputs.one-job && '["all"]' || '["build", "types", "tests", "lint", "secrets", "security", "docs"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version || '3.13' }}
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/check@COMMIT
+        with:
+          kind: ${{ matrix.kind }}
+          skip: ${{ inputs.skip }}
+          install: ${{ inputs.install }}

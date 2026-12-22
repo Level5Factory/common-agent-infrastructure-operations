@@ -24,7 +24,7 @@ Each tool works alone. They need Python 3.11 or later, git and the [gh](https://
 This is for a repository on its own, or for the one that holds your organization's choice.
 
 1. Copy its workflow from [`examples/`](examples) into your `.github/workflows/`.
-2. Replace `COMMIT` with the full name of a commit of this repository. A fixed commit means that a change here reaches you only when you choose it.
+2. Replace `COMMIT` with the full name of a commit of this repository, such as [the newest one](https://github.com/Level5Factory/common-agent-infrastructure-operations/commits/main). A fixed commit means that a change here reaches you only when you choose it.
 3. Add the settings file if the tool takes one.
 
 Private repositories can use these actions too.

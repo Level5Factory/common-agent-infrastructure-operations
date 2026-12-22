@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Run one kind of check on the files that git tracks: build, types, tests, lint, secrets, security or docs.
+"""Run one kind of check, or all of them, on the files that git tracks: build, types, tests, lint, secrets, security or docs.
 
-    check.py KIND
+    check.py KIND          or `all`, for every kind one after the other
 
     CHECK_SKIP       patterns of files to leave out, one on each line
     CHECK_INSTALL    what types and tests need besides their own tool, as pip takes it, one on each line
 
 A kind that finds none of its files passes and says so, with one exception: code without a test fails `tests`.  The exit
-status is 1 if the check failed.  The tools are installed at the versions below.
+status is 1 if a check failed.  The tools are installed at the versions below.
 """
 import fnmatch
 import hashlib
@@ -209,13 +209,30 @@ def docs(files):
     return commands
 
 
-KINDS = {f.__name__: f for f in (build, types, tests, lint, secrets, security, docs)}
+# Those that only read the files come first.  The others can run code from the repository, which could change what comes after.
+KINDS = {f.__name__: f for f in (secrets, security, lint, docs, build, types, tests)}
+
+
+def every_kind():
+    """Run each kind as a process of its own, also after one has failed, and say which did."""
+    failed = []
+    for kind in KINDS:
+        print('::group::' + kind, flush=True)
+        if subprocess.run([sys.executable, os.path.abspath(__file__), kind]).returncode:
+            failed.append(kind)
+        print('::endgroup::', flush=True)
+    if failed:
+        sys.exit('::error title=Checks::These kinds failed: %s.' % ', '.join(failed))
+    print('All kinds passed: %s.' % ', '.join(KINDS))
+    sys.exit(0)
 
 
 def main():
     kind = sys.argv[1]
+    if kind == 'all':
+        every_kind()
     if kind not in KINDS:
-        sys.exit('The kind is one of %s.' % ', '.join(KINDS))
+        sys.exit('The kind is `all` or one of %s.' % ', '.join(KINDS))
     wanted = TOOLS[kind] + ([part for line in lines('CHECK_INSTALL') for part in shlex.split(line)] if kind in ('types', 'tests') else [])
     if wanted:
         subprocess.run([*PYTHON, 'pip', 'install', '-q', '--disable-pip-version-check', *wanted], check=True)

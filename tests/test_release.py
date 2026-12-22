@@ -64,6 +64,13 @@ def test_the_first_release(repo):
     assert repo.tags() == {'lib/v1.0.0'}
 
 
+def test_git_needs_no_credentials_to_release(repo, monkeypatch):
+    ran, git = [], rel.git
+    monkeypatch.setattr(rel, 'git', lambda *a, **k: ran.append(a[0]) or git(*a, **k))
+    assert repo.publish() == 0 and repo.tags() == {'lib/v1.0.0'}
+    assert ran and set(ran) <= {'check-ref-format', 'rev-parse', 'merge-base', 'show', 'ls-files'}  # none of these talks to GitHub: gh does that
+
+
 def test_a_second_run_releases_nothing(repo):
     repo.publish()
     repo.sh('git', 'fetch', '-q', '--tags')
