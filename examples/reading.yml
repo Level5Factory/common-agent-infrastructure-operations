@@ -1,0 +1,37 @@
+# Copy to .github/workflows/reading.yml, and add the secret ANTHROPIC_API_KEY (docs/reading.md).
+name: reading
+
+on:
+  workflow_dispatch: # a button on the repository's Actions page
+  schedule:
+    - cron: "23 1 * * 1" # each Monday
+    # and on the last five days before a monthly credit renews, here on the 1st, so that none of it expires
+    # - cron: "23 1 24-28 * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reading
+
+jobs:
+  read:
+    # GitHub bills each minute in a private repository: take this line out to read there too
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write # it keeps what it finds in one issue for each task
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [bugs, docs]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/read@COMMIT
+        with:
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          task: ${{ matrix.task }}

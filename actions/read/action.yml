@@ -1,0 +1,47 @@
+name: Read
+description: Have Claude read the whole repository with one question, and keep what it finds in one issue.
+inputs:
+  anthropic-api-key:
+    description: A key for the Claude API.
+    required: true
+  task:
+    description: "What to look for: `bugs` for faults in the code, `docs` for documentation that does not fit the code, or a file of the repository that holds a question of your own, with a title on its first line."
+    default: bugs
+  skip:
+    description: Files to leave out, one pattern on each line. `*` matches any text, `/` included.
+    default: ""
+  model:
+    description: The model to read with. Without this, the one that reviews.
+    default: ""
+  effort:
+    description: "How hard the model thinks: `low`, `medium`, `high`, `xhigh` or `max`. More finds more, and costs more."
+    default: high
+  max-tokens:
+    description: How many tokens a reading may read and write in all. An answer can take 64,000 of them, and Claude is only asked if that many are left.
+    default: "300000"
+  show-usage:
+    description: "Where to show the tokens and the cost in the log: in `private` repositories, `always` or `never`."
+    default: private
+  token:
+    description: A token that may read the repository and write issues.
+    default: ${{ github.token }}
+outputs:
+  usage:
+    description: The model, the tokens and the cost, as JSON. Empty when nothing was asked. A step that gets it through `env` shows it in the log.
+    value: ${{ steps.read.outputs.usage }}
+runs:
+  using: composite
+  steps:
+    - id: read
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        TASK: ${{ inputs.task }}
+        SKIP: ${{ inputs.skip }}
+        MODEL: ${{ inputs.model }}
+        EFFORT: ${{ inputs.effort }}
+        MAX_TOKENS: ${{ inputs.max-tokens }}
+        SHOW_USAGE: ${{ inputs.show-usage }}
+        SCRIPT: ${{ github.action_path }}/read.py
+      run: python3 "$SCRIPT"

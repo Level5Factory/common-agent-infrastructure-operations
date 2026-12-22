@@ -447,7 +447,7 @@ def test_it_asks_again_when_that_can_help(api, pull, first, waits):
     ([(400, {}, '<html>')], 'Bad Request (400)'),
     ([(400, {'content_length': '99'}, '{"error"')], 'Bad Request (400)'),
     ([stream(json.dumps(FINE), stop='refusal')], 'Claude stopped early: refusal.'),
-    ([stream(json.dumps(FINE), stop='max_tokens')], 'The answer did not fit in 32,000 tokens, and the next one most likely would not either. Make the change smaller or the `effort` lower.'),
+    ([stream(json.dumps(FINE), stop='max_tokens')], 'The answer did not fit in 32,000 tokens, and the next one most likely would not either. Make what it has to read smaller or the `effort` lower.'),
     ([failure(529, 'Overloaded')] * 3, 'Overloaded (529)'),
 ])
 def test_otherwise_it_gives_the_reason_and_no_review(api, pull, answers, reason):
