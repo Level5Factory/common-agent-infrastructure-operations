@@ -73,10 +73,18 @@ Set these under `with:` in the workflow.
 | `merge` | `checks` | none | The check that covers each kind, as `kind: name`, one on each line. The name is the one that GitHub shows. For a commit status, which tools outside GitHub Actions often set, write `kind: status:name` |
 | `merge` | `max-lines` | `0`, no limit | How many lines may change, added and deleted ones together |
 | `merge` | `reverts`, `revert-days` | `2`, `90` | After how many reverts for the same issue, in how many days, a person decides. `0` for never |
-| `merge` | `by-hand` | `default` | Files that only a person may merge a change to, one pattern on each line. `default` stands for what runs checks, pins packages or tells agents how to work, and `none` for no file |
+| `merge` | `by-hand` | `default` | Files that only a person may merge a change to, one pattern on each line. `default` stands for what runs checks, pins packages or tells agents how to work, and `none` for no file. What you name takes the place of `default`, so repeat that word to add to it |
 | `merge` | `hold-label` | `hold` | The label that keeps a pull request open |
 | `merge` | `patience` | `1200` | How many seconds to wait for the other checks |
 | `merge` | `only-wait` | `false` | `true` to merge nothing, and to fail unless every check has passed and nothing else is in the way of a review |
+
+## Moving from a version before commit `b5f99cf` of 22 December 2026
+
+Three defaults of `merge` are no longer the same, so look at your workflow when you raise its pin:
+
+- `by-hand` used to add to the usual files. Now it takes their place. If you name files of your own, put `default` on a line above them, or changes to workflows, lockfiles and rules for agents no longer wait for a person. The job says so for as long as you have neither `default` nor `none` there.
+- `max-lines` was `300`, and now there is no limit unless you set one.
+- `method` was `squash`. Now it is the only way that the repository allows, and you have to set it if that allows several.
 
 ## What a review costs
 
@@ -93,11 +101,11 @@ In a private repository, the summary of the run and the posted review say what i
 
 - **Keep the two jobs in a workflow file of their own.** The other jobs in that file do not count as checks, because the job that merges cannot wait for itself. Every other workflow that runs on the commit is waited for to its end.
 - **A check belongs to a commit, not to a pull request.** If the same commit was checked for another branch, that result counts here too. To move a pull request to another branch, push a commit afterwards.
-- **Anybody who can push can set a commit status.** A check can only come from an app. So name a status only if you trust all of them. A status that you do not name is still waited for, once it is there.
+- **Anybody who can push can set a commit status.** A check can only come from an app. So name a status only if you trust all of them. If one of your checks has a name that begins with `status:`, give it another, because it looks like a status here. A status that you do not name is still waited for, once it is there.
 - **A review can miss things.** Anybody who can push a branch can get a change merged if the reviewer sees nothing wrong with it. Keep real tests beside it, and list in `by-hand` whatever must never merge unseen, such as `default` and `pyproject.toml` if that holds settings of your checks.
 - **The reviewer can only read.** With a token, Claude Code reads the files and has no shell and no web access. With a key, everything goes to the Claude API in one request, without any tools, so a change too large for that is not reviewed. The job that merges runs without the reviewer.
 - **Some organizations need another model.** `claude-opus-5-6` is not there for an organization that lets Anthropic keep no data, unless Anthropic has allowed it. Name another one under `model`.
 - **A safety filter can stop a review**, most likely of code about security. With a key, the API then has another model do it where it can. If that does not help, the change counts as not approved, and a person looks at it.
 - **A revert counts if git or GitHub wrote its title**, as in `Revert "Add a greeting"`. A change taken back in other words is not seen. With `rebase` or `merge`, each commit that is taken back counts as one.
-- **Protect your main branch too.** GitHub runs the workflows of a branch as they are on that branch. So whoever can push one can also push a workflow that merges without any review, or that reads your secrets. These actions cannot stop that. A ruleset for the main branch that asks for a pull request, and for the checks and the `review` to pass, stops everything short of a forgery. Leave out the `review` if sessions review too, because it fails where they step in. On GitHub's free plan only public repositories can have one.
+- **Protect your main branch too.** GitHub runs the workflows of a branch as they are on that branch. So whoever can push one can also push a workflow that merges without any review, or that reads your secrets. These actions cannot stop that. A ruleset for the main branch that asks for a pull request, and for the checks and the `review` to pass, stops everything short of a forgery. Leave out the `review` if sessions review too, because it fails where they step in. A job that is skipped, as in the example in a private repository, counts as passed for a ruleset. [`examples/ruleset.json`](../examples/ruleset.json) is one to import, once the names in it are those of your checks: a check that never reports stops every merge. The number beside each says that it has to come from GitHub Actions. On GitHub's free plan only public repositories can have one.
 - **A merge made this way starts no other workflow.** GitHub does this for everything done with its built-in token. If a workflow must run on the push to your main branch, such as a release, give `merge` a `token` from a GitHub App of your own.

@@ -12,7 +12,7 @@ a workflow reviews first, this only does what that one left undone.  Run it in a
     --settings FILE    your organization's settings.  Those in .github/land.toml on the base branch come first
     --wait SECONDS     how long to wait for the checks (20)
     --message FILE     the commit message, title first, instead of GitHub's own
-    --agreed           a person has agreed to what this leaves to a person: the size, the files or the reverts
+    --agreed CODE      a person has said yes to exactly the reasons that this gave together with that code
 
 It exits with 1 and says why if the pull request stays open.
 """
@@ -72,13 +72,16 @@ def read_settings(path, about, base):
     own = review.git('show', base + ':.github/land.toml')
     try:
         with open(path or os.devnull, encoding='utf-8') as f:
-            found = {**tomllib.loads(f.read()), **tomllib.loads(own or '')}
+            found, own = tomllib.loads(f.read()), tomllib.loads(own or '')
     except (OSError, ValueError) as e:
         raise Leave('The settings cannot be read: %s' % e)
-    wrong = [k for k, v in found.items() if type(v) is not type(DEFAULTS.get(k))]
+    wrong = [k for part in (found, own) for k, v in part.items() if type(v) is not type(DEFAULTS.get(k))]
     if wrong:
         raise Leave('These settings are unknown or of the wrong kind: %s.' % ', '.join(wrong))
-    settings = {**DEFAULTS, **found}
+    settings = {**DEFAULTS, **found, **own}
+    if 'person' in own:
+        usual = found.get('person', DEFAULTS['person'])
+        settings['person'] = [p for one in own['person'] for p in (usual if one == 'organization' else [one])]
     settings['method'] = merge.way(about, settings['method'])
     settings['person'] = merge.patterns(settings['person'])
     return settings
@@ -134,14 +137,19 @@ def ready(repo, pull, settings, options, parts, ends):
     run = standing(repo, pull, settings, parts, ends)
     merge.wait(repo, commit, run, {'*', *settings['checks']},
                lambda: merge.in_the_way(repo, number, commit, base, settings['hold_label']), options.wait)
-    if options.agreed:
-        return
+    why = []
     try:
         merge.objections(repo, number, commit, base, settings['max_lines'] or float('inf'), settings['person'], settings['hold_label'])
+    except merge.ForAPerson as e:
+        why.append(str(e))
+    try:
         if settings['reverts']:
             merge.pause_after_reverts(repo, pull, settings['reverts'], settings['revert_days'])
     except merge.ForAPerson as e:
-        raise Leave('%s Once a person has said yes to that, add --agreed.' % e)
+        why.append(str(e))
+    code = hashlib.sha256(json.dumps([repo, number, why]).encode()).hexdigest()[:8]
+    if why and options.agreed != code:
+        raise Leave('%s Once a person has said yes to exactly that, add --agreed %s.' % (' '.join(why), code))
 
 
 def may_push(repo, login, known={}):
@@ -177,18 +185,17 @@ def material(repo, pull, settings):
     git('fetch', '-q', '--no-tags', 'origin', base, old, commit)
     os.environ.update(GITHUB_REPOSITORY=repo, SPEC='\n'.join(settings['spec']), MORE_RULES='\n'.join(settings['rules']),
                       TRUSTED=' '.join(settings['trusted']))
-    parts = review.gather(pull['number'], old, commit, base)
+    parts = review.gather(pull['number'], old, commit, base, settings['person'])
     return parts, hashlib.sha256(json.dumps([pull['base']['ref'], sorted(parts.items())]).encode()).hexdigest()[:16], (base, old)
 
 
 def not_yet(repo, pull, digest, parts):
     """Raise Leave if exactly this was reviewed here before, or if this change was refused under any commit."""
-    for verdict, read, name, commit, where in ours(repo, pull['number']):
+    for i, (verdict, read, name, commit, where) in enumerate(ours(repo, pull['number'])):
         if verdict == 'changes' and stands(name, commit, parts, pull['head']['sha']):
             raise Leave('This was reviewed already, with the verdict `changes`: %s' % where)
-    last = last_review(repo, pull['number'])
-    if last and last[:3] == ('approve', digest, pull['head']['sha']):
-        raise Leave('This was reviewed already, with the verdict `approve`: %s. To merge it, run: land.py finish %d' % (last[3], pull['number']))
+        if i == 0 and (verdict, read, commit) == ('approve', digest, pull['head']['sha']):  # the last one, by which `finish` goes
+            raise Leave('This was reviewed already, with the verdict `approve`: %s. To merge it, run: land.py finish %d' % (where, pull['number']))
 
 
 def start(repo, pull, settings, options):
@@ -269,7 +276,7 @@ def main(argv=None):
     parser.add_argument('--settings')
     parser.add_argument('--wait', type=float, default=20)
     parser.add_argument('--message')
-    parser.add_argument('--agreed', action='store_true')
+    parser.add_argument('--agreed')
     options = parser.parse_args(argv)
     try:
         url = re.sub(r'(\.git)?/*$', '', git('config', '--get', 'remote.origin.url').strip())

@@ -238,7 +238,7 @@ def named(path, setting):
     return any(fnmatch.fnmatchcase(path, p.strip()) for p in os.environ[setting].splitlines() if p.strip())
 
 
-def gather(number, old, new, base):
+def gather(number, old, new, base, special=()):
     """What a reviewer reads, by the name of the file: the change from `old` to `new`, what it is for, and the rules in `base`."""
     # as it is now: the event still has the old description when a run is repeated. For GitHub a pull request is an issue too
     description = issue(number)
@@ -251,11 +251,11 @@ def gather(number, old, new, base):
     # from the base, so that a change cannot loosen its own review
     for path in (git('ls-tree', '--full-tree', '-r', '-z', '--name-only', base) or '').split('\0'):
         for folder, wanted in (('rules', os.path.basename(path) in RULES or named(path, 'MORE_RULES')), ('spec', named(path, 'SPEC'))):
-            if wanted:
+            if path and wanted:
                 parts['%s/%s' % (folder, path)] = git('show', '%s:%s' % (base, path)) or ''
     # with the old names, so that a new one does not hide what a file was
     care = [name for name in (git('diff-tree', '-r', '--name-only', '--no-renames', '-z', old, new) or '').split('\0')
-            if name and (for_a_person(name, BY_HAND) or named(name, 'MORE_RULES'))]
+            if name and (for_a_person(name, [*BY_HAND, *special]) or named(name, 'MORE_RULES'))]
     if care:
         parts['care.md'] = CARE + ''.join('- %s\n' % json.dumps(name) for name in care)
     known = '\n'.join(elsewhere(parts['changes.diff'], old, new))

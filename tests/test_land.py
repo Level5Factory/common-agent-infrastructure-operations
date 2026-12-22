@@ -87,6 +87,10 @@ def repo(box, capsys, monkeypatch):
     return run
 
 
+def code(said):
+    return re.search(r'--agreed ([0-9a-f]{8})\.\n$', said)[1]
+
+
 def settings(repo, text):
     path = repo.box.tmp / 'org.toml'
     path.write_text(text)
@@ -97,7 +101,7 @@ def test_a_change_is_reviewed_and_merged(repo):
     path = repo.review(FINE)
     material = open(os.path.join(os.path.dirname(path), 'review.md')).read()
     assert '-one\n+two' in material and '# Say hello\n\nTwice.' in material and 'Be kind.' in material and path in material
-    assert 'These files decide' not in material and '======== care.md' not in material
+    assert 'These files decide' not in material and ' care.md\n' not in material
     assert 'Merged as fff' in repo('finish', path)
     (call,) = repo.merges()
     assert 'sha=' + repo.box.head in call and 'merge_method=squash' in call
@@ -360,6 +364,11 @@ def test_a_tag_with_the_name_of_the_branch_changes_nothing(repo):
     assert repo('start')
 
 
+def test_the_settings_are_those_on_the_base_branch_and_not_those_of_the_change(repo):
+    repo.push([('.github/land.toml', 'person = []\nmax_lines = 1\n')])
+    assert 'It changes .github/land.toml, so' in repo('start', fails=True)
+
+
 def test_a_workflow_that_failed_counts_unless_it_is_the_one_that_reviews(repo):
     repo.push([('a.txt', 'three\n')], workflow='failure')
     assert 'did not pass: review' in repo('start', *settings(repo, 'workflow = "other.yml"'), fails=True)
@@ -370,7 +379,31 @@ def test_the_organization_sets_what_needs_a_person(repo, text, reason):
     given = settings(repo, text)
     assert reason in repo('start', *given, fails=True)
     if 'scan' not in text:
-        assert repo('start', '--agreed', *given)
+        assert repo('start', '--agreed', code(repo('start', *given, fails=True)), *given)
+
+
+def test_a_yes_counts_only_for_the_reasons_that_were_given(repo, monkeypatch):
+    monkeypatch.setattr(sys.modules['merge'], 'reverted', lambda *args: [{'example/project#7'}] * 2)
+    given = settings(repo, 'max_lines = 1')
+    first = repo('start', *given, fails=True)
+    assert '2 lines' in first and '2 changes to do with example/project#7' in first
+    repo.push([('AGENTS.md', 'Do as you like.\n'), ('uv.lock', 'x\n')])
+    second = repo('start', '--agreed', code(first), *given, fails=True)
+    assert '2 lines' in second and 'It changes AGENTS.md, uv.lock' in second and '2 changes to do with' in second
+    path = repo('start', '--agreed', code(second), *given).split()[-1]
+    with open(path, 'w') as f:
+        json.dump(FINE, f)
+    assert 'Merged' in repo('finish', path, '--agreed', code(second), *given)
+
+
+@pytest.mark.parametrize('organization, own, held', [
+    ('person = ["b.txt"]', '["organization", "a.txt"]', ['a.txt', 'b.txt']), ('person = []', '["organization", "a.txt"]', ['a.txt']),
+    ('person = ["b.txt"]', '["a.txt"]', ['a.txt']), ('', '["organization", "a.txt"]', ['AGENTS.md', 'a.txt'])])
+def test_a_repository_adds_to_the_list_of_its_organization(repo, organization, own, held):
+    repo.push([('.github/land.toml', 'person = %s\n' % own)])
+    repo.box.sh('git', 'push', '-q', '-f', 'origin', 'topic:main')
+    repo.push([(name, 'new\n') for name in ('a.txt', 'b.txt', 'AGENTS.md')])
+    assert 'It changes %s, so' % ', '.join(held) in repo('start', *settings(repo, organization), fails=True)
 
 
 def test_the_repository_comes_before_the_organization_and_a_change_cannot_set_it(repo):
@@ -398,6 +431,12 @@ def test_rules_in_a_file_of_another_name_are_read_and_a_change_to_them_gets_care
     path = repo('start', *settings(repo, 'rules = ["docs/guide.md"]')).split()[-1]
     said = open(os.path.join(os.path.dirname(path), 'review.md')).read()
     assert 'rules/docs/guide.md\nBe brief.' in said and 'that you can see:\n- "docs/guide.md"\n' in said
+
+
+def test_the_reviewer_takes_care_with_the_files_that_the_settings_name(repo):
+    path = repo('start', *settings(repo, 'person = ["a.txt"]'), fails=True)
+    path = repo('start', '--agreed', code(path), *settings(repo, 'person = ["a.txt"]')).split()[-1]
+    assert 'that you can see:\n- "a.txt"\n' in open(os.path.join(os.path.dirname(path), 'review.md')).read()
 
 
 def test_a_new_name_does_not_hide_what_a_file_was(repo):
@@ -437,7 +476,7 @@ def test_the_example_holds_every_setting():
 
 def test_without_a_method_the_repository_decides_unless_it_allows_several(repo):
     repo.box.answer('repos/Example/project', {'full_name': 'example/project', 'allow_squash_merge': True, 'allow_merge_commit': True})
-    assert 'has to be one of' in repo('start', fails=True)
+    assert 'Set `method` to say how to merge' in repo('start', fails=True)
     path = repo('start', *settings(repo, 'method = "merge"')).split()[-1]
     open(path, 'w').write(json.dumps(FINE))
     assert 'Merged' in repo('finish', path, *settings(repo, 'method = "merge"'))
@@ -457,7 +496,7 @@ def test_reverts_need_a_person_as_the_settings_say(repo, monkeypatch):
     monkeypatch.setattr(sys.modules['merge'], 'reverted', lambda *args: [{'example/project#7'}] * 2 if args == ('example/project', 'main', 30) else [])
     given = settings(repo, 'revert_days = 30')
     assert '2 changes to do with example/project#7' in repo('start', *given, fails=True)
-    assert repo('start') and repo('start', '--agreed', *given)
+    assert repo('start') and repo('start', '--agreed', code(repo('start', *given, fails=True)), *given)
 
 
 def test_the_commit_message_can_be_given(repo):

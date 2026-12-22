@@ -265,7 +265,8 @@ def main(ready, monkeypatch, tmp_path, capsys):
         for name, value in settings.items():
             monkeypatch.setenv(name, str(value))
         run.status = mg.main()
-        assert (tmp_path / 'summary').read_text().strip() == capsys.readouterr().out.splitlines()[-1]
+        run.log = capsys.readouterr().out
+        assert (tmp_path / 'summary').read_text().strip() == run.log.splitlines()[-1]
         return (tmp_path / 'summary').read_text()
     return run
 
@@ -292,7 +293,7 @@ def test_the_method_can_be_set(ready, main):
     assert main(MERGE_METHOD='rebase') == 'Merged.\n' and 'merge_method=rebase' in ready.merges()[0]
 
 
-@pytest.mark.parametrize('allowed, said', [(['rebase_merge'], 'Merged.'), (['rebase_merge', 'merge_commit'], 'has to be one of')])
+@pytest.mark.parametrize('allowed, said', [(['rebase_merge'], 'Merged.'), (['rebase_merge', 'merge_commit'], 'Set `method` to say how to merge: the repository allows merge, rebase.')])
 def test_without_a_method_it_takes_the_only_one_that_the_repository_allows(ready, main, allowed, said):
     ready.box.answer('repos/' + REPO, {'allow_' + name: name in allowed for name in ('squash_merge', 'merge_commit', 'rebase_merge')})
     assert said in main(MERGE_METHOD='')
@@ -314,6 +315,17 @@ def test_the_size_and_the_reverts_count_as_they_are_set(ready, main, setting, sa
 def test_the_files_for_a_person_are_the_usual_ones_unless_others_are_named(ready, main, setting, merges):
     ready.set_up(files=['.github/workflows/ci.yml'])
     assert ('Merged.' in main(MERGE_BY_HAND=setting)) == merges
+
+
+@pytest.mark.parametrize('setting, said', [('policy/*', True), ('none\npolicy/*', False), ('default\npolicy/*', False), ('', False)])
+def test_it_says_so_when_other_files_take_the_place_of_the_usual_ones(ready, main, setting, said):
+    main(MERGE_BY_HAND=setting)
+    assert ('::notice title=by-hand::' in main.log) == said
+
+
+def test_it_names_every_reason_for_a_person_that_it_finds_in_the_change(ready):
+    ready.set_up(pull={**PULL, 'additions': 999}, files=['uv.lock', 'a.py', {'filename': 'b.py', 'previous_filename': 'policy/b'}])
+    assert ready() == 'It changes 1099 lines, and more than 300 are for a person. It changes policy/b, uv.lock, so a person merges it.'
 
 
 def test_a_method_that_github_does_not_know_is_reported_at_once(ready, main):

@@ -34,7 +34,7 @@ If the repository has a job of its own for a kind, such as tests on several vers
 | `skip` | none | Files to leave out of every kind but `secrets`, one pattern on each line |
 | `install` | none | What `types` and `tests` need besides their own tool, as pip takes it, one on each line, such as `.[test]` |
 
-Each tool also reads its own settings from your repository. ruff uses its standard rules unless you select some. A change to those settings can switch a check off, so a person merges it. Add `pyproject.toml` to `by-hand` if it holds any.
+Each tool also reads its own settings from your repository. ruff uses its standard rules unless you select some. A change to those settings can switch a check off, so a person merges it. Add `pyproject.toml` to `by-hand`, below `default`, if it holds any.
 
 A workflow has to name every action and workflow of somebody else by commit. One that belongs to the same owner as your repository may be named by branch, so that your repositories can follow [your organization's layer](organization-layer.md). A `zizmor.yml` of your own replaces this rule.
 

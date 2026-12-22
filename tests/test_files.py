@@ -1,5 +1,6 @@
 """The parts that no other test runs: the actions, the workflows and the examples."""
 import glob
+import json
 import os
 import re
 import tomllib
@@ -59,6 +60,14 @@ def test_the_example_settings_are_accepted():
     path = ROOT + '/examples/branch-cleanup.toml'
     assert cleanup.settings(path) == {**cleanup.DEFAULTS, 'keep': ['release/*'], 'issue_branches': ['held/issue-{number}'], 'expire_only': ['used/*']}
     assert set(tomllib.loads(read(path))) == set(cleanup.DEFAULTS)
+
+
+def test_the_example_ruleset_asks_for_the_checks_of_the_example_workflow():
+    rules = {rule['type']: rule.get('parameters') for rule in json.loads(read(ROOT + '/examples/ruleset.json'))['rules']}
+    asked = [check['context'] for check in rules['required_status_checks']['required_status_checks']]
+    assert set(asked) == set(load('actions/merge/merge.py').KINDS)
+    assert set(asked) < set(yaml.safe_load(read(ROOT + '/examples/checks.yml'))['jobs']['check']['strategy']['matrix']['kind'])
+    assert 'pull_request' in rules and rules['pull_request']['required_approving_review_count'] == 0
 
 
 def test_the_clean_up_of_a_layer_deletes_no_more_than_the_defaults():

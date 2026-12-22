@@ -40,7 +40,7 @@ What cannot be called, such as a security policy or a part of the instructions f
    | `main-guard.yml` | [Main guard](main-guard.md) |
    | `pins.yml` | Nothing. It checks the layer itself |
 
-   For another tool, turn its workflow in [`examples/`](../examples) into one like these: `on: workflow_call`, and the permissions in the job.
+   For another tool, turn its workflow in [`examples/`](../examples) into one like these: `on: workflow_call`, and the permissions in the job. If your repositories can name files of their own for `by-hand` of [review and merge](review-and-merge.md), put `default` on a line above theirs, because what a repository names would take its place.
 
 3. Run `python3 common/tools/pins.py set common main`. It writes the commit in place of `COMMIT`, in every workflow.
 
