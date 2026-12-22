@@ -2,6 +2,8 @@
 
 Claude reviews each pull request. If the review approves it, and the build, the types, the tests, the linter and the scans for secrets and security holes all pass, it merges without anybody pressing a button.
 
+Do your agents work in sessions of their own? Then they can do the same without a workflow and without a key: see [Review and merge from a session](land.md).
+
 ## Set it up
 
 1. Copy [`examples/review-and-merge.yml`](../examples/review-and-merge.yml) to `.github/workflows/`, and put a commit of this repository in place of `COMMIT`, three times.

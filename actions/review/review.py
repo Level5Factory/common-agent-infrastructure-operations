@@ -148,15 +148,15 @@ def github(path):
     return json.loads(done.stdout) if done.returncode == 0 else None
 
 
-def elsewhere(diff):
+def elsewhere(diff, old='HEAD^1', new='HEAD'):
     """What the change starts to use from a repository in TRUSTED, if it is on that one's default branch, or is that branch: a line for each.
 
     That is what a submodule moves to, and what stands behind the `@` of an action or a reusable workflow."""
-    urls, paths = (dict(re.findall(r'^submodule\.(.*)\.%s (.*)$' % key, git('config', '--blob', 'HEAD^1:.gitmodules', '--get-regexp', r'\.%s$' % key) or '', re.M))
+    urls, paths = (dict(re.findall(r'^submodule\.(.*)\.%s (.*)$' % key, git('config', '--blob', old + ':.gitmodules', '--get-regexp', r'\.%s$' % key) or '', re.M))
                    for key in ('url', 'path'))
     here = '/%s/' % os.environ['GITHUB_REPOSITORY']  # an address like ../tools.git starts from this repository
     urls = {name: posixpath.normpath(here + url) if url.startswith('.') else url for name, url in urls.items()}
-    moved = re.findall(r'^:160000 160000 (\w+) (\w+) M\t(.*)$', git('-c', 'core.quotePath=false', 'diff', '--raw', '--no-abbrev', 'HEAD^1', 'HEAD') or '', re.M)
+    moved = re.findall(r'^:160000 160000 (\w+) (\w+) M\t(.*)$', git('-c', 'core.quotePath=false', 'diff', '--raw', '--no-abbrev', old, new) or '', re.M)
     for repo in os.environ['TRUSTED'].split():
         uses = {'-': collections.defaultdict(set), '+': collections.defaultdict(set)}  # by what is used, so that each is compared with itself only
         for line in diff.splitlines():
@@ -215,6 +215,28 @@ def shows(path):
     return os.path.lexists(path) and not (os.path.isdir(path) and not os.path.islink(path) and not os.listdir(path))
 
 
+def gather(number, old, new, base):
+    """What a reviewer reads, by the name of the file: the change from `old` to `new`, what it is for, and the rules in `base`."""
+    # as it is now: the event still has the old description when a run is repeated. For GitHub a pull request is an issue too
+    description = issue(number)
+    parts = {'pull-request.md': description,
+             'changes.diff': git('diff', '--no-ext-diff', '--no-color', '--unified=20', old, new)}
+    if not parts['changes.diff']:
+        sys.exit('The pull request changes nothing, or its changes could not be read.')
+    for issue_number in CLOSES.findall(description):
+        parts['spec/issue-%s.md' % issue_number] = issue(issue_number)
+    # from the base, so that a change cannot loosen its own review
+    for path in (git('ls-tree', '-r', '-z', '--name-only', base) or '').split('\0'):
+        for folder, wanted in (('rules', os.path.basename(path) in RULES),
+                               ('spec', any(fnmatch.fnmatchcase(path, p.strip()) for p in os.environ['SPEC'].splitlines() if p.strip()))):
+            if wanted:
+                parts['%s/%s' % (folder, path)] = git('show', '%s:%s' % (base, path)) or ''
+    known = '\n'.join(elsewhere(parts['changes.diff'], old, new))
+    if known:
+        parts['elsewhere.md'] = known + '\n'
+    return parts
+
+
 def prepare():
     if os.environ.get('HAS_KEY') != 'true':
         print('::warning title=Not reviewed::There is no key to call Claude with, so nothing was reviewed. '
@@ -226,23 +248,7 @@ def prepare():
     if (git('rev-parse', '-q', '--verify', 'HEAD^2') or '').strip() != pull['head']['sha']:
         sys.exit('The checkout is not the trial merge of %s. Use actions/checkout with `fetch-depth: 2` and no `ref`. If it '
                  'does, a newer commit came in, and its own run reviews it.' % pull['head']['sha'])
-    # as it is now: the event still has the old description when a run is repeated. For GitHub a pull request is an issue too
-    description = issue(pull['number'])
-    parts = {'pull-request.md': description,
-             'changes.diff': git('diff', '--no-ext-diff', '--no-color', '--unified=20', 'HEAD^1', 'HEAD')}
-    if not parts['changes.diff']:
-        sys.exit('The pull request changes nothing, or its changes could not be read.')
-    for number in CLOSES.findall(description):
-        parts['spec/issue-%s.md' % number] = issue(number)
-    # from the base, so that a change cannot loosen its own review
-    for path in (git('ls-tree', '-r', '-z', '--name-only', 'HEAD^1') or '').split('\0'):
-        for folder, wanted in (('rules', os.path.basename(path) in RULES),
-                               ('spec', any(fnmatch.fnmatchcase(path, p.strip()) for p in os.environ['SPEC'].splitlines() if p.strip()))):
-            if wanted:
-                parts['%s/%s' % (folder, path)] = git('show', 'HEAD^1:' + path) or ''
-    known = '\n'.join(elsewhere(parts['changes.diff']))
-    if known:
-        parts['elsewhere.md'] = known + '\n'
+    parts = gather(pull['number'], 'HEAD^1', 'HEAD', 'HEAD^1')
     material = [brief(''), ANSWER, os.environ.get('MODEL') or '', MODEL, os.environ['EFFORT'], sorted(parts.items())]
     digest = hashlib.sha256(json.dumps(material).encode()).hexdigest()
     before = refused(pull['number'], digest)
