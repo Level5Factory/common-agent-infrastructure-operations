@@ -250,9 +250,9 @@ def test_a_merge_counts_where_a_file_is_no_text(box, private, said):
     assert 'a.bin:2 in commit %s: list 2, line 2' % merge in said('--history')[1]
 
 
-def hook(box):
+def hook(box, text='#!/bin/sh\nexec %s %s/tools/leaks.py --push "$@"\n' % (sys.executable, ROOT)):
     path = box.clone / '.git' / 'hooks' / 'pre-push'
-    path.write_text('#!/bin/sh\nexec %s %s/tools/leaks.py --push "$@"\n' % (sys.executable, ROOT))
+    path.write_text(text)
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
     return lambda *refs: subprocess.run(['git', 'push', '-q', 'origin', *refs], cwd=box.clone, capture_output=True, text=True)
 
@@ -270,6 +270,38 @@ def test_git_itself_refuses_the_push(box, private):
     box.sh('git', 'tag', '-a', 'v1', '-m', 'for the heron', 'main~1')
     assert push('v1').returncode != 0 and push(':other').returncode == 0  # deleting a branch sends nothing
     assert box.remote_branches() == {'main'}
+
+
+def test_the_hook_in_the_guide_runs_the_command_that_the_repository_names(box, private):
+    with open(ROOT + '/docs/leaks.md', encoding='utf-8') as f:
+        lines = f.read().partition('```sh\n')[2].partition('```')[0].splitlines()
+    push = hook(box, '\n'.join(line.strip() for line in lines).replace('/path/to/leaks.py', ROOT + '/tools/leaks.py'))
+    private('heron')
+    box.commit('a heron')
+    assert push('main').returncode != 0
+    box.sh('git', 'config', 'leaks.check', 'no-such-verifier')
+    assert push('main').returncode != 0
+    box.write('../verifier', 'import sys\nprint(sys.argv[1:3], sys.stdin.read().split()[2], file=sys.stderr)\n')
+    box.sh('git', 'config', 'leaks.check', '%s ../verifier' % sys.executable)
+    done = push('main')
+    assert done.returncode == 0 and "['--push', 'origin'] refs/heads/main" in done.stderr
+
+
+def test_the_guide_puts_what_goes_out_into_one_file_and_finds_its_note(box):
+    with open(ROOT + '/docs/going-public.md', encoding='utf-8') as f:
+        collect, note = [part.partition('```')[0] for part in f.read().split('```sh\n')[1:3]]
+    box.commit('start')
+    box.push('main')
+    box.sh('git', 'checkout', '-q', '-b', 'topic')
+    box.commit('came', **{'a.txt': 'and went\n'})
+    box.commit('gone', **{'a.txt': ''})
+    box.write('description.md', 'why\n')
+    box.sh('sh', '-c', collect.replace('cat "$keep/$id" ', 'true ') + note)
+    text = (box.clone / '.git' / 'going-out' / 'text').read_text()
+    assert all(part in text for part in ('topic\n', 'came\n', '+and went\n', 'gone\n', 'why\n')) and 'start' not in text
+    assert box.sh('sh', '-c', collect) == 'nothing found'
+    box.write('description.md', 'why not\n')
+    assert subprocess.run(['sh', '-c', collect], cwd=box.clone, capture_output=True, text=True).stdout == ''
 
 
 def test_only_the_destination_says_what_it_has(box, private, said):

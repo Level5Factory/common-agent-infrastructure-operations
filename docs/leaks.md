@@ -32,8 +32,11 @@ Stops private terms before they reach a repository or a page that others can rea
 
    ```sh
    #!/bin/sh
-   exec python3 /path/to/leaks.py --push "$@"
+   check=$(git config leaks.check) || check="python3 /path/to/leaks.py"
+   exec $check --push "$@"
    ```
+
+   With `git config leaks.check` a repository can name [another command](going-public.md#leave-it-to-a-verifier) for this.
 
    For every repository on the computer, put the file into a folder of its own and run `git config --global core.hooksPath <folder>`. Git then no longer runs the hooks in the repositories themselves.
 
@@ -49,4 +52,4 @@ Before a push it asks the destination what it has already, and looks at the rest
 
 ## What it cannot do
 
-It knows only the terms in the list, not a private fact in other words. It doesn't look into archives, pictures, submodules or files that Git LFS keeps elsewhere, and it reads text as UTF-8, UTF-16 with its mark, or Latin-1. `git push --no-verify` goes around it, and so does everything that isn't a push, such as a comment written on GitHub. For passwords and keys, use the `secrets` kind of the [checks](checks.md).
+It knows only the terms in the list, not a private fact in other words. So it is the first of [three checks before anything becomes public](going-public.md). It doesn't look into archives, pictures, submodules or files that Git LFS keeps elsewhere, and it reads text as UTF-8, UTF-16 with its mark, or Latin-1. `git push --no-verify` goes around it, and so does everything that isn't a push, such as a comment written on GitHub. For passwords and keys, use the `secrets` kind of the [checks](checks.md).
