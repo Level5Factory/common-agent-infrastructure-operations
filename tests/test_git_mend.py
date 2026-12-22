@@ -46,6 +46,25 @@ def test_what_became_of_work(work, capsys):
     assert ' knows z*' in trace(capsys, 'z*')[1]
 
 
+def test_rebased_commits_and_a_remote_of_another_name(work, capsys):
+    work.sh('git', 'remote', 'rename', 'origin', 'other')
+    work.sh('git', 'checkout', '-q', '--detach', 'main')
+    work.commit('before', b='B\n')
+    work.sh('git', 'cherry-pick', work.first, work.second)  # as a rebase merge does it
+    work.sh('git', 'push', '-q', 'other', 'HEAD:main')
+    first, second = work.sh('git', 'log', '-2', '--reverse', '--format=%h', 'HEAD').split()
+    assert trace(capsys, '--remote', 'other', work.first, 'fix') == (0, '%s: in main, as %s first\nfix: in main, as %s second\n' % (work.first, first, second))
+    assert trace(capsys, '--remote', 'other', 'ma*')[1] == 'main: in main\n'
+
+
+def test_names_that_only_the_remote_has(work, capsys):
+    by = on_main(work, b='B\n')
+    work.sh('git', 'tag', '-a', '-m', 'one', 'v1', by, cwd=work.remote)
+    work.sh('git', 'update-ref', 'refs/pull/7/head', by, cwd=work.remote)
+    assert trace(capsys, 'pull/*/head', 'tags/v1') == (0, 'pull/7/head: in main\ntags/v1: in main\n') and not work.sh('git', 'tag')
+    assert 'knows z*, y.' in trace(capsys, 'z*', 'b' * 40, 'y')[1]
+
+
 def test_what_others_and_you_did_since(work, capsys):
     by = on_main(work, 'Fix (#1)', squash='fix')[:7]
     other = work.tmp / 'other'
@@ -79,6 +98,7 @@ def test_work_that_was_given_up_is_not_in_main(work, capsys):
         by = on_main(work, 'Keep (#2)', squash='fix')[:7]
         said = trace(capsys, 'HEAD', work.first)[1]
         assert 'HEAD: in main, as %s' % by in said
+    assert '%s: 1 commit not in main; a branch that holds it was merged as %s Keep (#2) (' % (work.first, by) in said
 
 
 def test_work_that_was_taken_back_after_it_was_merged(work, capsys):
@@ -102,3 +122,35 @@ def test_a_true_merge_and_a_branch_that_the_remote_deleted(work, capsys, tmp_pat
     assert trace(capsys, 'fix') == (0, 'fix: in main, as %s Merge fix; no longer on origin\n' % by)
     on_main(work, b='B\n')
     assert trace(capsys, work.second, work.first, 'HEAD') == (0, '{1}: in main, as {0} Merge fix\n{2}: in main, as {0} Merge fix\nHEAD: in main\n'.format(by, work.second, work.first))
+
+
+def test_a_passing_fault_of_the_network(monkeypatch):
+    clone, pauses, status = mend.Clone(), [], [0, 128, 128]
+    monkeypatch.setattr(mend.time, 'sleep', pauses.append)
+    monkeypatch.setattr(clone, 'git', lambda *args, ok: mend.subprocess.CompletedProcess(args, status.pop(), '', 'error: 502'))
+    assert clone.online('fetch').returncode == 0 and pauses == [2, 4]
+
+
+def test_who_else_changes_the_same_files(work, capsys):
+    work.sh('git', 'checkout', '-qb', 'mine', 'origin/main')
+    assert trace(capsys) == (0, 'no other branch changes the same files\n')
+    work.write('a', 'eins\n2\n3\n')  # not committed yet
+    assert 'fix: 2 commits not in main; also changes a (' in trace(capsys)[1]
+    work.commit('mine')
+    status, said = trace(capsys)
+    assert status == 1 and 'fix: 2 commits not in main; conflicts with you in a (' in said
+    on_main(work, b='B\n')
+    work.sh('git', 'checkout', '-q', '-B', 'fix', 'mine~1')
+    work.sh('git', 'mv', 'a', 'z')
+    work.commit('rename', b='bee\n')
+    work.push('+fix', 'mine')
+    work.sh('git', 'checkout', '-q', 'mine')
+    work.sh('git', 'merge', '-q', '--no-edit', 'origin/main')
+    status, said = trace(capsys)
+    assert 'fix: 1 commit not in main; ' in said and ' a (' in said and 'mine' not in said and ' b' not in said  # b is main's
+    work.sh('git', 'branch', '-q', '-D', 'fix', cwd=work.remote)
+    work.sh('git', 'branch', '-q', '-D', 'fix')
+    assert trace(capsys)[0] == 0
+    work.sh('git', 'reset', '-q', '--hard', 'origin/main')
+    work.write('a', 'eins\n')
+    assert 'mine: 1 commit not in main; also changes a (' in trace(capsys)[1]  # somebody else pushed to my branch
