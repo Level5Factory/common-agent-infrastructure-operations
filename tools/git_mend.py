@@ -28,7 +28,7 @@ class Clone:
 
     def git(self, *args, ok=(0,), stdin=''):
         """Run git here.  Any other status than those in `ok` is a failure; ok=None allows all."""
-        done = subprocess.run(['git', '-C', self.path, '-c', 'log.showSignature=false', *args], capture_output=True, encoding='utf-8', errors='replace', input=stdin)
+        done = subprocess.run(['git', '-C', self.path, '-c', 'log.showSignature=false', *args], capture_output=True, encoding='utf-8', errors='surrogateescape', input=stdin)
         if ok is not None and done.returncode not in ok:
             raise Failed('git %s: %s' % (args[0], (done.stderr or done.stdout).strip()))
         return done
@@ -55,9 +55,6 @@ class Clone:
     def ahead(self, new, *old):
         return int(self.text('rev-list', '--count', new, '--not', *old))
 
-    def title(self, commit):
-        return self.text('log', '-1', '--format=%h %s', commit)
-
     def fetch(self, onto=None):
         """Fetch every branch: (the main branch's name, its reference here, the names of the branches that the remote has).  What
         the remote no longer has stays here, because it may be the last copy."""
@@ -78,9 +75,10 @@ class Clone:
 
     def holder(self, old, new, after, base):
         """The first commit of `base` after a certain one that has all that changed from `old` to `new`"""
-        paths = ''.join(':(top,literal)%s\n' % name for name in self.files(old, new))
-        there = self.text('rev-list', '--reverse', '--first-parent', '--no-commit-header', '--format=%H %T', '--stdin', stdin='%s..%s\n--\n%s' % (after, base, paths))
-        pairs = [line.split() for line in there.splitlines()] if paths else []
+        files = self.files(old, new)
+        paths = ['--', *[':(top,literal)' + name for name in files]] if not any('\n' in name for name in files) else []  # or look at every commit
+        there = self.text('rev-list', '--reverse', '--first-parent', '--no-commit-header', '--format=%H %T', '--stdin', stdin='\n'.join(['%s..%s' % (after, base), *paths]))
+        pairs = [line.split() for line in there.splitlines()] if files else []
         return next((by for (by, tree), merged in zip(pairs, self.merges(old, [(by, new) for by, _ in pairs])) if merged == tree), None)
 
     def entered(self, commit, base):
@@ -126,21 +124,16 @@ def trace(clone, onto, names):
             known[name] = commit
         elif not clone.has(commit, known.get(name, main)):
             known[name + ' here'] = commit  # it has work that was not pushed
-    lines: list[str] = []
-    well = True
+    lines, well = [], True
     for name, commit in find(clone, names, known).items():
         done, by = clone.landed(commit, main)
-        if done == commit:
-            lines.append('%s: in %s%s' % (name, base, '' if by == commit else ' as ' + clone.title(by)))
-            continue
-        more = clone.ahead(commit, done or main, main)
-        said = ['%d commit%s not in %s' % (more, 's'[more == 1:], base)]
-        if done:
-            said.append('the work up to %s is%s' % (done[:7], '' if by == done else ', as ' + clone.title(by)))
-        if name in gone:
-            said.append('no longer on ' + clone.remote)
-        lines.append('%s: %s (%s)' % (name, '; '.join(said), clone.text('log', '-1', '--format=%cr', commit)))
-        well = False
+        way = '' if by == done else ', as ' + clone.text('log', '-1', '--format=%h %s', by)
+        said, when = ['in ' + base + way], ''
+        if done != commit:
+            well, more, when = False, clone.ahead(commit, done or main, main), clone.text('log', '-1', '--format=(%cr)', commit)
+            said = ['%d commit%s not in %s' % (more, 's'[more == 1:], base)] + ['the work up to %s is%s' % ((done or '')[:7], way)] * bool(done)
+        said += ['no longer on ' + clone.remote] * (name in gone)
+        lines.append(' '.join([name + ':', '; '.join(said), *[when] * bool(when)]))
     return lines, well
 
 
@@ -148,7 +141,7 @@ def find(clone, names, known):
     """The commit for each name."""
     found = {}
     for name in names:
-        here = {match: known[match] for match in fnmatch.filter(known, name) + ([name + ' here'] if name + ' here' in known else [])}
+        here = {match: commit for match, commit in known.items() if fnmatch.fnmatchcase(match.removesuffix(' here'), name)}
         if not here and clone.commit(name):
             here = {name: clone.commit(name)}
         if not here:
@@ -165,6 +158,8 @@ def main(argv=None):
     ap.add_argument('--onto')
     ap.add_argument('--remote', default='origin')
     a = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors='replace')  # a title may hold what this terminal cannot show
     os.environ.update(LC_ALL='C', GIT_TERMINAL_PROMPT='0')
     try:
         lines, well = trace(Clone(a.folder, a.remote), a.onto, a.what)

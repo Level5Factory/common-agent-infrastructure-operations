@@ -37,7 +37,7 @@ def trace(capsys, *args):
 def test_what_became_of_work(work, capsys):
     by = on_main(work, 'Fix (#1)', squash='fix')[:7]
     on_main(work, a='uno\n2\n3\n')
-    assert trace(capsys, 'fix', 'main~2') == (0, 'fix: in main as %s Fix (#1)\nmain~2: in main\n' % by)
+    assert trace(capsys, 'fix', 'main~2') == (0, 'fix: in main, as %s Fix (#1)\nmain~2: in main\n' % by)
     work.sh('git', 'checkout', '-qb', 'more', 'fix')
     work.commit('more', c='c\n')
     work.push('more')
@@ -57,13 +57,13 @@ def test_what_others_and_you_did_since(work, capsys):
     assert said.count(': 1 commit not in main; the work up to %s is, as %s Fix (#1) (' % (work.second[:7], by)) == 2
     work.sh('git', 'push', '-q', '--force', 'origin', work.second + ':fix')
     work.commit('not pushed', d='d')
-    status, said = trace(capsys, 'fix')
-    assert status == 1 and 'fix: in main as %s' % by in said and 'fix here: 1 commit not in main' in said
+    status, said = trace(capsys, '?ix')
+    assert status == 1 and 'fix: in main, as %s' % by in said and 'fix here: 1 commit not in main' in said
     work.sh('git', 'reset', '-q', '--hard', work.second)
     work.sh('git', 'merge', '-q', '--no-edit', 'origin/main')
     work.commit('more', d='d')
     status, said = trace(capsys, 'HEAD~1', 'HEAD', '--onto', 'main')
-    assert status == 1 and 'HEAD~1: in main as %s' % by in said and 'HEAD: 1 commit not in main; the work up to' in said
+    assert status == 1 and 'HEAD~1: in main, as %s' % by in said and 'HEAD: 1 commit not in main; the work up to' in said
 
 
 def test_work_that_was_given_up_is_not_in_main(work, capsys):
@@ -74,10 +74,11 @@ def test_work_that_was_given_up_is_not_in_main(work, capsys):
     work.sh('git', 'revert', '--no-edit', work.second, work.first)
     status, said = trace(capsys, 'HEAD', work.first)
     assert status == 1 and said.count(' not in main (') == 2
-    work.commit('kept', c='c\n')
-    by = on_main(work, 'Keep (#2)', squash='fix')[:7]
-    said = trace(capsys, 'HEAD', work.first)[1]
-    assert 'HEAD: in main as %s' % by in said
+    for name in ('\udcff[\u00e9]', 'new\nline'):
+        work.commit('kept', **{name: 'c\n'})
+        by = on_main(work, 'Keep (#2)', squash='fix')[:7]
+        said = trace(capsys, 'HEAD', work.first)[1]
+        assert 'HEAD: in main, as %s' % by in said
 
 
 def test_work_that_was_taken_back_after_it_was_merged(work, capsys):
@@ -85,7 +86,7 @@ def test_work_that_was_taken_back_after_it_was_merged(work, capsys):
     work.sh('git', 'revert', '--no-edit', work.second, work.first)  # a plain merge would not notice that main lacks this
     assert 'HEAD: 2 commits not in main; the work up to %s is, as ' % work.second[:7] in trace(capsys, 'HEAD')[1]
     by = on_main(work, 'Back', a='1\n2\n3\n')[:7]
-    assert trace(capsys, 'HEAD') == (0, 'HEAD: in main as %s Back\n' % by)
+    assert trace(capsys, 'HEAD') == (0, 'HEAD: in main, as %s Back\n' % by)
 
 
 def test_a_true_merge_and_a_branch_that_the_remote_deleted(work, capsys, tmp_path):
@@ -98,5 +99,6 @@ def test_a_true_merge_and_a_branch_that_the_remote_deleted(work, capsys, tmp_pat
     work.sh('git', 'merge', '-q', '--no-ff', '-m', 'Merge fix', 'origin/fix')
     work.sh('git', 'push', '-q', 'origin', 'HEAD:main')
     by = work.sh('git', 'rev-parse', '--short', 'HEAD')
+    assert trace(capsys, 'fix') == (0, 'fix: in main, as %s Merge fix; no longer on origin\n' % by)
     on_main(work, b='B\n')
-    assert trace(capsys, work.second, work.first, 'HEAD') == (0, '{1}: in main as {0} Merge fix\n{2}: in main as {0} Merge fix\nHEAD: in main\n'.format(by, work.second, work.first))
+    assert trace(capsys, work.second, work.first, 'HEAD') == (0, '{1}: in main, as {0} Merge fix\n{2}: in main, as {0} Merge fix\nHEAD: in main\n'.format(by, work.second, work.first))

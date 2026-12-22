@@ -10,6 +10,8 @@ To call it as `git mend` from anywhere, make a link to the file under the name `
 
 ## trace
 
+It fetches every branch of the remote first, and the whole history if the clone is shallow. It deletes nothing, so if git says that an old branch is in the way of a new one, run `git remote prune origin`.
+
 Give it commits, branches, or patterns such as `'fix/*'`. For each it says whether the work is in main and which commit brought it, or how many commits are not. So a commit that a record names can be found after a squash, and so can branches with nothing left in them. A branch that the remote deleted is still answered for if this clone had it, and marked. It exits with 0 when all the work is in.
 
 ## What it does not do
