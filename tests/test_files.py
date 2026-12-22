@@ -9,7 +9,8 @@ import yaml
 from conftest import ROOT, load
 
 ACTIONS = sorted(glob.glob(ROOT + '/actions/*/action.yml'))
-WORKFLOWS = sorted(glob.glob(ROOT + '/examples/*.yml'))
+LAYER = sorted(glob.glob(ROOT + '/examples/organization-layer/*.yml'))
+WORKFLOWS = sorted(glob.glob(ROOT + '/examples/*.yml')) + [path for path in LAYER if not path.endswith('pins.yml')]
 
 
 def read(path):
@@ -36,13 +37,20 @@ def test_an_action_puts_no_expression_into_a_script(path):
 @pytest.mark.parametrize('path', WORKFLOWS)
 def test_an_example_calls_an_action_that_is_here(path):
     flow = yaml.safe_load(read(path))
-    assert 'pull_request_target' not in flow[True] and flow['permissions']
+    assert 'pull_request_target' not in flow[True]
+    assert flow['permissions'] or all(j['permissions'] for j in flow['jobs'].values())
     ours = [s for j in flow['jobs'].values() for s in j['steps'] if s['uses'].startswith('Level5Factory/')]
     assert ours
     for step in ours:
         folder, ref = re.fullmatch(r'Level5Factory/common-agent-infrastructure-operations/(actions/[\w-]+)@(\w+)', step['uses']).groups()
         inputs = yaml.safe_load(read('%s/%s/action.yml' % (ROOT, folder)))['inputs']
         assert ref == 'COMMIT' and set(step.get('with', {})) <= set(inputs)
+
+
+@pytest.mark.parametrize('path', WORKFLOWS + LAYER)
+def test_an_example_passes_the_scan_that_the_check_action_runs(path):
+    for step in re.split(r'(?m)^      - ', read(path))[1:]:
+        assert not step.startswith('uses: actions/checkout') or 'persist-credentials: false' in step or 'zizmor: ignore[artipacked]' in step
 
 
 def test_the_example_settings_are_accepted():
@@ -71,10 +79,13 @@ def test_the_guide_names_every_setting_of_these_actions(action, guide):
     assert not [name for name in inputs if '`%s`' % secrets.get(name, name) not in guide]
 
 
-def test_the_workflows_in_the_guide_to_layers_are_sound():
-    flows = [yaml.safe_load(re.sub('(?m)^   ', '', block) if block.startswith('   ') else block)
-             for block in re.findall(r'```yaml\n(.*?)```', read(ROOT + '/docs/organization-layer.md'), re.S)]
-    ours, theirs = flows
-    assert ours['jobs']['tidy']['permissions'] == theirs['permissions']  # a called workflow cannot have more than its caller
-    folder = re.search(r'operations/(actions/[\w-]+)@COMMIT', str(ours)).group(1)
-    assert os.path.isfile('%s/%s/action.yml' % (ROOT, folder))
+def test_the_layer_and_the_guide_to_it_fit_together():
+    guide = read(ROOT + '/docs/organization-layer.md')
+    assert [os.path.basename(path) for path in LAYER] == sorted(re.findall(r'(?m)^   \| `([\w-]+\.yml)` \|', guide))
+    for path in WORKFLOWS[-3:]:
+        flow = yaml.safe_load(read(path))
+        assert 'workflow_call' in flow[True] and flow['permissions'] == {}
+    (caller,) = [yaml.safe_load(block) for block in re.findall(r'(?m)^```yaml\n(.*?)```', guide, re.S)]
+    called = re.search(r'workflows/([\w-]+\.yml)', caller['jobs']['tidy']['uses']).group(1)
+    layer = yaml.safe_load(read(ROOT + '/examples/organization-layer/' + called))
+    assert layer['jobs']['tidy']['permissions'] == caller['permissions']  # a called workflow cannot have more than its caller

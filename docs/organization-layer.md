@@ -29,29 +29,18 @@ A private repository can call both. A public one can call only `shared`, because
    git submodule add https://github.com/Level5Factory/common-agent-infrastructure-operations common
    ```
 
-2. Add one reusable workflow for each tool that you use. It holds the whole job and your settings. This is `.github/workflows/branch-cleanup.yml`:
+2. Copy the workflows that you use from [`examples/organization-layer/`](../examples/organization-layer) to `.github/workflows/`, always with `pins.yml`. Each holds the whole job, so put your settings there: what to delete and when, which runner, how long a job may take.
 
-   ```yaml
-   name: branch clean-up
-   on:
-     workflow_call:
-   jobs:
-     tidy:
-       runs-on: ubuntu-latest
-       permissions:
-         contents: write
-         pull-requests: read
-         issues: read
-       steps:
-         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-           with:
-             ref: ${{ github.event.repository.default_branch }}
-             fetch-depth: 0
-         - uses: Level5Factory/common-agent-infrastructure-operations/actions/branch-cleanup@COMMIT
-   ```
+   | Workflow | What it calls |
+   | --- | --- |
+   | `checks.yml` | [Checks](checks.md) |
+   | `branch-cleanup.yml` | [Branch clean-up](branch-cleanup.md) |
+   | `main-guard.yml` | [Main guard](main-guard.md) |
+   | `pins.yml` | Nothing. It checks the layer itself |
 
-3. Run `python3 common/tools/pins.py set common main`. It writes the commit in place of `COMMIT`, there and in every other workflow.
-4. Run `python3 common/tools/pins.py check common` on every pull request, with `submodules: true` in the checkout.
+   For another tool, turn its workflow in [`examples/`](../examples) into one like these: `on: workflow_call`, and the permissions in the job.
+
+3. Run `python3 common/tools/pins.py set common main`. It writes the commit in place of `COMMIT`, in every workflow.
 
 The submodule alone is not enough. GitHub Actions downloads a repository without its submodules, so a workflow cannot reach an action through `common/`. The tool keeps both at the same commit.
 
@@ -65,7 +54,7 @@ on:
   pull_request:
     types: [closed]
   workflow_dispatch:
-permissions:
+permissions: # as many as the called job has, or GitHub refuses to start it
   contents: write
   pull-requests: read
   issues: read

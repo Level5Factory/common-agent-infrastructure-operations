@@ -1,0 +1,22 @@
+# Opens an issue when a push goes around pull requests.  Your repositories call it, and it also looks after this one.
+name: main guard
+
+on:
+  workflow_call:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+    steps:
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/main-guard@COMMIT
+        with:
+          note: Changes reach the main branch by pull request only.

@@ -141,6 +141,24 @@ def test_a_machine_without_a_file_builds_the_scanner(monkeypatch):
     assert [c[:4] for c in ran] == [['env', 'GOBIN=here', 'go', 'install']]
 
 
+def test_all_kinds_run_one_after_the_other_and_each_failure_is_named(monkeypatch, capsys):
+    ran = []
+
+    def run(command, **settings):
+        ran.append(command[-1])
+        return subprocess.CompletedProcess(command, command[-1] in failing)
+    monkeypatch.setattr(ck.subprocess, 'run', run)
+    monkeypatch.setattr(sys, 'argv', ['check.py', 'all'])
+    failing = ['lint', 'tests']
+    with pytest.raises(SystemExit, match='These kinds failed: lint, tests.'):
+        ck.main()
+    assert ran == ['secrets', 'security', 'lint', 'docs', 'build', 'types', 'tests']  # nothing from the repository runs before a scan
+    failing = []
+    with pytest.raises(SystemExit) as end:
+        ck.main()
+    assert end.value.code == 0 and 'All kinds passed' in capsys.readouterr().out
+
+
 def test_one_failure_is_enough_and_the_rest_still_runs(check, monkeypatch):
     monkeypatch.setitem(ck.KINDS, 'lint', lambda files: [['false'], ['echo', 'still here']])
     assert check('lint', **{'README.md': 'Hello.\n'}) == (1, 'still here\n1')
