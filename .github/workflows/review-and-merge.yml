@@ -10,7 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: review-and-merge-${{ github.event.pull_request.number }}
+  # a draft has a group of its own: its run does nothing, and must not cancel the one that starts when it is marked ready
+  group: review-and-merge-${{ github.event.pull_request.number }}${{ github.event.pull_request.draft && '-draft' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -31,7 +32,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - id: review
-        uses: Level5Factory/common-agent-infrastructure-operations/actions/review@0fc95ed6eebc1c99e783459b1e4b2248fe734913
+        uses: Level5Factory/common-agent-infrastructure-operations/actions/review@3874ae4d3f1da81dea1be10cdfbccf4146e05b01
         with:
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -45,10 +46,11 @@ jobs:
       contents: write
       issues: write # so that the merge closes the issues that it names
       pull-requests: write
+      actions: read
       checks: read
       statuses: read
     steps:
-      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@0fc95ed6eebc1c99e783459b1e4b2248fe734913
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@bcddcf61215f1fa354015de0abdb3b86039ad04e
         with:
           checks: |
             build: build

@@ -27,7 +27,7 @@ if args[:2] == ['release', 'create']:
         f.write(json.dumps(dict(tag=tag, notes=notes, files=files, title=args[args.index('--title') + 1])) + '\\n')
     sys.exit(0)
 answers = json.load(open(os.path.join(home, 'answers.json')))
-path = next(a for a in args[1:] if a.startswith('repos/'))
+path = next(a for a in args[1:] if a.startswith(('repos/', 'organizations/')))
 m = re.match(r'repos/\\{owner\\}/\\{repo\\}/releases/tags/(.*)', path)
 if m and path not in answers:
     log = os.path.join(home, 'releases.jsonl')

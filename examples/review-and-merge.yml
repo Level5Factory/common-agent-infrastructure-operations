@@ -9,7 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: review-and-merge-${{ github.event.pull_request.number }}
+  # a draft has a group of its own: its run does nothing, and must not cancel the one that starts when it is marked ready
+  group: review-and-merge-${{ github.event.pull_request.number }}${{ github.event.pull_request.draft && '-draft' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -44,6 +45,7 @@ jobs:
       contents: write
       issues: write # so that the merge closes the issues that it names
       pull-requests: write
+      actions: read
       checks: read
       statuses: read
     steps:

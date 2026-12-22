@@ -1,4 +1,6 @@
+import http.server
 import json
+import threading
 
 import pytest
 from conftest import load
@@ -40,7 +42,7 @@ def test_the_reviewer_gets_the_change_and_the_rules_of_the_base(pull):
     assert (folder / 'pull-request.md').read_text() == '# Greet\n\n(no description)\n'
     assert (folder / 'rules/REVIEW.md').read_text() == 'Be strict.\n'
     assert (folder / 'rules/lib/AGENTS.md').read_text() == 'Test it.\n'
-    assert pull.output() == ''
+    assert 'verdict=' not in pull.output()
 
 
 def test_and_nothing_else_from_the_repository(pull):
@@ -96,6 +98,124 @@ def test_another_checkout_is_refused(pull):
         rv.prepare()
 
 
+def test_claude_code_gets_its_brief_and_the_form_of_the_answer(pull):
+    rv.prepare()
+    brief, end, form = pull.output().partition('END\nanswer=')
+    assert brief.startswith('brief<<END\nFind the reason') and 'in the folder .review:' in brief and 'END' not in brief[10:]
+    assert json.loads(form) == rv.ANSWER and "'" not in form  # it stands between two of them in action.yml
+
+
+def stream(*texts, stop='end_turn', end=True):
+    """What the Claude API sends for a message with these texts."""
+    sent = [{'type': 'message_start', 'message': {'model': 'claude', 'usage': {'input_tokens': 9}}}, {'type': 'ping'},
+            {'type': 'content_block_start', 'content_block': {'type': 'thinking', 'thinking': ''}},
+            {'type': 'content_block_delta', 'delta': {'type': 'signature_delta', 'signature': 'x'}}]
+    for text in texts:
+        sent += [{'type': 'content_block_start', 'content_block': {'type': 'text', 'text': ''}}]
+        sent += [{'type': 'content_block_delta', 'delta': {'type': 'text_delta', 'text': part}} for part in (text[:5], text[5:])]
+    sent += [{'type': 'message_delta', 'delta': {'stop_reason': stop}, 'usage': {'output_tokens': 7}}]
+    return 200, {}, ''.join('event: %s\ndata: %s\n\n' % (e['type'], json.dumps(e)) for e in sent + [{'type': 'message_stop'}] * end)
+
+
+def failure(code, message, **headers):
+    return code, headers, json.dumps({'type': 'error', 'error': {'type': 'some_error', 'message': message}})
+
+
+@pytest.fixture
+def api(pull, monkeypatch):
+    """A stand-in for the Claude API on this machine: it gives the answers of a list in turn, and keeps the requests."""
+    class Api(http.server.BaseHTTPRequestHandler):
+        answers, requests, waits = [], [], []
+
+        def do_POST(self):
+            self.requests.append((dict(self.headers.items()), json.loads(self.rfile.read(int(self.headers['content-length'])))))
+            code, headers, text = self.answers.pop(0)
+            self.send_response(code)
+            for name, value in headers.items():
+                self.send_header(name.replace('_', '-'), value)
+            self.end_headers()
+            self.wfile.write(text.encode())
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(('127.0.0.1', 0), Api)
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+    monkeypatch.setattr(rv, 'API', 'http://127.0.0.1:%d/v1/messages' % server.server_port)
+    monkeypatch.setattr(rv.time, 'sleep', Api.waits.append)
+    monkeypatch.setenv('no_proxy', '*')
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'key\n')
+    monkeypatch.setenv('MODEL', '')
+    rv.prepare()
+    (pull.tmp / 'output').write_text('')
+    yield Api
+    server.shutdown()
+    server.server_close()
+
+
+def test_the_api_gets_the_brief_and_every_file_apart_from_it(api, pull):
+    api.answers.append(stream(json.dumps(FINE)))
+    rv.ask()
+    (headers, body), = api.requests
+    *files, last = body['messages'][0]['content']
+    assert {f['title'] for f in files} == {'changes.diff', 'pull-request.md', 'rules/REVIEW.md', 'rules/lib/AGENTS.md'}
+    assert '-one\n+two' in files[0]['source']['data'] and last['type'] == 'text'
+    assert body['system'].startswith('Find the reason') and body['model'] == rv.MODEL and 'tools' not in body
+    assert {k.lower(): v for k, v in headers.items()}['x-api-key'] == 'key'
+    assert pull.output() == 'review=%s\n' % json.dumps(FINE)
+
+
+def test_another_model_can_be_named_and_an_empty_file_is_left_out(api, pull, monkeypatch):
+    monkeypatch.setenv('MODEL', 'claude-other')
+    pull.write('.review/rules/empty/AGENTS.md', '\n')
+    api.answers.append(stream(json.dumps(FINE)))
+    rv.ask()
+    assert api.requests[0][1]['model'] == 'claude-other' and 'empty' not in json.dumps(api.requests)
+
+
+def test_the_last_text_is_the_answer(api, pull):
+    api.answers.append(stream('{"verdict": "appr', json.dumps({**FINE, 'verdict': 'changes'})))
+    rv.ask()
+    assert '"changes"' in pull.output()
+
+
+@pytest.mark.parametrize('first, waits', [
+    (failure(529, 'Overloaded'), [20]),
+    (failure(429, 'Too many', retry_after='7'), [7]),
+    (failure(429, 'Too many', retry_after='9999'), [120]),
+    ((200, {}, 'data: {"type": "error", "error": {"message": "Overloaded"}}\n\n'), [20]),
+    (stream(json.dumps(FINE), end=False), [20]),
+    (stream('{"verdict"', stop='schema_enforcement_failed'), [0]),
+    (stream('approve'), [0]),
+])
+def test_it_asks_again_when_that_can_help(api, pull, first, waits):
+    api.answers += [first, stream(json.dumps(FINE))]
+    rv.ask()
+    assert api.waits == waits and pull.output() == 'review=%s\n' % json.dumps(FINE)
+
+
+@pytest.mark.parametrize('answers, reason', [
+    ([failure(401, 'invalid\nx-api-key')], 'invalid x-api-key (401)'),
+    ([(400, {}, '<html>')], 'Bad Request (400)'),
+    ([(400, {'content_length': '99'}, '{"error"')], 'Bad Request (400)'),
+    ([stream(json.dumps(FINE), stop='refusal')], 'Claude stopped early: refusal.'),
+    ([stream(json.dumps(FINE), stop='max_tokens')], 'Claude stopped early: max_tokens.'),
+    ([failure(529, 'Overloaded')] * 3, 'Overloaded (529)'),
+])
+def test_otherwise_it_gives_the_reason_and_no_review(api, pull, answers, reason):
+    api.answers += answers
+    with pytest.raises(SystemExit) as ended:
+        rv.ask()
+    assert ended.value.code == 1 and not api.answers and pull.output() == 'reason=%s\n' % reason
+
+
+def test_an_api_that_cannot_be_reached_is_a_reason_too(api, pull, monkeypatch):
+    monkeypatch.setattr(rv, 'API', 'http://127.0.0.1:1/')
+    with pytest.raises(SystemExit):
+        rv.ask()
+    assert pull.output().startswith('reason=The connection to the Claude API failed') and len(api.waits) == 2
+
+
 def publish(pull, monkeypatch, answer):
     monkeypatch.setenv('REVIEW', answer if isinstance(answer, str) else json.dumps(answer))
     try:
@@ -123,6 +243,27 @@ def test_a_blocking_finding_outweighs_an_approval(pull, monkeypatch):
 def test_an_answer_that_is_missing_or_broken_is_no_approval(pull, monkeypatch, answer):
     out, ended, posts = publish(pull, monkeypatch, answer)
     assert out == 'verdict=changes\n' and 'no answer' in ended and posts == []
+
+
+@pytest.mark.parametrize('log, said', [
+    ([{'type': 'system'}, {'type': 'result', 'is_error': True, 'result': 'Invalid API key\n· Fix it'}], 'The reason: Invalid API key · Fix it'),
+    ([{'type': 'result', 'is_error': False, 'result': 'All good.'}], 'The reason: see the log'),
+    ([{'type': 'result', 'is_error': True}], 'The reason: see the log'),
+    ([], 'The reason: see the log'),
+    (None, 'The reason: see the log'),
+])
+def test_when_claude_could_not_answer_the_reason_is_given(pull, monkeypatch, log, said):
+    if log is not None:
+        (pull.tmp / 'log.json').write_text(json.dumps(log))
+    monkeypatch.setenv('LOG', str(pull.tmp / 'log.json') if log is not None else '')
+    out, ended, posts = publish(pull, monkeypatch, '')
+    assert out == 'verdict=changes\n' and said in ended and posts == []
+
+
+def test_the_reason_of_the_api_is_given_too(pull, monkeypatch):
+    monkeypatch.setenv('REASON', 'invalid x-api-key (401)')
+    out, ended, posts = publish(pull, monkeypatch, '')
+    assert out == 'verdict=changes\n' and 'The reason: invalid x-api-key (401)' in ended and posts == []
 
 
 def test_a_review_that_cannot_be_posted_still_counts(pull, monkeypatch, capsys):
