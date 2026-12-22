@@ -1,0 +1,135 @@
+"""Each test plants one fault in a healthy repository and expects the audit to name it, and nothing else."""
+import copy
+import datetime as dt
+
+import pytest
+from conftest import ROOT, load
+
+audit = load('tools/audit.py')
+
+NOW = dt.datetime(2026, 1, 31, tzinfo=dt.timezone.utc)
+BASE = 'repos/acme/widgets'
+HEALTHY = {
+    BASE: {
+        'description': 'Widgets', 'default_branch': 'main', 'private': False,
+        'security_and_analysis': {'secret_scanning': {'status': 'enabled'},
+                                  'secret_scanning_push_protection': {'status': 'enabled'}},
+    },
+    BASE + '/branches/main': {'name': 'main', 'protected': False},
+    BASE + '/git/trees/main': {'tree': [{'path': p} for p in ('README.md', 'LICENSE-MIT', 'LICENSE-APACHE')]},
+    BASE + '/rules/branches/main': [{'type': 'deletion'}, {'type': 'non_fast_forward'}],
+    BASE + '/private-vulnerability-reporting': {'enabled': True},
+    BASE + '/actions/runs?branch=main&status=completed&per_page=100': {'workflow_runs': [
+        {'workflow_id': 1, 'name': 'Checks', 'conclusion': 'success', 'html_url': 'u2'},
+        {'workflow_id': 1, 'name': 'Checks', 'conclusion': 'failure', 'html_url': 'u1'}]},
+    BASE + '/pulls?state=open&sort=updated&direction=asc&per_page=100': [{'number': 7, 'updated_at': '2026-01-30T00:00:00Z'}],
+}
+
+
+def kinds(world):
+    return [k for k, _ in audit.audit('acme/widgets', audit.DEFAULTS, world.get, NOW)]
+
+
+@pytest.fixture
+def world():
+    return copy.deepcopy(HEALTHY)
+
+
+def test_a_healthy_repository_has_no_findings(world):
+    assert kinds(world) == []
+
+
+def test_an_empty_repository_is_reported_once(world):
+    del world[BASE + '/branches/main']
+    assert kinds(world) == ['empty']
+
+
+def test_another_default_branch_is_named_and_main_is_still_the_one_checked(world):
+    world[BASE]['default_branch'] = 'topic'
+    assert kinds(world) == ['default-branch']
+
+
+def test_without_the_wanted_branch_the_default_one_is_checked(world):
+    world[BASE]['default_branch'] = 'trunk'
+    world[BASE + '/branches/trunk'] = {**world.pop(BASE + '/branches/main'), 'name': 'trunk'}
+    assert kinds(world) == ['default-branch', 'file', 'file', 'file']
+
+
+def test_a_missing_licence_and_description(world):
+    world[BASE]['description'] = None
+    world[BASE + '/git/trees/main']['tree'].pop()
+    assert kinds(world) == ['description', 'file']
+
+
+def test_a_private_repository_needs_its_notice_and_no_public_settings(world):
+    world[BASE].update(private=True, security_and_analysis=None)
+    world[BASE + '/private-vulnerability-reporting'] = None
+    assert kinds(world) == ['file']
+
+
+def test_rules_that_allow_a_force_push(world):
+    world[BASE + '/rules/branches/main'].pop()
+    assert kinds(world) == ['protection']
+
+
+@pytest.mark.parametrize('rules, protected', [(None, False), ([], True)])
+def test_no_rules_where_the_plan_lacks_them_or_the_branch_is_protected(world, rules, protected):
+    world[BASE + '/rules/branches/main'] = rules
+    world[BASE + '/branches/main']['protected'] = protected
+    assert kinds(world) == []
+
+
+@pytest.mark.parametrize('key', ['secret_scanning', 'secret_scanning_push_protection'])
+def test_a_security_setting_off(world, key):
+    world[BASE]['security_and_analysis'][key]['status'] = 'disabled'
+    assert kinds(world) == ['security']
+
+
+def test_private_reporting_off(world):
+    world[BASE + '/private-vulnerability-reporting']['enabled'] = False
+    assert kinds(world) == ['security']
+
+
+def test_settings_that_are_not_shown_are_not_called_off(world):
+    del world[BASE]['security_and_analysis']
+    assert [t for _, t in audit.audit('acme/widgets', audit.DEFAULTS, world.get, NOW)] == ['does not show its security settings to this account']
+
+
+def test_the_latest_run_of_a_workflow_failing(world):
+    world[BASE + '/actions/runs?branch=main&status=completed&per_page=100']['workflow_runs'].reverse()
+    assert kinds(world) == ['ci']
+
+
+def test_a_stale_pull_request(world):
+    world[BASE + '/pulls?state=open&sort=updated&direction=asc&per_page=100'][0]['updated_at'] = '2026-01-01T00:00:00Z'
+    assert kinds(world) == ['stale']
+
+
+def test_a_repository_that_cannot_be_read_is_not_called_healthy(tmp_path, capsys):
+    config = tmp_path / 'c.toml'
+    config.write_text('repositories = ["acme/widgets"]')
+    assert audit.main([str(config)], get=lambda path: None) == 2
+    assert 'NOT READ acme/widgets' in capsys.readouterr().out
+
+
+def test_an_unknown_key_is_refused(tmp_path):
+    config = tmp_path / 'c.toml'
+    config.write_text('repositories = ["acme/widgets"]\nstale_day = 3')
+    with pytest.raises(SystemExit, match='stale_day'):
+        audit.load(config)
+
+
+def test_the_example_shows_every_setting_with_its_default():
+    assert audit.load(ROOT + '/examples/audit.toml') == (['acme/widgets', 'acme/handbook'], audit.DEFAULTS)
+
+
+def test_it_reads_through_gh_and_only_reads(box, tmp_path, capsys):
+    for path, value in HEALTHY.items():
+        box.answer(path, value)
+    config = tmp_path / 'c.toml'
+    config.write_text('repositories = ["acme/widgets"]\nstale_days = 100000')
+    assert audit.main([str(config)]) == 0
+    assert 'repositories: 1, findings: 0, not read: 0' in capsys.readouterr().out
+    assert {tuple(c[:1]) + tuple(c[2:]) for c in box.log('calls.jsonl')} == {('api',)}
+    box.answer(BASE + '/rules/branches/main', 'down')  # no answer is not the same as nothing there
+    assert audit.main([str(config)]) == 2
