@@ -1,0 +1,63 @@
+name: Compare
+description: Have a model review finished changes whose faults are known, and show in the log what it found beside them. Nothing is posted.
+inputs:
+  cases:
+    description: "The file with the changes, as TOML. For each one, a `[[case]]` with `pull`, the number of the pull request, `commit`, the whole hash of the version to review, and `faults`, a list of what is known to be wrong with it."
+    required: true
+  only:
+    description: The numbers of the pull requests to take from that file. Without this, all of them.
+    default: ""
+  vendor:
+    description: Who reviews, by the name of a file in `vendors/`.
+    required: true
+  api-key:
+    description: A key for the API of that vendor. Some take none.
+    default: ""
+  model:
+    description: The full name of the model. Without this, the one that the vendor's file names.
+    default: ""
+  effort:
+    description: "How hard the model thinks: `low`, `medium`, `high`, `xhigh` or `max`. Not every vendor has a setting for that."
+    default: high
+  max-tokens:
+    description: How many tokens each review may read and write.
+    default: "200000"
+  spec:
+    description: Files that say what the software must do, one pattern on each line, as in the review action.
+    default: ""
+  rules:
+    description: More files with rules for working in the repository, one pattern on each line, as in the review action.
+    default: ""
+  generated:
+    description: Files that a tool writes, one pattern on each line, as in the review action.
+    default: ""
+  private-terms:
+    description: Words that must not become public, one on each line, from a secret. In a public repository, an answer that holds one is not shown. docs/leaks.md has the form.
+    default: ""
+  show-usage:
+    description: "Where to show the tokens and the cost in the log: in `private` repositories, `always` or `never`."
+    default: private
+  token:
+    description: A token that may read the repository, its issues and its pull requests.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        CASES: ${{ inputs.cases }}
+        ONLY: ${{ inputs.only }}
+        VENDOR: ${{ inputs.vendor }}
+        API_KEY: ${{ inputs.api-key }}
+        MODEL: ${{ inputs.model }}
+        EFFORT: ${{ inputs.effort }}
+        MAX_TOKENS: ${{ inputs.max-tokens }}
+        SPEC: ${{ inputs.spec }}
+        MORE_RULES: ${{ inputs.rules }}
+        TRUSTED: ""
+        GENERATED: ${{ inputs.generated }}
+        PRIVATE_TERMS: ${{ inputs.private-terms }}
+        SHOW_USAGE: ${{ inputs.show-usage }}
+        SCRIPT: ${{ github.action_path }}/compare.py
+      run: python3 "$SCRIPT"

@@ -22,8 +22,9 @@ asks once and returns the text of the answer.  It reads the key from API_KEY, an
 It can hand the files to a model as they are, or put them into a folder for an agent.  If it cannot count what there is to read, it
 takes a guess that is rather too high.  Under LACKS it names what its vendor has nothing for, out of WITHOUT below.
 
-What it gets can be private.  So its first lines say whether the vendor trains on what it gets, and where the vendor says so.  If it does, or
-that is unclear, it may only be asked about public repositories.
+What it gets can be private.  So its first lines say whether the vendor trains on what it gets, or lets people read it, and where the vendor says
+so.  Only if it surely does neither, the file has PRIVATE = True.  All others are only asked about public repositories.  What several vendors have
+in common is in `shared/`.
 """
 import functools
 import importlib.util
@@ -53,11 +54,15 @@ def known():
     return sorted(name[:-3] for name in os.listdir(HERE) if name.endswith('.py') and name != os.path.basename(__file__))
 
 
-def vendor(name):
-    """The file of a vendor.  The name comes from the settings, so it must be one of those that are there."""
+def vendor(name, private):
+    """The file of a vendor, for a question about a `private` repository or a public one.  The name comes from the settings, so it must be one of
+    those that are there."""
     if name not in known():
         raise NoAnswer('%s There is a part for: %s.' % ('The setting `vendor` names `%s`.' % name if name else 'Name whose key this is under `vendor`.', ', '.join(known())))
-    return load(os.path.join(HERE, name + '.py'))
+    who = load(os.path.join(HERE, name + '.py'))
+    if private and not getattr(who, 'PRIVATE', False):
+        raise NoAnswer('The vendor `%s` is not asked about a private repository, because it is not sure that it leaves what it gets alone. Its file says why.' % name)
+    return who
 
 
 @functools.lru_cache(None)

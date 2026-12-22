@@ -5,7 +5,7 @@ inputs:
     description: A token for a Claude subscription, made with `claude setup-token`. Give this, or `vendor` and `api-key`.
     default: ""
   vendor:
-    description: "Who reviews with `api-key`, which needs this. So far there is `claude`, for the Claude API."
+    description: "Who reviews with `api-key`, by the name of a file in `vendors/`: `claude`, `gemini` or `cloudflare`. docs/review-and-merge.md says what each one needs."
     default: ""
   api-key:
     description: A key for the API of that vendor. Used when there is no claude-code-oauth-token.

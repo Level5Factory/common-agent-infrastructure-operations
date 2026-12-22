@@ -2,7 +2,7 @@ name: Read
 description: Have a model read the whole repository with one or more questions, and keep what it finds in one issue for each.
 inputs:
   vendor:
-    description: "Who reads with `api-key`, which needs this. So far there is `claude`, for the Claude API."
+    description: "Who reads with `api-key`, by the name of a file in `vendors/`: `claude`, `gemini` or `cloudflare`. docs/review-and-merge.md says what each one needs."
     default: ""
   api-key:
     description: A key for the API of that vendor.

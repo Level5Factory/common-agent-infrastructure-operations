@@ -323,6 +323,24 @@ def test_it_says_so_when_other_files_take_the_place_of_the_usual_ones(ready, mai
     assert ('::notice title=by-hand::' in main.log) == said
 
 
+@pytest.mark.parametrize('setting, files, said', [
+    ('policy/*', ['a.py', 'web/uv.lock', 'AGENTS.md'], 'changes `AGENTS.md`, `web/uv.lock`. The'), ('policy/*', ['a.py'], None), ('none', ['AGENTS.md'], None),
+    ('policy/*', ['.claude/`%d\n@x' % n for n in range(5)], "`.claude/'0 @x`, `.claude/'1 @x`, `.claude/'2 @x` and 2 more. The")])
+def test_a_change_to_a_usual_file_that_no_longer_waits_says_so(ready, main, setting, files, said):
+    ready.set_up(files=files)
+    ready.box.answer(AT + 'issues/5/comments', {'id': 1})
+    assert main(MERGE_BY_HAND=setting) == 'Merged.\n'
+    calls = ready.box.log('calls.jsonl')
+    comments = [n for n, call in enumerate(calls) if AT + 'issues/5/comments' in call]
+    assert len(comments) == bool(said) and all(said in ' '.join(calls[n]) for n in comments)
+    assert all(AT + 'pulls/5/merge' in ' '.join(calls[:n][-2]) for n in comments)  # not before it is true
+
+
+def test_a_note_that_cannot_be_posted_undoes_no_merge(ready, main):
+    ready.set_up(files=['AGENTS.md'])
+    assert main(MERGE_BY_HAND='policy/*') == 'Merged.\n' and main.status == 0 and 'could not be posted' in main.log
+
+
 def test_it_names_every_reason_for_a_person_that_it_finds_in_the_change(ready):
     ready.set_up(pull={**PULL, 'additions': 999}, files=['uv.lock', 'a.py', {'filename': 'b.py', 'previous_filename': 'policy/b'}])
     assert ready() == 'It changes 1099 lines, and more than 300 are for a person. It changes policy/b, uv.lock, so a person merges it.'

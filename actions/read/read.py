@@ -178,10 +178,11 @@ def total(used):
 
 def main():
     try:
-        who = asking.vendor(os.environ['VENDOR'])
-    except asking.NoAnswer as e:
+        repo = os.environ['GITHUB_REPOSITORY']
+        private = hosting.ask('repos/' + repo)['private']
+        who = asking.vendor(os.environ['VENDOR'], private)
+    except (asking.NoAnswer, hosting.Failed) as e:
         sys.exit('::error title=Not read::%s' % quiet(str(e)))
-    repo = os.environ['GITHUB_REPOSITORY']
     commit = review.git('rev-parse', 'HEAD').strip()
     parts = dict(files([p.strip() for p in os.environ['SKIP'].splitlines() if p.strip()]))
     tasks = [t.strip() for t in os.environ['TASK'].splitlines() if t.strip()]
@@ -189,8 +190,7 @@ def main():
     if not jobs or not parts:
         print('There is nothing new to read.')
         return 0
-    private, status = hosting.ask('repos/' + repo)['private'], 0
-    said = ask_all(who, jobs, len(parts), int(os.environ['MAX_TOKENS']))
+    status, said = 0, ask_all(who, jobs, len(parts), int(os.environ['MAX_TOKENS']))
     used = total([job['used'] for job in jobs])
     output('usage', json.dumps(used))
     if os.environ['SHOW_USAGE'] == 'always' or os.environ['SHOW_USAGE'] == 'private' and private:

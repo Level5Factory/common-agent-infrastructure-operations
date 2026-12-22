@@ -94,8 +94,8 @@ def test_another_vendor_reads_the_same_commit_again(read, monkeypatch):
     read(FAULT)
     read.box.answer(ISSUES, [{'number': 9, 'state': 'open', 'html_url': 'https://example.com/issues/9', 'body': read.wrote(R + '/issues/9')[0]['body']}])
     read.box.answer(R + '/issues/9/comments?per_page=100&page=1', [])
-    claude = rd.asking.vendor('claude')
-    monkeypatch.setattr(rd.asking, 'vendor', lambda name: claude)
+    claude = rd.asking.vendor('claude', True)
+    monkeypatch.setattr(rd.asking, 'vendor', lambda name, private: claude)
     monkeypatch.setenv('VENDOR', 'acme')
     assert 'read already' not in read(FAULT) and read.asked
 
@@ -174,7 +174,7 @@ def test_several_questions_share_the_files_in_the_cache(read, monkeypatch):
         same.append({**asked, 'files': asked['files'][:asked['same']], 'question': ''})
     assert same[0] == same[1] and read.all[0] != read.all[1]
     assert json.loads((read.box.tmp / 'output').read_text().split('usage=')[1]) == {
-        'vendor': 'claude', 'model': rd.asking.vendor('claude').MODEL, 'paid_by': 'api', 'output_tokens': 200, 'input_tokens': 2000, 'cost_usd': 0.012}
+        'vendor': 'claude', 'model': rd.asking.vendor('claude', True).MODEL, 'paid_by': 'api', 'output_tokens': 200, 'input_tokens': 2000, 'cost_usd': 0.012}
 
 
 @pytest.mark.parametrize('why', [rd.asking.NoAnswer('down (500)'), ValueError('a line of the answer is cut')])

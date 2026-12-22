@@ -74,7 +74,7 @@ Set these under `with:` in the workflow.
 
 | Action | Setting | Default | What it does |
 | --- | --- | --- | --- |
-| `review` | `vendor` | none | Who reviews with `api-key`, which needs this: a file in [`vendors/`](../vendors). So far there is only `claude`, for the Claude API |
+| `review` | `vendor` | none | Who reviews with `api-key`, which needs this: one of [these vendors](#choose-a-vendor) |
 | `review` | `api-key` | none | The key for that vendor's API, from a secret. `anthropic-api-key` is the older way to say `vendor: claude` and this in one |
 | `review` | `model` | `claude-opus-5-6` with a key, Claude Code's own with a token | The model that reviews. With a key, give its full name |
 | `review` | `effort` | `high` | With a key: how hard the model thinks, from `low` to `max`. More finds more, and costs more |
@@ -97,15 +97,28 @@ Set these under `with:` in the workflow.
 | `merge` | `patience` | `1200` | How many seconds to wait for the other checks |
 | `merge` | `only-wait` | `false` | `true` to merge nothing, and to fail unless every check has passed and nothing else is in the way of a review |
 
+## Choose a vendor
+
+With a key, `vendor` says who reviews. Each one is a file in [`vendors/`](../vendors), which also says where its terms and prices stand:
+
+| `vendor` | Asks | `api-key` | For private repositories | What it lacks |
+| --- | --- | --- | --- | --- |
+| `claude` | The Claude API | An API key | Yes | |
+| `gemini` | The Gemini API | An API key | No, because Google may use what a key without billing sends | |
+| `cloudflare` | Cloudflare Workers AI | The number of the account and an API token, with a colon between them | Yes | A fixed form of answers |
+| `kilo` | A free model that the gateway of Kilo Code picks, so far only to [compare](compare.md) | None, and its limit holds for each internet address | No, because what it gets may be used for training | A fixed form of answers, and a setting for the effort |
+
+In a private repository, the run refuses a vendor that is not for one. Another vendor may find less than the one you have, so [compare](compare.md) them on finished changes before it decides on new ones.
+
 ## Add a vendor
 
-Put a file with its name into `vendors/`, beside [`claude.py`](../vendors/claude.py). [`asking.py`](../vendors/asking.py) says what the file has to do. The vendor may be a model that is asked directly, or an agent that gets the files in a folder. It may lack a setting for the effort, a cache or a fixed form of answers. The run then says what happens instead. An answer that does not have the right form never counts, whoever gives it. Before you use one for a private repository, make sure that it does not train on what it gets. If that is not clear, it may only get what is public.
+Put a file with its name into `vendors/`, beside [`claude.py`](../vendors/claude.py). [`asking.py`](../vendors/asking.py) says what the file has to do. The vendor may be a model that is asked directly, or an agent that gets the files in a folder. It may lack a setting for the effort, a cache or a fixed form of answers. The run then says what happens instead. An answer that does not have the right form never counts, whoever gives it. If it understands the form of OpenAI's Chat Completions, as most do, [`shared/chat.py`](../vendors/shared/chat.py) does nearly all of that, and the file is as short as [`gemini.py`](../vendors/gemini.py). Only a file with `PRIVATE = True` may get a private repository. Write that if the vendor's terms make sure that it does not train on what it gets. If that is not clear, leave it out.
 
 ## Moving from a version before commit `b5f99cf` of 22 December 2026
 
 This is only for those who used `merge` before that commit. Three of its defaults are no longer the same, so look at your workflow when you raise its pin:
 
-- `by-hand` used to add to the usual files. Now it takes their place. If you name files of your own, put `default` on a line above them, or changes to workflows, lockfiles and rules for agents no longer wait for a person. The job says so for as long as you have neither `default` nor `none` there.
+- `by-hand` used to add to the usual files. Now it takes their place. If you name files of your own, put `default` on a line above them, or changes to workflows, lockfiles and rules for agents no longer wait for a person. The job says so for as long as you have neither `default` nor `none` there, and so does a comment on each pull request that merges with such a file.
 - `max-lines` was `300`, and now there is no limit unless you set one.
 - `method` was `squash`. Now it is the only way that the repository allows, and you have to set it if that allows several.
 
