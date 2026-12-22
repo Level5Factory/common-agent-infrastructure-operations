@@ -20,12 +20,14 @@
 The output `verdict` is `none` when there is no key, and otherwise `approve` or `changes`.  An answer that is missing or that
 contradicts itself never counts as an approval.  Once a review has asked for changes, the same material is not reviewed again.
 """
+import collections
 import contextlib
 import fnmatch
 import hashlib
 import http.client
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -35,6 +37,7 @@ import urllib.request
 
 FOLDER = '.review'
 RULES = ('AGENTS.md', 'CLAUDE.md', 'REVIEW.md')
+COMMIT = re.compile('[0-9a-f]{40}')
 CLOSES = re.compile(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b', re.I)
 API = 'https://api.anthropic.com/v1/messages'
 MODEL = 'claude-opus-5-6'
@@ -149,25 +152,38 @@ def elsewhere(diff):
     """What the change starts to use from a repository in TRUSTED, if it is on that one's default branch, or is that branch: a line for each.
 
     That is what a submodule moves to, and what stands behind the `@` of an action or a reusable workflow."""
-    urls = dict(re.findall(r'^submodule\.(.*)\.url (.*)$', git('config', '--blob', 'HEAD^1:.gitmodules', '--get-regexp', r'\.url$') or '', re.M))
-    paths = dict(re.findall(r'^submodule\.(.*)\.path (.*)$', git('config', '--blob', 'HEAD^1:.gitmodules', '--get-regexp', r'\.path$') or '', re.M))
+    urls, paths = (dict(re.findall(r'^submodule\.(.*)\.%s (.*)$' % key, git('config', '--blob', 'HEAD^1:.gitmodules', '--get-regexp', r'\.%s$' % key) or '', re.M))
+                   for key in ('url', 'path'))
+    here = '/%s/' % os.environ['GITHUB_REPOSITORY']  # an address like ../tools.git starts from this repository
+    urls = {name: posixpath.normpath(here + url) if url.startswith('.') else url for name, url in urls.items()}
     moved = re.findall(r'^:160000 160000 (\w+) (\w+) M\t(.*)$', git('-c', 'core.quotePath=false', 'diff', '--raw', '--no-abbrev', 'HEAD^1', 'HEAD') or '', re.M)
     for repo in os.environ['TRUSTED'].split():
-        at = r'(?i)(?<![\w./-])%s(?:/[\w./-]+)?@([\w./-]+)' % re.escape(repo)
-        mine = [path for name, path in paths.items() if re.search(r'(?i)[/:]%s(\.git)?/*$' % re.escape(repo), urls.get(name, ''))]
-        old, new = (sorted({m for line in diff.splitlines() if line.startswith(sign) for m in re.findall(at, line)} |
-                           {move[i] for move in moved if move[2] in mine}) for i, sign in enumerate('-+'))
+        uses = {'-': collections.defaultdict(set), '+': collections.defaultdict(set)}  # by what is used, so that each is compared with itself only
+        for line in diff.splitlines():
+            for used, ref in re.findall(r'(?i)(?<![\w./-])(%s(?:/[\w./-]+)?)@([\w./-]+)' % re.escape(repo), line) if line[:1] in uses else ():
+                uses[line[0]][used.lower()].add(ref)
+        for old, new, path in moved:
+            if any(path == paths[name] and re.search(r'(?i)[/:]%s(\.git)?/*$' % re.escape(repo), urls.get(name, '')) for name in paths):
+                uses['-']['submodule ' + path].add(old)
+                uses['+']['submodule ' + path].add(new)
+        places = collections.defaultdict(set)
+        for used, refs in uses['+'].items():
+            for ref in refs:
+                places[ref] |= uses['-'][used] - {ref}
         branch = (github('repos/' + repo) or {}).get('default_branch')
-        for commit in new:
-            if commit == branch:
+        for ref, before in sorted(places.items()):
+            if ref == branch:
                 yield '- %s is the default branch of %s. What it holds when a workflow runs is what runs.' % (branch, repo)
                 continue
-            if not re.fullmatch('[0-9a-f]{40}', commit) or (github('repos/%s/compare/%s...%s' % (repo, commit, branch)) or {}).get('status') not in ('ahead', 'identical'):
+            if not COMMIT.fullmatch(ref) or (github('repos/%s/compare/%s...%s' % (repo, ref, branch)) or {}).get('status') not in ('ahead', 'identical'):
                 continue
-            yield '- %s is on %s of %s.' % (commit, branch, repo)
-            for before in (c for c in old if c != commit and re.fullmatch('[0-9a-f]{40}', c)):
-                step = github('repos/%s/compare/%s...%s' % (repo, before, commit)) or {}
-                yield '  Compared with %s, which it takes the place of, it is %s' % (before, {
+            yield '- %s is on %s of %s.' % (ref, branch, repo)
+            for old in sorted(before):
+                if not COMMIT.fullmatch(old):
+                    yield '  It takes the place of %s, which is not a commit, so this tool did not find out which of them is newer.' % old
+                    continue
+                step = github('repos/%s/compare/%s...%s' % (repo, old, ref)) or {}
+                yield '  Compared with %s, which it takes the place of, it is %s' % (old, {
                     'ahead': 'newer, by these commits:', 'behind': 'OLDER.'}.get(step.get('status', ''), 'neither newer nor older, or GitHub did not say.'))
                 commits = step.get('commits', [])
                 yield from ('  - ' + c['commit']['message'].split('\n')[0] for c in commits)

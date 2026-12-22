@@ -23,7 +23,7 @@ inputs:
     description: Files that say what the software must do, for the reviewer to read, one pattern on each line. `*` matches any text, `/` included.
     default: ""
   trusted:
-    description: Other repositories, as `owner/name`, one on each line, whose default branch counts as reviewed. When a change moves a submodule, an action or a reusable workflow to a commit there, or to that branch itself, the reviewer is told so and does not ask for its code. The token must be able to read them, as it can if they are public.
+    description: Other repositories, as `owner/name`, one on each line, whose default branch counts as reviewed. When a change moves a submodule, an action or a reusable workflow to a commit there, or to that branch itself, the reviewer is told so and does not ask for its code. The token must be able to read them, as it can if they are public. The titles of commits there can show up in the review, so do not name a private one in a public repository.
     default: ""
   token:
     description: A token that may read the repository and its issues, and write to pull requests.
