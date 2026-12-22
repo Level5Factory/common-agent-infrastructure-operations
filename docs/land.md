@@ -57,7 +57,7 @@ Every setting has a default that fits any repository. An organization keeps its 
 | `spec` | none | Patterns of files that say what the software must do, for the reviewer |
 | `rules` | none | Patterns of files with rules for agents, besides every `AGENTS.md`, `CLAUDE.md` and `REVIEW.md`. The reviewer reads them, and is told to take care with a change to one. If such a change needs a person's yes, name the file under `person` too |
 | `trusted` | none | Other repositories, as `owner/name`, whose default branch counts as reviewed |
-| `generated` | none | Patterns of files that a tool writes. The reviewer gets a length and the start of a checksum in place of the encoded data in them, as [Review and merge](review-and-merge.md#what-a-review-costs) says. Do not name files that run |
+| `generated` | none | Patterns of files that a tool writes. The reviewer gets a length and the start of a checksum in place of the encoded data in them, as [Review and merge](review-and-merge.md#what-a-review-costs) says. Do not name files that run. A refusal still stands when this setting changes, until the change or its description is another one |
 | `hold_label` | `hold` | A label that keeps a pull request open |
 
 ## Good to know
