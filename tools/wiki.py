@@ -52,13 +52,13 @@ SETTINGS = re.compile(r'---([^\n]*)\n(.*?)^---([^\n]*)$', re.S | re.M)  # what a
 SECTION = re.compile('<!-- OPENWIKI:START -->.*?<!-- OPENWIKI:END -->', re.S)  # what OpenWiki writes into the files for agents
 USAGE = {'begin': (0, 1), 'plan': (1, 1), 'next': (0, 0), 'submit': (1, 1), 'finish': (0, 0), 'due': (0, 1), 'update': (1, 1), 'proof': (0, 1)}
 MANY = 10  # so many statements with other code are a larger change
-CITED = re.compile(r'repo://([^#]+)(?:#L(\d+)(?:-L(\d+))?)?')
+CITED = re.compile(r'repo://([^#]+)#L(\d+)(?:-L(\d+))?')
 LINES = re.compile(r'repo-lines-v1:sha256:([0-9a-f]{64}):.*')  # how OpenWiki remembers the lines that a statement rests on
 TODO = """\
 What to do, on a new branch from the main branch with nothing else in it. You need no other guide for it.
-1. Edit the pages where a statement above no longer holds. Write about a new file only if a reader of the wiki needs to know it.
+1. Edit the pages where a statement below no longer holds. Write about a new file only if a reader of the wiki needs to know it.
    A new page starts with the same settings as the others.
-2. Write a YAML file outside of the repository. It names each statement above once:
+2. Write a YAML file outside of the repository. It names each statement below once:
      confirmed: [c3d0967c]             # still true, word for word
      retracted: [c9f3929c]             # no longer in the page
      claims:
@@ -177,6 +177,14 @@ def write(path, text):
         os.remove(path)
 
 
+def kept(path, text):
+    """Put aside what a file held, in git's own folder and under a new name each time, and say where."""
+    handle, name = tempfile.mkstemp('-' + os.path.basename(path).lstrip('.'), 'wiki-kept-', git('rev-parse', '--absolute-git-dir'))
+    os.close(handle)
+    write(name, text)
+    return name
+
+
 def put_back(note):
     """Give the files that a level changed what they held before.
 
@@ -190,10 +198,7 @@ def put_back(note):
         elif now != before and ours is not None:
             said = 'There was no such file before.'
             if before is not None:
-                handle, kept = tempfile.mkstemp('-' + path.lstrip('.'), 'wiki-kept-', os.path.dirname(note))  # a new name each time
-                os.close(handle)
-                write(kept, before)
-                said = 'What it held before is in %s.' % kept
+                said = 'What it held before is in %s.' % kept(path, before)
             print('wiki.py: %s was not put back, because it has changed since. %s' % (path, said), file=sys.stderr)
     write(note, None)
 
@@ -347,6 +352,25 @@ def files_in(wiki):
     return [os.path.join(top, name) for top, _, names in os.walk(wiki) for name in names]
 
 
+def own(path):
+    """Whether this is a file of the checkout itself.  A wiki can come from somebody else, and a link in it can lead to any file."""
+    return os.path.realpath(path) == os.path.join(os.path.realpath('.'), path)
+
+
+def found(wiki, pattern):
+    """The files of a wiki that match, none of which may be a link."""
+    paths = sorted(glob.glob(glob.escape(wiki) + '/' + pattern, recursive=True))
+    for path in paths:
+        if not own(path):
+            raise Failed('%s is a link, or in a folder that is one, so it is not read.' % path)
+    return paths
+
+
+def pages_in(wiki):
+    """The pages that say something: not the lists of pages, and not the instructions for the wiki."""
+    return [path for path in found(wiki, '**/*.md') if os.path.basename(path) not in ('index.md', 'INSTRUCTIONS.md')]
+
+
 def lines_of(text):
     """The lines as OpenWiki counts them, which end nowhere but at a line feed."""
     return re.findall('[^\n]*\n|[^\n]+', text or '')
@@ -367,11 +391,12 @@ def at(commit, path):
 def claims_in(wiki, commit=None):
     """The statements of the wiki by their id, each with its page, as they are now or were in a commit."""
     top = wiki + '/.claims/'
-    names = git('ls-tree', '-r', '-z', '--name-only', commit, '--', top).split('\0') if commit else sorted(glob.glob(glob.escape(top) + '**/*.json', recursive=True))
+    names = git('ls-tree', '-r', '-z', '--name-only', commit, '--', top).split('\0') if commit else found(wiki, '.claims/**/*.json')
     return {claim['id']: {**claim, 'page': wiki + '/' + name[len(top):-len('.json')] + '.md'} for name in names if name
             for claim in json.loads((at(commit, name) if commit else content(name)) or '{}').get('claims', [])}
 
 
+@functools.lru_cache(None)
 def differences(old, new):
     return difflib.SequenceMatcher(None, old, new, False).get_opcodes()
 
@@ -379,7 +404,7 @@ def differences(old, new):
 def compare(old, new, first, last):
     """Where these lines of an old file are in the new one, and how they differ.  Lines count from 0, and the last is not in."""
     places, said = [], []
-    for what, a, b, c, d in differences(old, new):
+    for what, a, b, c, d in differences(tuple(old), tuple(new)):
         start, end = max(a, first), min(b, last)
         if start > end or start == end and not first < a == b < last:
             continue
@@ -396,45 +421,39 @@ def compare(old, new, first, last):
 class Cited:
     """Lines of code that a statement rests on, looked up in the code as it is now."""
 
-    def __init__(self, evidence, commits):
-        """The commits are those in which the lines may have been where the evidence says."""
+    def __init__(self, evidence, commits, files):
+        """The commits are those in which the lines may have been where the evidence says.  Nothing is read but these files."""
         cited, known = CITED.fullmatch(evidence['resource']), LINES.fullmatch(evidence.get('version', ''))
-        self.path = urllib.parse.unquote(cited[1]) if cited else evidence['resource']
-        self.before, self.changed, self.now, self.said = self.path, True, None, ''
-        if not cited:
-            return
-        lines, olds = lines_of(content(self.path)), (lines_of(at(commit, self.path)) for commit in commits)  # read only if they are needed
-        if not cited[2]:  # a whole file, from an older OpenWiki, so what comes before or after the old text counts too
-            old = next(filter(None, olds), [])
-            self.changed, self.now = not old or old != lines, (0, len(lines)) if lines else None
-            self.said = compare(old, lines, -1, len(old) + 1)[2] if self.changed and old and lines else ''
+        self.before = urllib.parse.unquote(evidence['resource'].removeprefix('repo://'))
+        self.path, self.changed, self.now, self.said = self.before.split('#L')[0], True, None, ''
+        if not cited or not known:  # a whole file, or something that this does not understand
             return
         first, last = int(cited[2]) - 1, int(cited[3] or cited[2])
         self.before, count = '%s#L%d-L%d' % (self.path, first + 1, last), last - first
+        lines = lines_of(content(self.path) if self.path in files and own(self.path) else '')
 
         def as_noted(lines):  # OpenWiki sees one sign in place of any that is no UTF-8
             text = ''.join(lines[first:last]).encode('utf-8', 'surrogateescape').decode('utf-8', 'replace')
             return hashlib.sha256(text.encode('utf-8')).hexdigest() == known[1]
-        if known and as_noted(lines):
+        if as_noted(lines):
             self.changed, self.now = False, (first, last)
             return
-        # a version of OpenWiki that remembers in another way leaves it to git to know what was there
-        old = next((old for old in olds if len(old) >= last and (not known or as_noted(old))), None)
+        old = next(filter(as_noted, (lines_of(at(commit, self.path)) for commit in commits)), None)
         if not old or not lines:
             return
         there, before = ([n for n in range(len(text) - count + 1) if text[n:n + count] == old[first:last]] for text in (lines, old))
         if len(there) == len(before) == 1:  # moved.  If there were two before, one may be gone, and this may be the other
-            start, end, self.said = there[0], there[0] + count, ''
+            start, end = there[0], there[0] + count
         else:
             start, end, self.said = compare(old, lines, first, last)
         self.changed, self.now = end - start != count or start not in there, (start, end) if end > start else None
 
     def __str__(self):
-        return '%s#L%d-L%d' % (self.path, self.now[0] + 1, self.now[1]) if self.now and self.before != self.path else self.before
+        return '%s#L%d-L%d' % (self.path, self.now[0] + 1, self.now[1]) if self.now else self.before
 
     def where(self):
         """Where the lines are now, in words."""
-        return 'gone' if not self.now else 'changed' if self.before == self.path else 'now L%d-L%d' % (self.now[0] + 1, self.now[1])
+        return 'now L%d-L%d' % (self.now[0] + 1, self.now[1]) if self.now else 'not found'
 
 
 def short(claim):
@@ -444,8 +463,13 @@ def short(claim):
 def looked_up(wiki):
     """The statements of the wiki, and for each the lines that it cites."""
     last, told = read(wiki + '/.last-update.json').get('gitHead'), read(wiki + '/.page-manifest.json')['pages']
-    known = claims_in(wiki)
-    return known, {name: [Cited(e, (told.get('/' + claim['page'], {}).get('gitHead'), last)) for e in claim['evidence']] for name, claim in known.items()}
+    known, files = claims_in(wiki), tracked()
+    return known, {name: [Cited(e, (told.get('/' + claim['page'], {}).get('gitHead'), last), files) for e in claim['evidence']] for name, claim in known.items()}
+
+
+def tracked():
+    """The files that git knows.  Others, such as one with passwords, are nothing that a wiki may show."""
+    return set(git('ls-files', '-z', '--recurse-submodules').split('\0'))
 
 
 def added(level, commit):
@@ -463,7 +487,8 @@ def due(level, days):
     """Whether the wiki is due for an update, and what an agent has to know for it."""
     wiki = folder(level)
     last = read(wiki + '/.last-update.json')
-    if not commit_of(last.get('gitHead')):
+    commit = commit_of(last.get('gitHead'))
+    if not commit:
         raise Failed('This clone lacks the commit of the last update. Fetch it first: git fetch origin %s\n'
                      'GitHub has it even if it was only in the branch of a pull request.' % last.get('gitHead'))
     known, cited = looked_up(wiki)
@@ -474,18 +499,18 @@ def due(level, days):
         for c in where:
             if c.changed:
                 code.setdefault((c.path, c.said or 'What was there is not known, or the file is gone. Look for yourself.\n'), []).append(short(name))
-    new = added(level, last['gitHead'])
+    new = added(level, commit)
     age = (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(last['updatedAt'])).days
     said = '%d of %d statements rest on lines that have changed, and %d files are new. The last update was %d days ago.\n' % (len(changed), len(known), len(new), age)
     if not (changed or new):
         return 'Not due: ' + said
     if age < days and len(changed) < MANY:
         return 'Not due: ' + said + '`wiki.py due 0` shows them all the same.\n'
-    parts = ['Due: ' + said] + ['\n%s\n%s' % (page, ''.join(lines)) for page, lines in sorted(pages.items())]
+    parts = ['Due.\n\n', TODO, '\n', said] + ['\n%s\n%s' % (page, ''.join(lines)) for page, lines in sorted(pages.items())]
     parts += ['\n%s, for %s\n%s' % (path, ', '.join(dict.fromkeys(names)), text) for (path, text), names in sorted(code.items())]
     if new:
         parts.append('\nNew files, with their number of lines: %s\n' % ', '.join(new[:40] + ['and %d more' % (len(new) - 40)] * (len(new) > 40)))
-    return ''.join([*parts, '\n', TODO])
+    return ''.join(parts)
 
 
 def cite(evidence):
@@ -522,7 +547,7 @@ def decided(wiki, given):
         if 'id' in claim:  # what is not said stays as it was, and lines that have moved are cited where they are now
             name = full(claim['id'])
             if 'evidence' not in claim and any(c.changed and not c.now for c in cited[name]):
-                raise Failed('%s rests on lines that are gone, so it needs new `evidence`, or to be retracted.' % short(name))
+                raise Failed('%s rests on lines that were not found, so it needs new `evidence`, or to be retracted.' % short(name))
             claim = {'page': known[name]['page'], 'statement': known[name]['statement'], 'evidence': list(map(str, cited[name])), **claim, 'id': name}
         if not all(claim.get(part) for part in ('page', 'statement', 'evidence')):
             raise Failed('A new statement needs `page`, `statement` and `evidence`: %s' % claim)
@@ -533,8 +558,8 @@ def decided(wiki, given):
     if left:
         raise Failed('Not decided yet:\n' + '\n'.join(left))
     told = read(wiki + '/.page-manifest.json')['pages']
-    for page in glob.glob(glob.escape(wiki) + '/**/*.md', recursive=True):  # those that somebody has edited, or written
-        if os.path.basename(page) not in ('index.md', 'INSTRUCTIONS.md') and '/' + page not in away and told.get('/' + page, {}).get('pageVersion') != version_of(page):
+    for page in pages_in(wiki):  # those that somebody has edited, or written
+        if '/' + page not in away and told.get('/' + page, {}).get('pageVersion') != version_of(page):
             job(page)
     for page in sorted(away & set(work)):
         if work.pop(page)['claims']:
@@ -570,17 +595,16 @@ def update(server, given, level):
 
 
 def undo(wiki, before):
-    """Put back what OpenWiki has written.  What somebody else has written meanwhile stays."""
-    def by_people(path, text):
-        name = path.removeprefix(wiki + '/')
-        if name.startswith('.') or '/.' in name or os.path.basename(name) == 'index.md':
-            return ''
-        return SECTION.sub('', body(text or '')).strip()
+    """Put back what the files held.  OpenWiki changes links in a page too, so nobody can tell whether somebody else has written there
+    meanwhile.  So what a page or a file for agents said is kept if it is not what it said before, and a page that is new stays."""
     for path in sorted({*before, *files_in(wiki)}):
-        now, old = content(path), before.get(path)
-        if now is not None and by_people(path, now) != by_people(path, old):
-            print('wiki.py: %s was not put back, because somebody has changed it meanwhile.' % path, file=sys.stderr)
-        elif now != old:
+        now, old, name = content(path), before.get(path), path.removeprefix(wiki + '/')
+        if not (now is None or name.startswith('.') or '/.' in name or os.path.basename(name) == 'index.md'):  # those are its own
+            if path not in before:
+                continue
+            if SECTION.sub('', body(now)).strip() != SECTION.sub('', body(old or '')).strip():
+                print('wiki.py: %s is as it was. What it held when the update failed is in %s' % (path, kept(path, now)), file=sys.stderr)
+        if now != old:
             os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
             write(path, old)
 
@@ -595,21 +619,20 @@ def proof(wiki, since):
     """What a reader has to check: the new text, the statements that are new or have other code, and the lines that they cite."""
     def text(page):
         block = SETTINGS.match(page)
-        return re.findall('(?m)^description:.*\n', block.group(2) if block else '') + lines_of(body(page))
+        return re.findall('(?m)^(?:title|description):.*\n(?:[ \t].*\n)*', block.group(2) if block else '') + lines_of(body(page))
 
     def words(claim):
         return claim['statement'], [e.get('version') for e in claim['evidence']]
     commit = commit_of(since)
     if not commit:
         raise Failed('There is no commit %s here.' % since)
-    before, now, said, code = claims_in(wiki, commit), claims_in(wiki), [], {}
-    for page in sorted(glob.glob(glob.escape(wiki) + '/**/*.md', recursive=True)):
-        if os.path.basename(page) in ('index.md', 'INSTRUCTIONS.md'):
-            continue
+    before, now, files, said, code = claims_in(wiki, commit), claims_in(wiki), tracked(), [], {}
+    for page in pages_in(wiki):
         old, new = text(at(commit, page)), text(content(page) or '')
-        fresh = [line for what, _, _, c, d in differences(old, new) if what != 'equal' for line in new[c:d] if line.strip()]
+        fresh = [line.rstrip('\n') + '\n' for what, _, _, c, d in differences(tuple(old), tuple(new)) if what != 'equal'
+                 for line in new[c:d] if line.strip()]
         for claim in [c for name, c in now.items() if c['page'] == page and (name not in before or words(c) != words(before[name]))]:
-            where = [Cited(e, [commit]) for e in claim['evidence']]
+            where = [Cited(e, [commit], files) for e in claim['evidence']]
             fresh.append('- %s [%s]\n' % (claim['statement'], ', '.join(map(str, where))))
             for c in where:
                 if c.now:

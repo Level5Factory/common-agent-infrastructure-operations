@@ -344,10 +344,10 @@ def test_an_update_waits_until_it_is_worth_it_and_then_shows_what_changed_and_no
     said = wiki('due')
     assert said.startswith('Not due: 2 of 4 statements') and 'due 0' in said and 'shop.py' not in said
     said = wiki('due', '1')
-    assert said.startswith('Due: 2 of 4 statements') and said.endswith(wk.TODO)
-    assert said.split('\n\n')[1:5] == [
+    assert said.startswith('Due.\n\n' + wk.TODO + '\n2 of 4 statements')  # what stays the same comes first
+    assert said.split('\n\n')[3:7] == [
         'openwiki/orders.md\n- ca2a2a2a: An order can be cancelled.\n  shop.py#L4-L5 (now L5-L8)',
-        'openwiki/parts/stock.md\n- cb2b2b2b: x is one.\n  old.py#L1-L1 (gone)',
+        'openwiki/parts/stock.md\n- cb2b2b2b: x is one.\n  old.py#L1-L1 (not found)',
         'old.py, for cb2b2b2b\nWhat was there is not known, or the file is gone. Look for yourself.',
         'shop.py, for ca2a2a2a\n def cancel(order):\n+    if order.paid:\n+        return\n     order.gone = True']
     assert 'New files, with their number of lines: .openwikiignore (1), new/a\tb.py (1), new/tool.py (2), sub/README.md (1)\n' in said
@@ -357,7 +357,7 @@ def test_a_larger_change_does_not_wait_and_an_unknown_commit_is_no_reason_to_be_
     written(wiki)
     monkeypatch.setattr(wk, 'MANY', 1)
     wiki.box.write('shop.py', CHANGED)
-    assert wiki('due').startswith('Due: 1 of 4')
+    assert wiki('due').startswith('Due.') and '\n1 of 4 statements' in wiki('due')
     last = json.loads((wiki.box.clone / 'openwiki/.last-update.json').read_text())
     wiki.box.write('openwiki/.last-update.json', json.dumps({**last, 'gitHead': '1' * 40}))
     with pytest.raises(SystemExit, match='git fetch origin 1111'):
@@ -366,39 +366,54 @@ def test_a_larger_change_does_not_wait_and_an_unknown_commit_is_no_reason_to_be_
         wiki('due', 'soon')
 
 
-def test_lines_that_openwiki_remembers_in_another_way_are_compared_with_the_commit(wiki):
+def test_what_can_not_be_compared_counts_as_changed_and_needs_other_evidence(wiki):
     written(wiki)
     path = 'openwiki/.claims/orders.json'
-    wiki.box.write(path, (wiki.box.clone / path).read_text().replace('repo-lines-v1', 'v2'))
+    wiki.box.write(path, (wiki.box.clone / path).read_text().replace('repo-lines-v1', 'v2', 1))
     wiki.box.write('openwiki/.claims/parts/stock.json', json.dumps({'claims': [
-        {'id': 'claim_f', 'statement': 'The whole.', 'evidence': [{'resource': 'repo://old.py', 'version': 'sha256:1'}]},
-        {'id': 'claim_g', 'statement': 'Elsewhere.', 'evidence': [{'resource': 'https://example.com/', 'version': '1'}]}]}))
+        {'id': 'claim_f', 'statement': 'The whole.', 'evidence': [{'resource': 'repo://old.py', 'version': 'repo-file-v1:sha256:1'}]},
+        {'id': 'claim_e', 'statement': 'Elsewhere.', 'evidence': [{'resource': 'https://example.com/', 'version': '1'}]}]}))
     said = wiki('due', '0')
-    assert said.startswith('Due: 1 of 4') and 'cg: Elsewhere.\n  https://example.com/ (gone)' in said
-    wiki.box.commit(**{'shop.py': CHANGED, 'old.py': 'x = 2\n'})
-    said = wiki('due', '0')
-    assert said.startswith('Due: 3 of 4') and 'cf: The whole.\n  old.py (changed)' in said and 'ca2a2a2a: ' in said and 'ca1a1a1a: ' not in said
-    for grown in ('x = 1\ny = 2\n', 'y = 2\nx = 1\n'):
-        wiki.box.write('old.py', grown)
-        assert 'cf: The whole.\n  old.py (changed)' in (said := wiki('due', '0')) and '+y = 2\n' in said
-    with pytest.raises(SystemExit, match=r"places with their lines.*not \['old.py'\]"):  # OpenWiki does not take that any more
-        wiki('update', '-', given={'confirmed': ['ca2', 'cf'], 'retracted': ['cg']})
-    wiki('update', '-', given={'confirmed': ['ca2'], 'retracted': ['cg'], 'claims': [{'id': 'cf', 'evidence': ['old.py#L2']}]})
-    assert handed(wiki, 'submit_page')[1]['claims'][0]['evidence'] == [{'resource': 'repo://old.py#L2'}]
-    os.remove('old.py')
-    assert 'cf: The whole.\n  old.py (gone)' in wiki('due', '0')
+    assert '3 of 4 statements' in said and 'cf: The whole.\n  old.py (not found)' in said and 'ce: Elsewhere.\n  https://example.com/ (not found)' in said
+    assert 'ca1a1a1a: An order can be paid.\n  shop.py#L1-L2 (not found)' in said and 'shop.py, for ca1a1a1a\nWhat was there is not known' in said
+    with pytest.raises(SystemExit, match='cf rests on lines that were not found'):
+        wiki('update', '-', given={'confirmed': ['cf']})
+
+
+@pytest.mark.parametrize('path', ['notes.txt', '../secret', '{outside}', 'link', 'folder/secret', 'was.txt'])
+def test_a_wiki_from_somebody_else_shows_no_file_that_is_not_in_the_repository(wiki, path):
+    wiki.box.commit(**{'was.txt': 'a\n'})
+    written(wiki)
+    outside = os.path.realpath('../secret')
+    os.symlink(outside, 'link')
+    os.symlink('..', 'folder')
+    wiki.box.sh('git', 'add', 'link', 'folder')
+    wiki.box.sh('git', 'rm', '-q', '--cached', 'was.txt')
+    wiki.box.sh('git', 'commit', '-qm', 'Links')
+    for name in ('../secret', 'notes.txt', 'was.txt'):
+        with open(name, 'w') as f:
+            f.write('password\n')
+    path = path.format(outside=outside)
+    as_link = outside if path == 'link' else 'a\n' if path == 'was.txt' else 'password\n'
+    wiki.box.write('openwiki/.claims/parts/stock.json', json.dumps({'claims': [
+        {'id': 'claim_' + name, 'statement': 'Look.', 'evidence': [{'resource': 'repo://' + path + end, 'version': 'repo-lines-v1:sha256:%s:e30' % hashlib.sha256(
+            as_link.encode()).hexdigest()}]} for name, end in (('f', '#L1'), ('g', ''))]}))
+    assert 'password' not in wiki('due', '0') + wiki('proof')
+    os.symlink(outside, 'openwiki/parts/more.md')
+    for command in (['proof'], ['update', '-']):
+        with pytest.raises(SystemExit, match='more.md is a link'):
+            wiki(*command, given={'retracted': ['cf', 'cg']})
 
 
 @pytest.mark.parametrize('old, new, changed, now', [
-    ('abXcdXe', 'abcdXe', True, 'gone'), ('abXcdXe', 'yabXcdXe', False, 'now L4-L4'), ('abXcde', 'cdeabX', False, 'now L6-L6'),
-    ('abXcde', 'abXcXde', False, 'now L3-L3'), ('abXcde', 'yabXcXde', False, 'now L4-L4'), ('abXcde', '', True, 'gone'), ('abXcde', 'abcde', True, 'gone')])
+    ('abXcdXe', 'abcdXe', True, 'not found'), ('abXcdXe', 'yabXcdXe', False, 'now L4-L4'), ('abXcde', 'cdeabX', False, 'now L6-L6'),
+    ('abXcde', 'abXcXde', False, 'now L3-L3'), ('abXcde', 'yabXcXde', False, 'now L4-L4'), ('abXcde', '', True, 'not found'), ('abXcde', 'abcde', True, 'not found')])
 def test_another_copy_of_deleted_lines_does_not_stand_in_for_them(wiki, old, new, changed, now):
     wiki.box.commit(code=''.join(c + '\n' for c in old))
     head, noted = wk.commit_of('HEAD'), version('code', 3, 3)
     wiki.box.write('code', ''.join(c + '\n' for c in new))
-    for evidence in ({'version': noted}, {'version': 'v2:1'}, {}):
-        found = wk.Cited({'resource': 'repo://code#L3', **evidence}, [None, head])
-        assert (found.changed, found.where()) == (changed, now)
+    found = wk.Cited({'resource': 'repo://code#L3', 'version': noted}, [None, head], {'code'})
+    assert (found.changed, found.where()) == (changed, now)
 
 
 def test_old_code_is_read_only_where_the_sums_differ_and_signs_that_are_no_utf_8_are_no_change(wiki, monkeypatch):
@@ -406,7 +421,7 @@ def test_old_code_is_read_only_where_the_sums_differ_and_signs_that_are_no_utf_8
         f.write(b'a\ncaf\xe9\n')
     noted = 'repo-lines-v1:sha256:%s:e30' % hashlib.sha256('caf\ufffd\n'.encode()).hexdigest()
     monkeypatch.setattr(wk, 'at', None)
-    assert not wk.Cited({'resource': 'repo://code#L2', 'version': noted}, ['1' * 40]).changed
+    assert not wk.Cited({'resource': 'repo://code#L2', 'version': noted}, ['1' * 40], {'code'}).changed
 
 
 @pytest.mark.parametrize('new, first, last, where, said', [
@@ -436,7 +451,7 @@ def test_an_update_is_handed_in_at_once_and_what_is_not_said_stays_as_it_was(wik
 
 
 @pytest.mark.parametrize('given, said', [
-    ({}, 'Not decided yet:\nca2a2a2a: An order can be cancelled.\ncb2b2b2b: x is one.$'), ({'confirmed': ['cb2']}, 'cb2b2b2b rests on lines that are gone'), ({'confirmed': ['ca2a2a2a'], 'pages': []}, 'nothing else'),
+    ({}, 'Not decided yet:\nca2a2a2a: An order can be cancelled.\ncb2b2b2b: x is one.$'), ({'confirmed': ['cb2']}, 'cb2b2b2b rests on lines that were not found'), ({'confirmed': ['ca2a2a2a'], 'pages': []}, 'nothing else'),
     ({'confirmed': ['ca2a2a2a', 'cff']}, 'cff: There is no such'), ({'confirmed': ['ca2', 'ca2a']}, 'ca2a: It is there twice'),
     ({'confirmed': ['ca2'], 'retracted': ['cb2'], 'claims': [{'statement': 'New.', 'page': 'openwiki/no.md', 'evidence': ['shop.py#L1']}]}, 'openwiki/no.md is not written yet'),
     ({'confirmed': ['ca2'], 'retracted': ['cb2'], 'claims': [{'statement': 'New.', 'page': STOCK, 'evidence': 3}]}, 'is a list of places'), ({'claims': [{'id': 'ca2', 'evidence': ['shop.py']}]}, 'with their lines'), ({'claims': ['New.']}, 'its own names'),
@@ -467,7 +482,7 @@ def test_an_update_that_fails_changes_nothing_and_a_deleted_page_needs_no_decisi
         wiki('update', '-', given=good)
 
 
-def test_what_somebody_writes_while_an_update_fails_stays(wiki, capsys):
+def test_what_somebody_writes_while_an_update_fails_is_kept(wiki, capsys):
     written(wiki)
     files = {'AGENTS.md': 'Rules.\n', 'openwiki/index.md': 'old', **{'openwiki/%s.md' % name: '---\na: 1\n---\nOld.\n' for name in ('mine', 'theirs', 'gone')}}
     for path, text in files.items():
@@ -480,8 +495,9 @@ def test_what_somebody_writes_while_an_update_fails_stays(wiki, capsys):
         wiki.box.write(path, text)
     os.remove('openwiki/gone.md')
     wk.undo('openwiki', before)
-    assert {path: wk.content(path) for path in {*before, *ours, *meanwhile}} == {**dict.fromkeys(ours), **before, **meanwhile}
-    assert sorted(line.split()[1] for line in capsys.readouterr().err.splitlines()) == sorted(meanwhile)
+    assert {path: wk.content(path) for path in {*before, *ours, *meanwhile}} == {**dict.fromkeys(ours), **before, 'openwiki/more.md': 'New.\n'}
+    said = [line.split() for line in capsys.readouterr().err.splitlines()]
+    assert {words[1]: wk.content(words[-1]) for words in said} == {path: meanwhile[path] for path in ('AGENTS.md', 'openwiki/mine.md')}
 
 
 def test_a_correction_is_taken_in_while_the_code_is_as_it_was(wiki):
