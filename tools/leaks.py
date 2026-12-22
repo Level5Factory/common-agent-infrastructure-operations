@@ -2,7 +2,7 @@
 """Stop private terms before they reach a repository or a page that others can read.  It never prints the term itself.
 
     leaks.py PATH ...               files, or folders of a git repository (what git ignores is left out); `-` reads a text
-    leaks.py --history              every commit in this clone: added lines, file names, messages, authors and time zones
+    leaks.py --history              all branches, tags and commits here: added lines, names, messages, authors and time zones
     leaks.py --push REMOTE URL      the same for what a push would add; for git's pre-push hook
 
 The private lists come from --list FILE, from LEAKS_LISTS (a path, or several as in PATH), or from `git config leaks.list`.
@@ -15,13 +15,14 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 WORDS = ('re', 'zone', 'author', 'private')  # a line that starts with one of these and a colon is not a plain term
 
 
 # a merge is shown once against each parent (-m), and no setting of the user changes the form
-LOG = ('git --no-replace-objects -c core.quotePath=false log --format=commit_%H_%P -m --root -U0 --text --no-renames --no-color --no-ext-diff '
-       '--no-textconv --no-show-signature --no-relative --submodule=short --src-prefix=a/ --dst-prefix=b/').split()
+LOG = ('git --no-replace-objects -c core.quotePath=false -c log.diffMerges=separate log --stdin --format=commit_%H_%P -m --root -U0 --text '
+       '--no-renames --no-color --no-ext-diff --no-textconv --no-show-signature --no-relative --submodule=short --src-prefix=a/ --dst-prefix=b/').split()
 
 
 class Unchecked(Exception):
@@ -55,7 +56,11 @@ class List:
 
     def __init__(self, number, path):
         self.name, self.terms, self.zones, self.authors, self.homes = 'list %d' % number, [], [], [], []
-        for n, line in enumerate(text_of(content(path)).splitlines(), 1):
+        try:
+            lines = content(path).decode('utf-8-sig').splitlines()
+        except ValueError as e:
+            raise Unchecked('%s is not in UTF-8' % self.name) from e
+        for n, line in enumerate(lines, 1):
             line = line.strip()
             if not line or line.startswith('#'):
                 continue
@@ -160,7 +165,8 @@ class Search:
 
     def commits(self, revisions):
         """The commits that `git rev-list` gives for the revisions, each by itself, so that what came and went counts too."""
-        names = git('rev-list', *revisions, '--')
+        given = ('\n'.join(revisions) + '\n').encode()
+        names = revisions and git('rev-list', '--stdin', given=given)
         if not names:
             return
         data, at = git('cat-file', '--batch', given=names), 0
@@ -169,8 +175,11 @@ class Search:
             commit, _, size = data[at:end].split()
             self.object(data[end + 1:end + 1 + int(size)], 'commit ' + commit.decode()[:12])
             at = end + 2 + int(size)
-        with subprocess.Popen([*LOG, *revisions, '--'], stdout=subprocess.PIPE) as log:
-            self.patches(line.removesuffix(b'\n') for line in log.stdout)
+        with tempfile.TemporaryFile() as wanted:  # a file, because a pipe that nobody empties would stop both
+            wanted.write(given)
+            wanted.seek(0)
+            with subprocess.Popen(LOG, stdin=wanted, stdout=subprocess.PIPE) as log:
+                self.patches(line.removesuffix(b'\n') for line in log.stdout)
         if log.returncode:
             raise Unchecked('git log failed')
 
@@ -215,24 +224,35 @@ class Search:
                 self.text(text_of(b'\n'.join(block)), self.name(path), where, at + 1 - len(block))
                 block = []
 
-    def push(self, remote, refs):
-        """What git tells its pre-push hook: `<local ref> <local object> <remote ref> <remote object>` on each line."""
-        wanted = []
-        for line in refs:
-            _, ours, name, theirs = line.split()
-            if not ours.strip('0'):  # it deletes a branch
-                continue
-            for _, term in self.hits(name):
-                self.note('the name of a branch or tag: %s' % term)
-            while git('cat-file', '-t', ours).strip() == b'tag':
-                tag = git('cat-file', 'tag', ours)
-                self.object(tag, 'a tag')
-                ours = tag.split(None, 2)[1].decode()
-            wanted.append(ours)
-            if theirs.strip('0') and subprocess.run(['git', 'cat-file', '-e', theirs], capture_output=True).returncode == 0:
-                wanted.append('^' + theirs)
+    def reference(self, name, thing):
+        """A branch or tag by its name; the commit that it leads to."""
+        for _, term in self.hits(name):
+            self.note('the name of a branch or tag: %s' % term)
+        while (kind := git('cat-file', '-t', thing).strip()) == b'tag':
+            tag = git('cat-file', 'tag', thing)
+            self.object(tag, 'a tag')
+            thing = tag.split(None, 2)[1].decode()
+        if kind != b'commit':
+            raise Unchecked('a branch or tag leads to no commit, but to a %s' % text_of(kind))
+        return thing
+
+    def history(self):
+        """Every branch and tag of this clone, and where it stands now."""
+        rows = [row.split(' ', 1) for row in text_of(git('for-each-ref', '--format=%(objectname) %(refname)')).splitlines()]
+        here = subprocess.run(['git', 'rev-parse', '-q', '--verify', 'HEAD'], capture_output=True, text=True).stdout.split()
+        self.commits([self.reference(name, thing) for thing, name in rows] + here)
+
+    def push(self, url, rows):
+        """What git tells its pre-push hook: `<local ref> <local object> <remote ref> <remote object>` in each row.
+
+        Only the destination says what it has already.  The branches that this clone remembers may be those of another
+        repository, if the address of the remote was changed."""
+        sent = [row.split() for row in rows]
+        wanted = [self.reference(name, ours) for _, ours, name, _ in sent if ours.strip('0')]  # all zeros: it deletes a branch
         if wanted:
-            self.commits([*wanted, '--not', '--remotes=' + remote])
+            there = b'\n'.join({row.split()[0] for row in git('ls-remote', '--', url).splitlines()})
+            here = re.findall(rb'(?m)^(\w+) (?:commit|tag) ', git('cat-file', '--batch-check', given=there + b'\n'))
+            self.commits(wanted + ['^' + commit.decode() for commit in here])
 
 
 def main(argv=None):
@@ -249,9 +269,9 @@ def main(argv=None):
         if a.paths:
             search.files(a.paths)
         elif a.history:
-            search.commits(['--all'])
+            search.history()
         else:
-            search.push(a.push[0], sys.stdin.read().splitlines())
+            search.push(a.push[1], sys.stdin.read().splitlines())
     except Unchecked as e:
         print('leaks: not checked: %s' % e, file=sys.stderr)
         return 2

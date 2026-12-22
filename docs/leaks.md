@@ -37,11 +37,11 @@ Stops private terms before they reach a repository or a page that others can rea
 
 ```sh
 python3 leaks.py .                    # the files as they are now
-python3 leaks.py --history            # every commit in this clone, before you make a repository public
+python3 leaks.py --history            # all branches, tags and commits here, before you make a repository public
 python3 leaks.py - < description.md   # any text
 ```
 
-It ends with 0 if nothing was found, with 1 if something was, and with 2 if it could not check. Git pushes only after a 0. `list 1, line 6` means line 6 of the first list.
+Before a push it asks the destination what it has already, and looks at the rest. It ends with 0 if nothing was found, with 1 if something was, and with 2 if it could not check. Git pushes only after a 0. `list 1, line 6` means line 6 of the first list.
 
 ## What it cannot do
 

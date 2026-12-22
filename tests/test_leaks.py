@@ -73,6 +73,14 @@ def test_history_holds_what_was_removed_again(box, private, said):
     assert (code, out) == (1, ['a.txt:3 in commit %s: list 1, line 2' % bad[:12]])  # adding it counts, and removing it does not
 
 
+@pytest.mark.parametrize('form', ['off', 'first-parent', 'combined', 'dense-combined', 'separate', 'remerge'])
+def test_a_merge_is_read_whatever_form_the_user_sets_for_it(box, private, said, form):
+    private('heron')
+    box.sh('git', 'config', 'log.diffMerges', form)
+    merge = merged(box, **{'a.txt': 'one\na heron\n'})
+    assert said('--history')[:2] == (1, ['a.txt:2 in commit %s: list 1, line 2' % merge[:12]])
+
+
 @pytest.mark.parametrize('setting', ['diff.noprefix=true', 'log.showRoot=false', 'color.ui=always', 'diff.mnemonicPrefix=true', 'diff.context=5',
                                      'diff.renames=copies', 'log.showSignature=true', 'diff.interHunkContext=9'])
 def test_a_setting_of_the_user_hides_nothing(box, private, said, setting):
@@ -81,6 +89,17 @@ def test_a_setting_of_the_user_hides_nothing(box, private, said, setting):
     first = box.commit('start', **{'a b/c.txt': 'heron\n', 'data.bin': 'x\0heron\0', '.gitattributes': '*.bin binary\n'})
     code, out, _ = said('--history')
     assert code == 1 and sorted(out) == ['%s:1 in commit %s: list 1, line 2' % (f, first[:12]) for f in ('a b/c.txt', 'data.bin')]
+
+
+def merged(box, **files):
+    """A merge that itself adds these files."""
+    box.commit('start', **{'a.txt': 'one\n', 'a.bin': 'x\0\n'})
+    box.sh('git', 'checkout', '-q', '-b', 'side')
+    box.commit('side', **{'b': '1'})
+    box.sh('git', 'checkout', '-q', 'main')
+    box.commit('main', **{'c': '1'})
+    box.sh('git', 'merge', '-q', '--no-commit', 'side')
+    return box.commit('merged', **files)
 
 
 def test_a_merge_answers_only_for_what_it_adds_itself(box, private, said):
@@ -95,13 +114,13 @@ def test_a_merge_answers_only_for_what_it_adds_itself(box, private, said):
     box.sh('git', 'checkout', '-q', 'side')
     box.sh('git', 'merge', '-q', '--no-edit', 'origin/main')
     refs = 'refs/heads/side %s refs/heads/side %s' % (box.sh('git', 'rev-parse', 'side'), '0' * 40)
-    assert said('--push', 'origin', 'url', given=refs)[:2] == (0, [])  # what is public already does not stop a push
+    assert said('--push', 'origin', str(box.remote), given=refs)[:2] == (0, [])  # what is public already does not stop a push
     box.sh('git', 'reset', '-q', '--hard', 'side~1')
     box.sh('git', 'merge', '-q', '--no-commit', 'origin/main')
     box.write('a.txt', 'heron\ntwo\nthree\nside\nanother heron\n')
     box.sh('git', 'commit', '-qam', 'merged')
     merge = box.sh('git', 'rev-parse', 'side')
-    assert said('--push', 'origin', 'url', given=refs.replace(refs.split()[1], merge))[1] == ['a.txt:5 in commit %s: list 1, line 2' % merge[:12]]
+    assert said('--push', 'origin', str(box.remote), given=refs.replace(refs.split()[1], merge))[1] == ['a.txt:5 in commit %s: list 1, line 2' % merge[:12]]
     assert 'a.txt:1 in commit %s: list 1, line 2' % theirs[:12] in said('--history')[1]
 
 
@@ -127,17 +146,7 @@ def test_the_example_in_the_guide_is_a_list(private):
 
 def test_a_merge_counts_where_a_file_is_no_text(box, private, said):
     private('heron')
-    box.commit('start', **{'a.bin': 'x\0\n'})
-    box.sh('git', 'checkout', '-q', '-b', 'side')
-    box.commit('side', **{'b': '1'})
-    box.sh('git', 'checkout', '-q', 'main')
-    box.commit('main', **{'c': '1'})
-    box.sh('git', 'merge', '-q', '--no-commit', 'side')
-    box.write('a.bin', 'x\0\nblue\n')
-    box.write('new-heron', '')
-    box.sh('git', 'add', '-A')
-    box.sh('git', 'commit', '-qm', 'merged')
-    merge = box.sh('git', 'rev-parse', 'HEAD')[:12]
+    merge = merged(box, **{'a.bin': 'x\0\nblue\n', 'new-heron': ''})[:12]
     assert said('--history')[1] == ['the name of a file in commit %s: list 1, line 2' % merge]
     private('blue', name='second.txt')
     assert 'a.bin:2 in commit %s: list 2, line 2' % merge in said('--history')[1]
@@ -165,9 +174,40 @@ def test_git_itself_refuses_the_push(box, private):
     assert box.remote_branches() == {'main'}
 
 
-def test_a_list_does_not_hold_for_its_own_private_repositories(box, private, said):
+def test_only_the_destination_says_what_it_has(box, private, said):
+    private('heron')
+    commit = box.commit('about the heron')
+    box.push('main')  # to a private repository, whose branches this clone remembers
+    box.sh('git', 'init', '-q', '--bare', str(box.tmp / 'public.git'))
+    box.sh('git', 'remote', 'set-url', 'origin', str(box.tmp / 'public.git'))
+    refs = 'refs/heads/main %s refs/heads/main %s' % (commit, '0' * 40)
+    assert said('--push', 'origin', str(box.tmp / 'public.git'), given=refs)[0] == 1
+    assert said('--push', 'origin', str(box.remote), given=refs)[0] == 0
+    assert said('--push', 'origin', str(box.tmp / 'gone.git'), given=refs)[0] == 2
+
+
+def test_a_tag_on_something_else_than_a_commit_does_not_pass(box, private):
+    private('heron')
+    push = hook(box)
+    box.commit('start', **{'notes.md': 'a heron'})
+    box.sh('git', 'tag', 'plain', 'HEAD:notes.md')
+    box.sh('git', 'tag', '-a', '-m', 'x', 'deep', 'HEAD^{tree}')
+    assert [push(t).returncode != 0 for t in ('plain', 'deep')] == [True, True]
+
+
+def test_history_has_the_names_and_the_tags_too(box, private, said):
+    private('heron')
+    box.commit('fine')
+    assert said('--history')[0] == 0
+    box.sh('git', 'branch', 'the-heron')
+    box.sh('git', 'tag', '-a', 'v1', '-m', 'for the heron')
+    assert said('--history')[1] == ['the name of a branch or tag: list 1, line 2', 'a tag, its message or who made it: list 1, line 2']
+
+
+def test_a_list_does_not_hold_for_its_own_private_repositories(box, private, said, monkeypatch):
     private('heron', 'private: acme/tools-internal')
     refs = 'refs/heads/main %s refs/heads/main %s' % (box.commit('heron'), '0' * 40)
+    monkeypatch.setattr(leaks, 'git', lambda *a, ask=leaks.git, **k: b'' if a[0] == 'ls-remote' else ask(*a, **k))
     for url, code in [('https://github.com/acme/tools-internal.git', 0), ('git@github.com:Acme/tools-internal', 0),
                       ('https://github.com/acme/tools', 1), ('https://github.com/other/tools-internal', 1), ('', 1)]:
         assert said('--push', 'origin', url, given=refs)[0] == code
@@ -184,13 +224,27 @@ def test_a_list_that_is_wrong_lets_nothing_pass(private, said, lines, why):
     assert (code, out) == (2, []) and why in err
 
 
-def test_without_a_list_or_with_a_wrong_object_nothing_passes(box, private, said, monkeypatch):
+def test_a_list_from_another_editor(box, private, said):
+    path = private()
+    path.write_bytes(b'\xef\xbb\xbfheron\r\nre:\\bhx\r\n')
+    assert [said('-', given=t)[0] for t in ('heron', 'hx-1', 'fine')] == [1, 1, 0]
+    path.write_text('heron', encoding='utf-16')
+    assert said('-', given='fine')[0] == 2
+
+
+def test_the_list_that_is_named_closest_counts(box, private, said, monkeypatch):
     assert said('-')[0] == 2
-    box.sh('git', 'config', 'leaks.list', str(box.tmp / 'nowhere'))
-    assert said('-')[0] == 2
-    path = private('heron')
+    git, env, option = (private(term, name=term) for term in ('one', 'two', 'three'))
     monkeypatch.delenv('LEAKS_LISTS')
-    box.sh('git', 'config', 'leaks.list', str(path))
-    assert said('-', given='a heron')[0] == 1
-    assert said('--push', 'origin', 'url', given='refs/heads/a %s refs/heads/a %s' % ('1' * 40, '0' * 40))[0] == 2
-    assert said('no such file')[0] == 2
+    box.sh('git', 'config', 'leaks.list', str(git))
+    assert [said('-', given=t)[0] for t in ('one', 'two', 'three')] == [1, 0, 0]
+    monkeypatch.setenv('LEAKS_LISTS', str(env))
+    assert [said('-', given=t)[0] for t in ('one', 'two', 'three')] == [0, 1, 0]
+    assert [said('--list', str(option), '-', given=t)[0] for t in ('one', 'two', 'three')] == [0, 0, 1]
+    assert said('--list', 'nowhere', '-')[0] == 2
+
+
+def test_what_is_not_there_does_not_pass(box, private, said):
+    private('heron')
+    assert said('--push', 'origin', str(box.remote), given='refs/heads/a %s refs/heads/a %s' % ('1' * 40, '0' * 40))[0] == 2
+    assert said('no such file')[0] == 2 and said('--history')[0] == 0
