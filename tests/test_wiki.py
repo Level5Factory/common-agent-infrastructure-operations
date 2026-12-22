@@ -112,7 +112,8 @@ def test_a_written_wiki_is_updated_and_an_interrupted_run_goes_on_as_it_was(wiki
 @pytest.mark.parametrize('committed, written, kept', [
     (TEXT, TEXT.replace('type', 'id: "own"\ntype'), 'id: "own"\n'), (TEXT.replace('type', 'id: old\ntype'), TEXT, 'id: old\n'),
     (TEXT.replace('type', 'id: old\ntype'), TEXT.replace('type', 'x: 1 ---\nid: new\ntype'), 'id: old\n'),
-    (TEXT.replace('type', 'id: old\ntype'), TEXT.replace('type', 'id: old\nid: new\ntype'), 'id: old\n')])
+    (TEXT.replace('type', 'id: old\ntype'), TEXT.replace('type', 'id: old\nid: new\ntype'), 'id: old\n'),
+    (TEXT.replace('type', 'id: old\ntype').replace('---\n\n', '--- # end\n\n'), TEXT, 'id: old\n')])
 def test_an_id_never_changes(wiki, committed, written, kept):
     wiki.box.commit(**{PAGE: committed})
     wiki('begin', 'update')
@@ -267,7 +268,9 @@ def test_what_goes_wrong_is_said_in_one_line(wiki, tmp_path, monkeypatch):
     wiki('begin')
     with pytest.raises(SystemExit, match='not written yet'):
         wiki('submit', '-', given={})
-    for text in (TEXT.replace('---\n\n', '--- \n\n') + '\n---\n', '# Engine\n'):
+    # what follows belongs to the page, up to a line that only divides it
+    after = '\nid: orders\n\n---\n'
+    for text in (*(TEXT.replace('---\n\n', end + '\n\n') + after for end in ('--- ', '--- # end', '---x', '----')), '# Engine\n', '-' + TEXT):
         wiki.box.write(PAGE, text)
         with pytest.raises(SystemExit, match='does not start with settings'):
             wiki('submit', '-', given={})

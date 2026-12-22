@@ -33,6 +33,7 @@ FOLDER = 'openwiki'
 MANIFEST = 'manifest.ai-xf.yaml'
 WORKFLOW = '.github/workflows/openwiki-update.yml'
 CONFIG, IGNORE = '.openwiki.json', '.openwikiignore'
+SETTINGS = re.compile(r'---([^\n]*)\n(.*?)^---([^\n]*)$', re.S | re.M)  # what a page starts with, and what else the lines around it hold
 SECTION = re.compile('<!-- OPENWIKI:START -->.*?<!-- OPENWIKI:END -->', re.S)  # what OpenWiki writes into the files for agents
 USAGE = {'begin': (0, 1), 'plan': (1, 1), 'next': (0, 0), 'submit': (1, 1), 'finish': (0, 0)}
 
@@ -190,14 +191,10 @@ def slug(text):
     return re.sub(r'[^a-z0-9]+', '-', text.lower()).strip('-')
 
 
-def settings(text):
-    """The block of settings that a page starts with, without the lines around it.  None if one of these holds more than `---`."""
-    block = re.match(r'---\n(.*?)^---([^\S\n]*)$', text, re.S | re.M)
-    return block.group(1) if block and not block.group(2) else None
-
-
 def id_of(text):
-    found = re.search(r'^id:[ \t]*["\']?([^"\'\s#]+)', settings(text) or '', re.M)
+    """The id in the settings that a page starts with, also where one of the lines around them holds more than it may."""
+    block = SETTINGS.match(text)
+    found = re.search(r'^id:[ \t]*["\']?([^"\'\s#]+)', block.group(2) if block else '', re.M)
     return found.group(1) if found else None
 
 
@@ -205,14 +202,15 @@ def give_id(page, wiki):
     """Give a page the permanent id that AI-XF asks for.  The one that it had in the last commit stays, whatever it says now."""
     with open(page, encoding='utf-8') as f:
         text = f.read()
-    top, now = settings(text), id_of(text)
-    if top is None:
+    block, now = SETTINGS.match(text), id_of(text)
+    if not block or block.group(1) or block.group(3):
         raise Failed('%s does not start with settings between two lines that hold only `---`.' % page)
     name = id_of(git('show', 'HEAD:' + page)) or now or slug(os.path.relpath(page, wiki)[:-len('.md')])
     taken = [path for path in glob.glob(glob.escape(wiki) + '/**/*.md', recursive=True)
              if os.path.normpath(path) != os.path.normpath(page) and id_of(content(path) or '') == name]
     if not name or taken:
         raise Failed('%s needs an `id` of its own at its top: %s.' % (page, '%s has the id %s already' % (taken[0], name) if taken else 'its name gives none'))
+    top = block.group(2)
     if now != name or len(re.findall('(?m)^id:', top)) > 1:
         with open(page, 'w', encoding='utf-8') as f:
             f.write('---\nid: %s\n' % name + re.sub(r'(?m)^id:.*\n', '', top) + text[len('---\n' + top):])
