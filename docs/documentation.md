@@ -29,7 +29,7 @@ A repository describes only itself. What concerns another one goes there.
 
 [`tools/wiki.py`](../tools/wiki.py) runs OpenWiki from inside a coding agent. The agent reads the code and writes the pages itself. It needs Linux or macOS (or WSL), Python 3.11, PyYAML, git and Node.js 22.22 or later, and no key. (Without PyYAML it takes JSON.)
 
-Start on a new branch from your main branch, with nothing else in it, because OpenWiki remembers the commit that it described. Run everything at the top of the repository. `COMMON` stands for the folder where you have this repository.
+Start on a new branch from your main branch, with nothing else in it. OpenWiki remembers the commit that is checked out, and compares the next update with it. A commit of the branch itself is missing from every new clone after a squash merge, and then the next update asks for a full review of each page. Run everything at the top of the repository. `COMMON` stands for the folder where you have this repository.
 
 1. **Start:** `python3 COMMON/tools/wiki.py begin`. If a run was interrupted, this goes on with it.
 2. **Plan.** Read the code first. Then hand in the pages with `wiki.py plan plan.yaml`. Choose them by subject, not by folder, and always include the quickstart. A small repository needs 3 to 6 pages, and one that is almost empty fewer.
@@ -47,7 +47,7 @@ Start on a new branch from your main branch, with nothing else in it, because Op
        seedPaths: [src/orders.py]
    ```
 
-3. **Write each page.** `wiki.py next` names it. Write that file, and then hand it in with `wiki.py submit claims.yaml`, until `next` answers `complete`. The claims are the statements in the page that matter and that the code could prove wrong. Each one cites its lines.
+3. **Write each page.** `wiki.py next` names it. Write that file, and then hand it in with `wiki.py submit claims.yaml`, until `next` answers `complete`. The claims are the statements in the page that matter and that the code could prove wrong. Each one cites its lines, in one range if that is enough, because OpenWiki notes about 700 characters for each range.
 
    ```yaml
    claims:
@@ -124,7 +124,7 @@ Update the wiki when a piece of work is finished or before a release, not with e
 - `noop`: nothing to do.
 - `claimIssues`: the statements whose lines have changed. Plan only those pages, and pages for what is new. If nothing needs writing, hand in `pages: []` and finish.
 
-To change what a page says although the code is the same, edit the page and run `wiki.py begin update`. It then names that page under `pageUpdateWindows`, with `fullReview`. Plan it and hand it in like any other. The same goes for a page that somebody has edited since the last run.
+To change what a page says although the code is the same, edit the page and run `wiki.py begin update`. It then names that page under `pageUpdateWindows`, with `fullReview`. Plan it and hand it in like any other. The same goes for a page that somebody has edited since the last run, and for a new page that you have written before `begin`. Once the update is open, you can plan more new pages, and name pages to delete under `deletePages`.
 
 For a page that is there already, `next` lists the claims to decide on. In `submit`, put the ones that still hold under `confirmedClaimIds`, the ones that are gone under `retractedClaimIds`, and changed ones under `claims` with their `id`.
 
@@ -132,7 +132,7 @@ For a page that is there already, `next` lists the claims to decide on. In `subm
 
 No key and no bill. The agent that writes the wiki uses its own plan, and most of what it takes is reading the code once. The wiki of this repository took one reading of about 3,000 lines of code, and has six pages. An update takes much less, because `begin` finds the statements to look at again without a model. A check is one short job in GitHub Actions.
 
-In a pull request with a wiki, two lines in three are OpenWiki's own notes, in `openwiki/.claims/` and two more files with a dot. Nobody has to read those.
+In a pull request with a wiki, two lines in three are OpenWiki's own notes, in `openwiki/.claims/` and two more files with a dot. Nobody has to read those. For the [review](review-and-merge.md), give the setting `generated` the value `"*openwiki/.claims/*"`, for this wiki and those of all levels. Or an update of several pages can be too large for it.
 
 Do not use the scheduled workflow that OpenWiki offers. It runs a model of its own with an API key, and in a private repository it uses up Actions minutes. `wiki.py` removes it.
 

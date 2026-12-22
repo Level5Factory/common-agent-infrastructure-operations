@@ -51,7 +51,8 @@ class OpenWiki:
     def __init__(self, command, ignore):
         self.last = 0
         settings = int(os.environ.get('GIT_CONFIG_COUNT') or 0)
-        env = {**os.environ, 'OPENWIKI_TELEMETRY_DISABLED': '1', 'DO_NOT_TRACK': '1',  # or it reports each run to its makers
+        env = {'OPENWIKI_PRESERVE_LAYOUT': 'false',  # or it refuses to add or delete a page while the code is as it was
+               **os.environ, 'OPENWIKI_TELEMETRY_DISABLED': '1', 'DO_NOT_TRACK': '1',  # or it reports each run to its makers
                'npm_config_ignore_scripts': 'true',  # nothing that it is made of runs anything while it is installed
                'npm_config_before': FORMATS['openwiki']['before'],  # and all of it is at the version of that day
                'GIT_CONFIG_COUNT': str(settings + 1), 'GIT_CONFIG_KEY_%d' % settings: 'core.excludesFile', 'GIT_CONFIG_VALUE_%d' % settings: ignore}
