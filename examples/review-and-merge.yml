@@ -76,4 +76,6 @@ jobs:
           checks: ${{ env.CHECKS }}
           method: squash # or merge, or rebase
           # max-lines: "300" # unless set: no limit
-          # by-hand: none # unless set: what runs checks, pins packages or tells agents how to work
+          # by-hand: | # unless set: `default`, which is what runs checks, pins packages or tells agents how to work
+          #   default
+          #   docs/legal/*

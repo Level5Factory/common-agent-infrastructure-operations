@@ -35,6 +35,8 @@ It names `<hash>.txt`, which the reader gets, and `<hash>.read` if exactly this 
 
 **The reader is small.** [`examples/leak-reader.md`](../examples/leak-reader.md) says what to look for. Write your own list of what is private into it. In Claude Code, put it into `~/.claude/agents/` before the session starts: it then runs on a small model, with one tool and [without your project's instructions](https://code.claude.com/docs/en/sub-agents). Everywhere else, start a new agent on a small model with the same text first and the path of the file last, so that the part that never changes can be cached.
 
+**The same read answers a second question.** If you write tools for others, the reader also says whether a stranger would understand the text and could use it. If it answers `not general`, write the lines that it names again, in general words. That costs no read of its own.
+
 **Its answer is kept for exactly this content**, beside the file:
 
 ```sh
