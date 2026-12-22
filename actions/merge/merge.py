@@ -24,7 +24,8 @@ import urllib.parse
 GOOD = ('success', 'neutral', 'skipped')
 KINDS = ('build', 'types', 'tests', 'lint', 'secrets', 'security')
 REVERTS, DAYS = 2, 90
-# Always for a person, at any depth: what runs the checks, what pins the dependencies, and what tells agents how to work
+# Always for a person, at any depth: what runs the checks, what pins the dependencies, what tells agents how to work,
+# and the settings of linters and scanners
 BY_HAND = """
     .github/workflows/* .github/actions/* .github/dependabot.y*ml CODEOWNERS .gitlab-ci.yml .circleci/* .buildkite/*
     .travis.yml azure-pipelines*.yml Jenkinsfile
@@ -33,6 +34,7 @@ BY_HAND = """
     AGENTS.md AGENTS.override.md CLAUDE.md CLAUDE.local.md GEMINI.md REVIEW.md SKILL.md .mcp.json .cursorrules
     .claude/* .agents/* .codex/* .cursor/* .gemini/* .github/copilot-instructions.md .github/instructions/*
     .github/agents/* .github/prompts/*
+    ruff.toml .ruff.toml mypy.ini .mypy.ini .bandit .gitleaks.toml .gitleaksignore zizmor.y*ml .github/actionlint.y*ml
 """.split()
 
 

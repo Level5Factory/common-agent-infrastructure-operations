@@ -47,7 +47,7 @@ def git(*args, check=True):
 def shell(cmd, what, env=None):
     """Run a command from the settings; its output, or Failed with the end of it."""
     r = subprocess.run(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                       env={**os.environ, **(env or {})})
+                       env={**os.environ, **(env or {})})  # nosec B602: to run the command that a settings file gives is the point
     if r.returncode != 0:
         raise Failed('%s failed (%s):\n%s' % (what, cmd, r.stdout.strip()[-3000:]))
     return r.stdout.strip()
