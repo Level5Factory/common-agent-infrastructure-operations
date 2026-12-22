@@ -87,7 +87,7 @@ class Clone:
         return plain(self.text('log', '-1', '--format=%h %s', commit))
 
     def branch(self):
-        return self.text('symbolic-ref', '-q', '--short', 'HEAD', ok=(0, 1))
+        return self.text('symbolic-ref', '-q', 'HEAD', ok=(0, 1)).removeprefix('refs/heads/')  # --short adds heads/ if a tag has this name
 
     def changes(self):
         """The files that are not committed.  A submodule counts if its commit is another one."""
@@ -203,7 +203,7 @@ class Clone:
         if replace and since == old:
             self.git('reset', '-q', '--keep', other)
         elif replace:
-            failed = self.git('rebase', '-q', '--onto', other, since, ok=None).returncode
+            failed = self.git('rebase', '-q', '--no-update-refs', '--no-rebase-merges', '--onto', other, since, ok=None).returncode
             if failed and self.busy():
                 self.git('rebase', '--abort')
             if failed or self.tree('HEAD') != tree:  # a merge among the commits held a change of its own, which a rebase leaves out
@@ -225,6 +225,9 @@ def sync(clone, onto=None, text=None, start=None, push=True):
     """Commit, bring up to date and push.  Returns what it did."""
     if clone.busy():
         raise Failed('a %s is half done here. Finish it, or undo it with git %s --abort' % ((clone.busy(),) * 2))
+    torn = clone.names('diff', '--name-only', '--diff-filter=U')  # as after git stash pop, which leaves no other trace
+    if torn:
+        raise Failed('conflicts are not resolved in %s. Resolve them, and git add the files' % plain(*torn))
     if start and start != clone.branch():
         clone.git('switch', '-q', '-c', start)
     here, changed, said = clone.branch(), clone.changes(), []
@@ -240,7 +243,10 @@ def sync(clone, onto=None, text=None, start=None, push=True):
         clone.git('merge', '-q', '--ff-only', there)
         return '%s is at %s' % (here, clone.title('HEAD'))
     if changed:
-        secret = list(filter(SECRET.search, clone.names('ls-files', '--others', '--exclude-standard', ':/')))
+        new = clone.names('ls-files', '--others', '--exclude-standard', ':/')
+        secret, inner = list(filter(SECRET.search, new)), [name for name in new if name.endswith('/')]
+        if inner:
+            raise Failed('nothing is committed, because this is a clone of its own: %s. Ignore it, or make it a submodule' % plain(*inner))
         if secret:
             raise Failed('nothing is committed, because these new files may hold secrets: %s. Ignore them, or git add them yourself' % plain(*secret))
         clone.git('add', '-A')

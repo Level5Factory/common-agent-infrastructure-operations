@@ -17,7 +17,7 @@ It brings the current branch up to date and pushes it. `-m TEXT` first commits e
 - **After a squash or a rebase** main holds the work as new commits, and git no longer sees that it is the same. A plain merge then finds conflicts in work that is already in. `sync` finds the last commit whose work main has, and carries over only what came after it. That also helps a branch that was built on another one.
 - **It tries before it acts.** If files conflict, it names them and leaves the branch as it was. What you committed is still pushed, so it is safe.
 - **It never replaces a commit on the remote**, unless main has its work already. Commits that somebody else pushed to the branch are taken in. So after you changed commits yourself, with an amend or a rebase, push by hand with `--force-with-lease`.
-- **New files that look like secrets**, such as `.env` or `*.pem`, stop it before the commit.
+- **New files that look like secrets**, such as `.env` or `*.pem`, stop it before the commit. So do conflicts that are not resolved yet, and a clone inside the clone.
 - On the main branch it only moves forward to what the remote has.
 
 `--no-push` leaves out the push. To go back, the branch's earlier commit is in `git reflog`.

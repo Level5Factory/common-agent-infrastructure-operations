@@ -214,7 +214,31 @@ def test_a_hook_that_stops_the_merge(work, capsys):
     assert not work.sh('git', 'status', '--porcelain') and not (work.clone / '.git' / 'MERGE_HEAD').exists()
 
 
+def test_a_tag_with_the_name_of_the_branch(work, capsys):
+    work.sh('git', 'tag', 'fix')
+    work.sh('git', 'tag', 'main')
+    work.commit('third', c='c\n')
+    assert sync(capsys) == (0, 'fix: pushed; 3 commits ahead of main\n') and work.remote_branches() == {'fix', 'main'}
+    work.sh('git', 'checkout', '-q', '-B', 'main', 'origin/main', '--')
+    work.write('d', 'd\n')
+    assert 'there is work on main itself' in sync(capsys, '-m', 'x')[1] and work.remote_branches() == {'fix', 'main'}
+
+
+def test_conflicts_are_not_committed(work, capsys):
+    work.write('a', 'uno\n2\n3\n')
+    work.sh('git', 'stash', '-q')
+    before = work.commit('third', a='eins\n2\n3\n')
+    with pytest.raises(AssertionError):
+        work.sh('git', 'stash', 'pop')
+    for args in ((), ('-m', 'x')):
+        assert sync(capsys, *args) == (1, 'conflicts are not resolved in a. Resolve them, and git add the files\n')
+    assert work.sh('git', 'rev-parse', 'HEAD') == before
+
+
 def test_what_stops_it(work, capsys):
+    work.sh('git', 'clone', '-q', str(work.remote), 'inner')
+    assert 'a clone of its own: inner/. ' in sync(capsys, '-m', 'x')[1]
+    shutil.rmtree(work.clone / 'inner')
     work.write('a', 'x')
     assert '1 file not committed' in sync(capsys)[1]
     work.sh('git', 'config', 'remote.origin.pushurl', 'nowhere')
