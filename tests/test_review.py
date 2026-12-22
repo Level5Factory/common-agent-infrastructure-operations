@@ -54,10 +54,15 @@ def test_the_reviewer_gets_the_change_and_the_rules_of_the_base(pull):
     assert 'verdict=' not in pull.output()
 
 
+def test_the_reviewer_is_told_which_files_need_care(pull):
+    rv.prepare()
+    assert (pull.clone / '.review/care.md').read_text().endswith(':\n- "REVIEW.md"\n')  # and not a.txt
+
+
 def test_and_nothing_else_from_the_repository(pull):
     rv.prepare()
     seen = {str(f.relative_to(pull.clone)) for f in pull.clone.rglob('*') if f.is_file() and '.git' not in f.parts}
-    assert seen == {'.review/changes.diff', '.review/pull-request.md', '.review/rules/REVIEW.md', '.review/rules/lib/AGENTS.md'}
+    assert seen == {'.review/' + name for name in ('changes.diff', 'pull-request.md', 'care.md', 'rules/REVIEW.md', 'rules/lib/AGENTS.md')}
 
 
 def test_work_that_is_not_committed_is_not_lost(pull):
@@ -117,6 +122,7 @@ def test_rules_in_a_file_of_another_name_are_read_as_they_were_before_the_change
     rules = pull.clone / '.review' / 'rules'
     assert (rules / 'docs/guide.md').read_text() == 'Be brief.\n' and (rules / 'lib/AGENTS.md').exists()
     assert not (rules / 'docs/spec.md').exists()
+    assert (pull.clone / '.review/care.md').read_text().endswith(':\n- "docs/guide.md"\n')  # a change to them gets care
 
 
 OLD, NEW = 'a' * 40, 'b' * 40
@@ -221,10 +227,11 @@ def test_a_change_cannot_bring_rules_where_the_base_has_none(pull):
     assert not (pull.clone / '.review' / 'rules.md').exists() and not (pull.clone / '.review' / 'rules' / 'REVIEW.md').exists()
 
 
-def test_without_a_key_nothing_is_reviewed_and_the_log_says_so(pull, monkeypatch, capsys):
+def test_without_a_key_the_step_fails_and_says_what_to_do(pull, monkeypatch):
     monkeypatch.setenv('HAS_KEY', 'false')
-    rv.prepare()
-    assert pull.output() == 'verdict=none\n' and 'CLAUDE_CODE_OAUTH_TOKEN' in capsys.readouterr().out
+    with pytest.raises(SystemExit, match='CLAUDE_CODE_OAUTH_TOKEN.*docs/land.md'):  # so that the job does not look like one that reviewed
+        rv.prepare()
+    assert pull.output() == 'verdict=none\n'
 
 
 def test_another_checkout_is_refused(pull):
@@ -358,8 +365,8 @@ def test_the_api_gets_the_brief_and_every_file_apart_from_it(api, pull):
     rv.ask()
     (headers, body), = api.requests
     *files, last = body['messages'][0]['content']
-    assert {f['title'] for f in files} == {'changes.diff', 'pull-request.md', 'rules/REVIEW.md', 'rules/lib/AGENTS.md'}
-    assert '-one\n+two' in files[0]['source']['data'] and last['type'] == 'text'
+    assert [f['title'] for f in files] == ['care.md', 'changes.diff', 'pull-request.md', 'rules/REVIEW.md', 'rules/lib/AGENTS.md']
+    assert '-one\n+two' in files[1]['source']['data'] and last['type'] == 'text'
     assert all('- %s: ' % area in body['system'] for area in rv.AREAS) and '%' not in body['system']
     assert body['system'].startswith('Find the reason') and body['model'] == rv.MODEL and 'tools' not in body
     assert {k.lower(): v for k, v in headers.items()}['x-api-key'] == 'key'
@@ -422,6 +429,17 @@ def test_another_model_can_be_named_and_an_empty_file_is_left_out(api, pull, mon
     api.answers.append(stream(json.dumps(FINE)))
     rv.ask()
     assert api.requests[0][1]['model'] == 'claude-other' and 'rules/empty' not in json.dumps(api.requests)
+
+
+@pytest.mark.parametrize('risky, asked', [(True, ('claude-careful', 'max')), (False, ('claude-other', 'high'))])
+def test_a_change_that_needs_care_can_have_another_model_and_effort(api, pull, monkeypatch, risky, asked):
+    for name, value in (('MODEL', 'claude-other'), ('CAREFUL_MODEL', 'claude-careful'), ('CAREFUL_EFFORT', 'max')):
+        monkeypatch.setenv(name, value)
+    if not risky:
+        (pull.clone / '.review/care.md').unlink()
+    api.answers.append(stream(json.dumps(FINE)))
+    rv.ask()
+    assert (api.requests[0][1]['model'], api.requests[0][1]['output_config']['effort']) == asked
 
 
 def test_the_last_text_is_the_answer(api, pull):

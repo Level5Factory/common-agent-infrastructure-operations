@@ -13,6 +13,12 @@ inputs:
   effort:
     description: "How hard the model thinks, with a key: `low`, `medium`, `high`, `xhigh` or `max`. More finds more, and costs more."
     default: high
+  careful-model:
+    description: "With a key: another model for a change to what runs checks, pins packages or tells agents how to work. Those files are listed as `BY_HAND` in `actions/merge/merge.py`."
+    default: ""
+  careful-effort:
+    description: "With a key: another effort for such a change."
+    default: ""
   max-tokens:
     description: How many tokens a review may read and write in all, with a key. An answer can take 32,000 of them, and Claude is only asked if that many are left. A change that is too large for that is not reviewed and costs nothing, and a person looks at it.
     default: "100000"
@@ -23,7 +29,7 @@ inputs:
     description: Files that say what the software must do, for the reviewer to read, one pattern on each line. `*` matches any text, `/` included.
     default: ""
   rules:
-    description: More files with rules for working in the repository, for the reviewer to read, one pattern on each line. It gets every AGENTS.md, CLAUDE.md and REVIEW.md in any case.
+    description: More files with rules for working in the repository, for the reviewer to read, one pattern on each line. It gets every AGENTS.md, CLAUDE.md and REVIEW.md in any case. It is told to take care with a change to one of these files too.
     default: ""
   trusted:
     description: Other repositories, as `owner/name`, one on each line, whose default branch counts as reviewed. When a change moves a submodule, an action or a reusable workflow to a commit there, or to that branch itself, the reviewer is told so and does not ask for its code. The token must be able to read them, as it can if they are public. The titles of commits there can show up in the review, so do not name a private one in a public repository.
@@ -50,6 +56,8 @@ runs:
         TRUSTED: ${{ inputs.trusted }}
         MODEL: ${{ inputs.model }}
         EFFORT: ${{ inputs.effort }}
+        CAREFUL_MODEL: ${{ inputs.careful-model }}
+        CAREFUL_EFFORT: ${{ inputs.careful-effort }}
         HAS_KEY: ${{ inputs.claude-code-oauth-token != '' || inputs.anthropic-api-key != '' }}
         SCRIPT: ${{ github.action_path }}/review.py
       run: python3 "$SCRIPT" prepare
@@ -76,6 +84,8 @@ runs:
         ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
         MODEL: ${{ inputs.model }}
         EFFORT: ${{ inputs.effort }}
+        CAREFUL_MODEL: ${{ inputs.careful-model }}
+        CAREFUL_EFFORT: ${{ inputs.careful-effort }}
         MAX_TOKENS: ${{ inputs.max-tokens }}
         SCRIPT: ${{ github.action_path }}/review.py
       run: python3 "$SCRIPT" ask

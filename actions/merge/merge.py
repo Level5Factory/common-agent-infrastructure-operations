@@ -4,11 +4,15 @@
     GITHUB_EVENT_PATH, GITHUB_REPOSITORY, GITHUB_RUN_ID   set by GitHub
     GH_TOKEN                                              writes contents and pull requests, reads checks, statuses and
                                                           workflow runs
-    MERGE_METHOD                                          squash, merge or rebase
+    MERGE_METHOD                                          squash, merge or rebase, or nothing for the only one that the
+                                                          repository allows
     MERGE_CHECKS                                          the check for each of KINDS, as `kind: name`, one on each line, or as
                                                           `kind: status:name` for a commit status
-    MERGE_MAX_LINES                                       how many lines may change, added and deleted ones together
-    MERGE_BY_HAND                                         more files that only a person merges, one pattern on each line
+    MERGE_MAX_LINES                                       how many lines may change, added and deleted ones together.  0: any number
+    MERGE_REVERTS, MERGE_REVERT_DAYS                      after how many reverts for one issue, in how many days, a person decides.
+                                                          0: never
+    MERGE_BY_HAND                                         files that only a person merges, one pattern on each line.  `default` stands
+                                                          for BY_HAND, and `none` for no file
     MERGE_HOLD_LABEL                                      a label that keeps a pull request open
     MERGE_PATIENCE                                        how many seconds to wait for the other checks
     MERGE_ONLY_WAIT                                       `true` to merge nothing, and to fail unless every check has passed and
@@ -31,8 +35,7 @@ import urllib.parse
 GOOD = ('success', 'neutral', 'skipped')
 METHODS = ('squash', 'merge', 'rebase')
 KINDS = ('build', 'types', 'tests', 'lint', 'secrets', 'security')
-REVERTS, DAYS = 2, 90
-# Always for a person, at any depth: what runs the checks, what pins the dependencies, what tells agents how to work,
+# Usually for a person, at any depth: what runs the checks, what pins the dependencies, what tells agents how to work,
 # and the settings of tests, linters and scanners
 BY_HAND = """
     .github/workflows/* .github/actions/* .github/dependabot.y*ml CODEOWNERS .gitlab-ci.yml .circleci/* .buildkite/*
@@ -77,6 +80,11 @@ def every(path, key=None):
         if len(got) < 100:
             return found
         page += 1
+
+
+def patterns(given):
+    """The patterns of a setting, with BY_HAND in place of `default`, and nothing in place of `none`."""
+    return [p for one in given for p in {'default': BY_HAND, 'none': []}.get(one, [one])]
 
 
 def for_a_person(name, patterns):
@@ -157,7 +165,7 @@ def reverted(repo, branch, days):
         yield mentions(repo, '\n'.join([message, *map(words, about)]))
 
 
-def pause_after_reverts(repo, pull, most=REVERTS, days=DAYS):
+def pause_after_reverts(repo, pull, most, days):
     """Raise Leave if changes for the same issue were taken back too often.  Without an issue, any revert may be of the same thing."""
     own = mentions(repo, words(pull))
     taken_back = [names for names in reverted(repo, pull['base']['ref'], days) if not own or own & names]
@@ -236,12 +244,23 @@ def wait(repo, commit, run, needed, look, patience, pause=time.sleep):
         waited, step = waited + step, min(step * 2, 30)
 
 
-def merge(repo, number, commit, base, run, method, checks, max_lines, by_hand, hold, patience, pause=time.sleep):
-    needed = required(checks)
+def way(about, method):
+    """How to merge: `method`, or without it the only way that the repository allows."""
+    names = {'squash': 'allow_squash_merge', 'merge': 'allow_merge_commit', 'rebase': 'allow_rebase_merge'}
+    allowed = [m for m in METHODS if about.get(names[m])]
+    if not method and len(allowed) == 1:
+        return allowed[0]
     if method not in METHODS:
         raise Leave('The setting `method` is "%s", and it has to be one of %s.' % (method, ', '.join(METHODS)))
-    pull = wait(repo, commit, run, needed, lambda: objections(repo, number, commit, base, max_lines, BY_HAND + by_hand, hold), patience, pause)
-    pause_after_reverts(repo, pull)
+    return method
+
+
+def merge(repo, number, commit, base, run, method, checks, max_lines, by_hand, hold, reverts, days, patience, pause=time.sleep):
+    needed = required(checks)
+    method = way({} if method else github('repos/' + repo), method)
+    pull = wait(repo, commit, run, needed, lambda: objections(repo, number, commit, base, max_lines, patterns(by_hand), hold), patience, pause)
+    if reverts:
+        pause_after_reverts(repo, pull, reverts, days)
     github('repos/%s/pulls/%d/merge' % (repo, number), '-X', 'PUT', '-f', 'sha=' + commit, '-f', 'merge_method=' + method)
 
 
@@ -261,8 +280,8 @@ def main():
             wait(repo, commit, run, {name for _, name in named(checks)}, lambda: in_the_way(repo, number, commit, base, hold), patience)
             said = 'Every check has passed.'
         else:
-            merge(repo, number, commit, base, run, os.environ['MERGE_METHOD'], checks, int(os.environ['MERGE_MAX_LINES']),
-                  lines('MERGE_BY_HAND'), hold, patience)
+            merge(repo, number, commit, base, run, os.environ['MERGE_METHOD'], checks, int(os.environ['MERGE_MAX_LINES']) or float('inf'),
+                  lines('MERGE_BY_HAND') or ['default'], hold, int(os.environ['MERGE_REVERTS']), int(os.environ['MERGE_REVERT_DAYS']), patience)
             said = 'Merged.'
     except Leave as e:
         done, title = False, 'Not reviewed' if only_wait else 'Left open'

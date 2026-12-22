@@ -25,8 +25,12 @@ env:
 
 jobs:
   review:
-    # a pull request from a fork gets no secrets, so a person reviews it
-    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    # A pull request from a fork gets no secrets, so a person reviews it.  In a private repository every minute is billed, so
+    # agents' sessions review there (docs/land.md): take out the last line of this to do it here
+    if: >-
+      !github.event.pull_request.draft
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && !github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 45 # 20 of them may go by before all checks have finished
     permissions:
@@ -70,3 +74,6 @@ jobs:
       - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@COMMIT
         with:
           checks: ${{ env.CHECKS }}
+          method: squash # or merge, or rebase
+          # max-lines: "300" # unless set: no limit
+          # by-hand: none # unless set: what runs checks, pins packages or tells agents how to work
