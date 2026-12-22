@@ -25,7 +25,7 @@ It changes no file. Check a finding against the code before you mend it, because
 | --- | --- | --- |
 | `task` | `bugs` | `bugs`, `docs`, or a file with a question of your own. For several, one on each line |
 | `skip` | none | Files to leave out, one pattern on each line, such as generated ones |
-| `model` | the one that [reviews](review-and-merge.md) | The full name of the model |
+| `model` | `claude-opus-5-6`, as in the [reviews](review-and-merge.md) | The full name of the model |
 | `effort` | `high` | How hard the model thinks, from `low` to `max`. More finds more, and costs more |
 | `max-tokens` | `300000` | How many tokens each question may read and write. A repository that needs more is not read, and the run says so |
 | `show-usage` | `private` | Where the log shows the tokens and the cost: in `private` repositories, `always` or `never` |

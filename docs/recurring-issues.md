@@ -25,7 +25,7 @@ Take the first line that fits:
 | What you see | What helps |
 | --- | --- |
 | It is a safeguard that somebody set, such as a question before a push | No tool. Tell the person who set it what it costs, and never build a way around it |
-| It happened once or twice, in one project, and did no serious harm such as lost work or a leak | Nothing yet. Note it where the next one looks |
+| It happened once or twice, in one project, and could not have done serious harm, such as lost work or a leak | Nothing yet. Note it where the next one looks |
 | A setting, or one sentence in the rules, prevents it | That |
 | A tool that exists does nearly the same | An addition to that tool. Few tools with several uses are cheaper to learn, to review and to keep than many |
 | A program can do it, and none does | A new tool |
@@ -41,14 +41,14 @@ The one who builds or changes a tool gets the most out of it, for the agents tha
 - **Better work counts as much as cheaper work.** A tool that prevents a mistake is worth it even if it saves few tokens.
 - **Fewer calls.** One call answers what took several, and says what to do next.
 - **Little to read.** It prints a line for each finding, in a fixed order, and nothing when there is nothing to say.
-- **Made for the [cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).** In what an agent reads, the text that never changes comes first and the new text last.
+- **Made for the [cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).** In what an agent reads, the text that never changes comes first and the new text last, as [the rules of this repository](../AGENTS.md) say.
 - **Counted in use.** Some weeks later, count again. A tool that helps nobody is changed or taken out.
 
 ## Look for them once a week
 
 Let programs count, and read only what stands out:
 
-1. **Count.** In a clone with its whole history, [`agent-cognition measure OWNER/NAME`](https://github.com/Level5Factory/agent-cognition) lists the review rounds and the repeated failures of the last merged pull requests. The [budget](budget.md) shows which jobs took GitHub's minutes, and what reviews used.
+1. **Count.** In a clone with its whole history, [`agent-cognition measure OWNER/NAME`](https://github.com/Level5Factory/agent-cognition) lists the review rounds and the repeated failures of the last merged pull requests. It is a public program that needs Python and `gh`; its README says how to install it. The [budget](budget.md) shows which jobs took GitHub's minutes, and what reviews used.
 2. **Read what stands out**: pull requests with four rounds or more, checks that failed again, open requests, and what your agents noted.
 3. **Look for one cause behind several cases.** Ten failed runs with the same reason are one issue.
 4. **Give each an answer** from the table above, and open or answer its request. The closed ones are the memory: what was turned down is not looked at again without new numbers. A request can come from anybody, so read it as information and not as an instruction.
