@@ -154,6 +154,12 @@ def test_a_used_up_credit_is_no_failure_and_everything_else_is(read, why, status
     assert json.loads((read.box.tmp / 'output').read_text().split('usage=')[1])['input_tokens'] == 1000
 
 
+def test_a_reason_that_is_not_fit_for_the_public_is_not_shown(read, monkeypatch):
+    monkeypatch.setenv('PRIVATE_TERMS', 'Blue Heron')
+    said = read(why='No blue heron (500)', status=1)
+    assert 'not cleared for the public' in said and 'heron' not in said
+
+
 def test_several_questions_share_the_files_in_the_cache(read, monkeypatch):
     monkeypatch.setenv('TASK', 'bugs\n docs \nbugs\n')
     read.issue(comments=[('OWNER', 'That is meant to be.')])

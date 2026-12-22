@@ -325,8 +325,9 @@ def digest(pull):
     return found
 
 
-def test_changes_that_were_asked_for_are_still_needed_and_not_reviewed_twice(pull, digest):
-    before(pull, 'changes', digest)
+@pytest.mark.parametrize('end', ['', ' ' + rv.HIDDEN])
+def test_changes_that_were_asked_for_are_still_needed_and_not_reviewed_twice(pull, digest, end):
+    before(pull, 'changes', digest + end)
     with pytest.raises(SystemExit, match='asked for changes in exactly this already: https://example.com/1'):
         rv.prepare()
     assert pull.output() == 'verdict=changes\n'
@@ -527,13 +528,19 @@ def test_a_request_can_allow_a_longer_answer(api):
     assert [body['max_tokens'] for _, body in api.requests] == [64000]
 
 
+def why(pull):
+    """Why there is no answer.  GitHub would show it in the log if it were an output."""
+    assert not pull.output()
+    return json.loads((pull.clone / rv.REVIEW).read_text())['failed']
+
+
 def test_without_room_for_another_full_answer_it_does_not_ask_again(api, pull, monkeypatch):
     monkeypatch.setenv('MAX_TOKENS', str(9 + 7 + 9 + rv.MOST - 1))
     api.answers.append(stream('no', stop='schema_enforcement_failed'))
     with pytest.raises(SystemExit):
         rv.ask()
     assert len(api.requests) == 1 and took(pull)['output_tokens'] == 7
-    assert 'reason=Claude stopped early: schema_enforcement_failed. Claude was not asked again, because `max-tokens`' in pull.output()
+    assert why(pull).startswith('Claude stopped early: schema_enforcement_failed. Claude was not asked again, because `max-tokens`')
 
 
 def test_an_answer_that_breaks_off_counts_with_all_that_it_could_have_taken(api, pull):
@@ -561,7 +568,7 @@ def test_what_is_too_large_is_not_sent(api, pull):
     api.size[0] = 100000 - rv.MOST + 1
     with pytest.raises(SystemExit):
         rv.ask()
-    assert not api.requests and 'was not asked, because `max-tokens`' in pull.output() and '68001' not in pull.output() and took(pull)['input_tokens'] == 0
+    assert not api.requests and 'was not asked, because `max-tokens`' in why(pull) and '68001' not in why(pull) and took(pull)['input_tokens'] == 0
 
 
 def test_another_model_can_be_named_and_an_empty_file_is_left_out(api, pull, monkeypatch):
@@ -618,14 +625,14 @@ def test_otherwise_it_gives_the_reason_and_no_review(api, pull, answers, reason)
     api.answers += answers
     with pytest.raises(SystemExit) as ended:
         rv.ask()
-    assert ended.value.code == 1 and not api.answers and pull.output() == 'reason=%s\n' % reason
+    assert ended.value.code == 1 and not api.answers and why(pull) == reason
 
 
 def test_an_api_that_cannot_be_reached_is_a_reason_too(api, pull, monkeypatch):
     monkeypatch.setattr(claude, 'API', 'http://127.0.0.1:1/')
     with pytest.raises(SystemExit):
         rv.ask()
-    assert pull.output().startswith('reason=The connection to the Claude API failed') and len(api.waits) == 2
+    assert why(pull).startswith('The connection to the Claude API failed') and len(api.waits) == 2
 
 
 @pytest.mark.parametrize('key', ['sk-one\nsk-two', 'sk-one sk-two', 'sk-\u2026two', ' \n'])
@@ -633,8 +640,8 @@ def test_a_key_that_cannot_be_sent_is_not_shown(api, pull, monkeypatch, capsys, 
     monkeypatch.setenv('API_KEY', key)
     with pytest.raises(SystemExit):
         rv.ask()
-    assert pull.output().startswith('reason=The Claude API key is empty, or it holds') and not api.requests and not api.waits
-    assert 'sk-' not in pull.output() + ''.join(capsys.readouterr())
+    assert why(pull).startswith('The Claude API key is empty, or it holds') and not api.requests and not api.waits
+    assert 'sk-' not in why(pull) + ''.join(capsys.readouterr())
 
 
 def publish(pull, monkeypatch, answer):
@@ -689,9 +696,28 @@ def test_when_claude_could_not_answer_the_reason_is_given(pull, monkeypatch, log
 
 
 def test_the_reason_of_the_api_is_given_too(pull, monkeypatch):
-    monkeypatch.setenv('REASON', 'invalid x-api-key (401)')
-    out, ended, posts = publish(pull, monkeypatch, '')
+    out, ended, posts = publish(pull, monkeypatch, {'failed': 'invalid x-api-key (401)'})
     assert out == 'verdict=changes\n' and 'The reason: invalid x-api-key (401)' in ended and posts == []
+
+
+def test_a_reason_that_is_not_fit_for_the_public_is_nowhere_in_the_log(api, pull, monkeypatch, capsys):
+    monkeypatch.setenv('PRIVATE_TERMS', 'Blue Heron')
+    api.answers += [failure(529, 'Blue Heron is overloaded')] * 3
+    with pytest.raises(SystemExit) as ended:
+        rv.ask()
+    assert ended.value.code == 1 and 'Heron' in why(pull)
+    _, said, posts = publish(pull, monkeypatch, {'failed': why(pull)})
+    assert 'not cleared for the public' in said and 'Heron' not in said + str(posts) + ''.join(capsys.readouterr())
+
+
+def test_an_answer_that_the_change_brings_itself_does_not_count(pull, monkeypatch):
+    change(pull, **{rv.REVIEW: json.dumps(FINE), rv.USAGE: '{}'})
+    rv.prepare()
+    assert not (pull.clone / rv.REVIEW).exists() and not (pull.clone / rv.USAGE).exists()
+    with pytest.raises(SystemExit, match='does not count as approved'):
+        monkeypatch.setenv('SHOW_USAGE', 'never')
+        monkeypatch.setenv('DIGEST', 'd1')
+        rv.publish()
 
 
 API_USED = {'model': 'claude-opus-5-6', 'paid_by': 'api', 'input_tokens': 19239, 'output_tokens': 6750, 'cost_usd': 0.212}

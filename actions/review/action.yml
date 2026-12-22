@@ -121,7 +121,6 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.token }}
         PRIVATE_TERMS: ${{ inputs.private-terms }}
-        REASON: ${{ steps.ask.outputs.reason }}
         DIGEST: ${{ steps.prepare.outputs.digest }}
         SHOW_USAGE: ${{ inputs.show-usage }}
         LOG: ${{ steps.claude.outputs.execution_file }}

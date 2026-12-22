@@ -108,10 +108,10 @@ def test_a_review_that_is_not_fit_for_the_public_stays_in_the_session(repo, priv
     assert 'It names blue-heron.' in repo.posts()[1]
 
 
-def test_without_a_list_it_looks_for_keys_and_says_so(repo, monkeypatch, capsys):
+def test_without_a_list_it_looks_for_keys_and_says_so(repo, monkeypatch):
     monkeypatch.setattr(land.leaks, 'lists', lambda given, needed: [])
-    assert 'Merged' in repo('finish', repo.review({**FINE, 'summary': 'It holds ghp_%s.' % ('a1' * 18)}))
-    assert 'ghp_' not in repo.posts()[0]
+    path = repo.review({**FINE, 'verdict': 'changes', 'summary': 'It holds ghp_%s.' % ('a1' * 18)})
+    assert 'No list of private terms is set up here' in repo('finish', path, fails=True) and 'ghp_' not in repo.posts()[0]
 
 
 def test_the_commit_message_is_searched_too(repo, private):
@@ -121,8 +121,10 @@ def test_the_commit_message_is_searched_too(repo, private):
     assert 'may not: the text:3: list 1, line 1' in said and not repo.posts() and not repo.merges()
 
 
-def test_a_list_that_cannot_be_read_clears_nothing(repo, monkeypatch):
-    monkeypatch.setenv('LEAKS_LISTS', str(repo.box.tmp / 'gone.txt'))
+@pytest.mark.parametrize('kept', ['gone.txt', '~nobody-has-this-name/terms.txt'])
+def test_a_list_that_cannot_be_read_clears_nothing(repo, monkeypatch, kept):
+    monkeypatch.delenv('LEAKS_LISTS', raising=False)
+    repo.box.sh('git', 'config', 'leaks.list', kept)
     assert 'it could not be checked' in repo('finish', repo.review(FINE)) and 'not cleared for the public' in repo.posts()[0]
 
 

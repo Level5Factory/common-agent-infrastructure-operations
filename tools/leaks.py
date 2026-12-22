@@ -138,6 +138,8 @@ def lists(given, needed=True):
     paths = given or [p for p in os.environ.get('LEAKS_LISTS', '').split(os.pathsep) if p]
     if not paths:
         r = subprocess.run(['git', 'config', '--type=path', '--get-all', 'leaks.list'], capture_output=True, text=True)
+        if r.returncode not in (0, 1):  # 1 says that nothing is set
+            raise Unchecked('git config: %s' % r.stderr.strip())
         paths = r.stdout.splitlines()
     if not paths and needed:
         raise Unchecked('there is no list of private terms: give --list, LEAKS_LISTS or `git config leaks.list`')

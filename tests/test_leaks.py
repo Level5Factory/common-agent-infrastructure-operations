@@ -429,6 +429,16 @@ def test_a_list_with_old_line_ends_and_a_pattern_for_the_start_of_a_line(private
     assert said('-', given='one\r\nhx-1\r\n')[1] == ['the text:2: list 1, line 1']
 
 
+def test_a_setting_that_git_cannot_read_is_not_the_same_as_none(box, private, said, monkeypatch):
+    private('one')
+    monkeypatch.delenv('LEAKS_LISTS')
+    assert leaks.lists([], needed=False) == []
+    box.sh('git', 'config', 'leaks.list', '~nobody-has-this-name/terms.txt')
+    with pytest.raises(leaks.Unchecked, match='git config: '):
+        leaks.lists([], needed=False)
+    assert said('-', given='one')[0] == 2
+
+
 def test_the_list_that_is_named_closest_counts(box, private, said, monkeypatch):
     assert said('-')[0] == 2
     git, env, option = (private(term, name=term) for term in ('one', 'two', 'three'))

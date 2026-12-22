@@ -202,7 +202,7 @@ def main():
         except Exception as e:  # the next answer has an issue of its own
             spent = isinstance(e, asking.NoAnswer) and e.spent  # which is no fault
             why = str(e) if isinstance(e, (asking.NoAnswer, hosting.Failed)) else repr(e)
-            print('::%s title=Not read::%s: %s' % ('warning' if spent else 'error', job['title'], quiet(why)))
+            print('::%s title=Not read::%s: %s' % ('warning' if spent else 'error', job['title'], review.cleared(quiet(why), not private)))
             status = status or int(not spent)
     return status
 

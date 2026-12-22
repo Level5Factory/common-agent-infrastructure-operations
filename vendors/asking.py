@@ -110,8 +110,8 @@ def answered(who, asked, limit, used, begun=lambda: None):
                 raise NoAnswer(fault + '.', 0)
             return found
         except NoAnswer as e:
-            print(e)
             why.append(str(e))
             if e.wait is None or not left:
                 raise NoAnswer(' '.join(dict.fromkeys(why)), spent=e.spent)
+            print('That gave no answer. The next try comes in %d seconds.' % e.wait)  # who asked decides whether the log may say why
             time.sleep(e.wait)

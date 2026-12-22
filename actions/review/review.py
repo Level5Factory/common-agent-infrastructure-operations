@@ -18,14 +18,13 @@
     API_KEY, MAX_TOKENS                                   the key, and how many tokens a review may read and write (ask)
     DIGEST                                                what `prepare` calls this material (publish)
     PRIVATE_TERMS                                         words that must not become public, as docs/leaks.md has them (publish)
-    REASON                                                why there is no answer (publish)
     SHOW_USAGE                                            whether to show the tokens and the cost: private, always or never (publish)
     LOG                                                   the file in which Claude Code kept what happened (publish)
     GH_TOKEN                                              reads issues and earlier reviews (prepare), writes a review (publish)
 
 The output `verdict` is `none` when there is no key, and otherwise `approve` or `changes`.  An answer that is missing or that
 contradicts itself never counts as an approval.  Once a review has asked for changes, the same material is not reviewed again.
-The answer goes from `ask` to `publish` in a file, because GitHub shows in the log what goes from step to step in any other way.
+The answer, or the reason why there is none, goes from `ask` to `publish` in a file, because GitHub shows in the log what goes from step to step in any other way.
 """
 import collections
 import fnmatch
@@ -418,14 +417,15 @@ def ask():
     used = asking.unused(asked)
     try:
         answer = asking.answered(who, asked, limit, used)
-        with open(REVIEW, 'w', encoding='utf-8') as f:
-            json.dump(answer, f)
     except asking.NoAnswer as e:
-        output('reason', quiet(str(e))[:500])
-        sys.exit(1)
+        answer = {'failed': quiet(str(e))[:500]}
     finally:
         with open(USAGE, 'w', encoding='utf-8') as f:
             json.dump(used, f)
+    with open(REVIEW, 'w', encoding='utf-8') as f:
+        json.dump(answer, f)
+    if 'failed' in answer:
+        sys.exit(1)
 
 
 def quiet(text):
@@ -448,6 +448,11 @@ def fit(text):
         return not leaks.unfit(text, [leaks.List(1, None, terms.encode())] if terms.strip() else [])
     except Exception:  # whatever it is, nothing goes out unchecked
         return False
+
+
+def cleared(text, public):
+    """Why something failed, as the log may say it.  A vendor or a code host wrote it, or a model."""
+    return text if not public or fit(text) else 'it is not shown, because it was not cleared for the public.'
 
 
 def comment(verdict, review):
@@ -524,7 +529,7 @@ def answered():
 
 def publish():
     pull, public = pull_request(), not private()
-    costs = report()
+    costs, review = report(), None
     try:
         review = answered()
         approved = review['verdict'] == 'approve' and not [f for f in review['findings'] if f['severity'] == 'blocking']
@@ -533,11 +538,10 @@ def publish():
     except (ValueError, TypeError, KeyError):
         output('verdict', 'changes')
         end = last_words()
-        failed = os.environ.get('REASON') or (quiet(str(end.get('result') or ''))[:300] if end.get('is_error') is True else None)
-        if failed and public and not fit(failed):
-            failed = 'it is not shown, because it was not cleared for the public.'
+        failed = review['failed'] if isinstance(review, dict) and 'failed' in review else \
+            quiet(str(end.get('result') or ''))[:300] if end.get('is_error') is True else None
         sys.exit('::error title=Not reviewed::The review gave no answer that can be used, so this does not count as approved. '
-                 'Run the job again once that is solved. %s The reason: %s' % (INSTEAD, failed or 'see the log of the step before.'))
+                 'Run the job again once that is solved. %s The reason: %s' % (INSTEAD, cleared(failed, public) if failed else 'see the log of the step before.'))
     mark = [verdict, os.environ['DIGEST']]
     if public and not fit(text):
         text = comment(verdict, None) + (' To learn what it asks for, have this commit reviewed in a session of an agent: ' + INSTEAD.split()[-1]) * (not approved)

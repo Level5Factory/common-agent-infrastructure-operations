@@ -98,7 +98,7 @@ def test_an_answer_of_another_form_never_counts_whoever_gives_it(vendors, pull, 
     acme.answers += [answer] * 3
     with pytest.raises(SystemExit):
         vendors('acme')
-    assert pull.output().startswith('reason=The answer') and len(acme.answers) == 1  # there were no tokens left for a third time
+    assert json.loads((pull.clone / rv.REVIEW).read_text())['failed'].startswith('The answer') and len(acme.answers) == 1  # there were no tokens left for a third time
 
 
 def test_an_answer_that_finds_something_counts():
