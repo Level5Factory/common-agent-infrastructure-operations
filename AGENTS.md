@@ -7,6 +7,7 @@ This repository is public, and other repositories run its code with permission t
 - **Settings come from the user's repository.** A tool that needs a new choice gets a setting with a safe default. A tool never deletes or overwrites work unless the user's settings say so.
 - **No packages.** The tools use Python's standard library, git and gh. A command that is handed YAML also takes JSON, which needs no package. The tests use pytest and PyYAML. An action or a command whose job is to run another program installs it at a fixed version.
 - **Never put `${{ }}` inside a `run` script.** Pass the value through `env`, so that text from an issue or a branch name cannot run as a command.
+- **Text for Claude starts with what stays the same.** Instructions, rules and files come first, and the change, the question or the task last, so that the next request finds the beginning in the cache. No times and no counters in instructions. What a tool prints for an agent is short, and always in the same order.
 - **Changes come by pull request**, with a test that fails without the change. Run `python3 -m pytest -q`. No test may reach the network.
 - **Do not move or rename a folder in `actions/`, or this repository.** GitHub does not redirect calls to an action, so every workflow that uses it would fail.
 - **Licences.** Code taken from elsewhere is under a permissive licence, and its notice is kept.

@@ -23,10 +23,6 @@ jobs:
     permissions:
       contents: read
       issues: write # it keeps what it finds in one issue for each task
-    strategy:
-      fail-fast: false
-      matrix:
-        task: [bugs, docs]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,4 +30,6 @@ jobs:
       - uses: Level5Factory/common-agent-infrastructure-operations/actions/read@COMMIT
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
-          task: ${{ matrix.task }}
+          task: | # in one step, because the second question then finds the files in the cache
+            bugs
+            docs
