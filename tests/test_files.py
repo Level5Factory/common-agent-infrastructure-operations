@@ -3,6 +3,7 @@ import glob
 import json
 import os
 import re
+import subprocess
 import tomllib
 
 import pytest
@@ -120,10 +121,12 @@ def test_the_form_for_a_tool_and_the_guide_to_it_fit_together():
     assert [q.get('validations', {}).get('required', False) for q in questions] == [True, True, False, False]
 
 
-def test_the_texts_name_no_other_repository_of_the_same_owner():
-    folders = [d for d in os.listdir(ROOT) if d not in ('.git', 'tests')]
-    paths = [p for d in folders for p in glob.glob('%s/%s/**' % (ROOT, d), recursive=True, include_hidden=True)] + glob.glob(ROOT + '/*.md')
-    named = {(os.path.relpath(p, ROOT), name.lower()) for p in paths if os.path.isfile(p) and p.endswith(('.md', '.py', '.yml', '.yaml', '.toml', '.json'))
-             for name in re.findall(r'(?i)\blevel5factory/([\w.-]*[\w-])', read(p))}
+def test_no_file_names_another_repository_of_the_same_owner():
+    files = subprocess.run(['git', '-C', ROOT, 'ls-files', '-z'], capture_output=True, check=True, text=True).stdout.split('\0')
+    named = set()
+    for file in files:  # of any kind, but not the tests, which hold invented names
+        if os.path.isfile(os.path.join(ROOT, file)) and not file.startswith('tests/'):
+            with open(os.path.join(ROOT, file), 'rb') as f:
+                named |= {(file, name.lower()) for name in re.findall(r'(?i)\blevel5factory/([\w.-]*[\w-])', f.read().decode(errors='replace'))}
     assert len(named) > 10 and {name for _, name in named} == {
         'common-agent-infrastructure-operations', 'agent-cognition'}  # the second is a public program that a guide tells strangers to install

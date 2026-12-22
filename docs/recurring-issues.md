@@ -25,7 +25,7 @@ Take the first line that fits:
 | What you see | What helps |
 | --- | --- |
 | It is a safeguard that somebody set, such as a question before a push | No tool. Tell the person who set it what it costs, and never build a way around it |
-| It happened once or twice, in one project | Nothing yet, unless once is too often, such as lost work or a leak. Note it where the next one looks |
+| It happened once or twice, in one project, and did no serious harm such as lost work or a leak | Nothing yet. Note it where the next one looks |
 | A setting, or one sentence in the rules, prevents it | That |
 | A tool that exists does nearly the same | An addition to that tool. Few tools with several uses are cheaper to learn, to review and to keep than many |
 | A program can do it, and none does | A new tool |
