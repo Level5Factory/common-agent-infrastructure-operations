@@ -5,7 +5,8 @@
     GH_TOKEN                                              writes contents and pull requests, reads checks, statuses and
                                                           workflow runs
     MERGE_METHOD                                          squash, merge or rebase
-    MERGE_CHECKS                                          the check for each of KINDS, as `kind: name`, one on each line
+    MERGE_CHECKS                                          the check for each of KINDS, as `kind: name`, one on each line, or as
+                                                          `kind: status:name` for a commit status
     MERGE_MAX_LINES                                       how many lines may change, added and deleted ones together
     MERGE_BY_HAND                                         more files that only a person merges, one pattern on each line
     MERGE_HOLD_LABEL                                      a label that keeps a pull request open
@@ -32,7 +33,7 @@ METHODS = ('squash', 'merge', 'rebase')
 KINDS = ('build', 'types', 'tests', 'lint', 'secrets', 'security')
 REVERTS, DAYS = 2, 90
 # Always for a person, at any depth: what runs the checks, what pins the dependencies, what tells agents how to work,
-# and the settings of linters and scanners
+# and the settings of tests, linters and scanners
 BY_HAND = """
     .github/workflows/* .github/actions/* .github/dependabot.y*ml CODEOWNERS .gitlab-ci.yml .circleci/* .buildkite/*
     .travis.yml azure-pipelines*.yml Jenkinsfile
@@ -41,6 +42,7 @@ BY_HAND = """
     AGENTS.md AGENTS.override.md CLAUDE.md CLAUDE.local.md GEMINI.md REVIEW.md SKILL.md .mcp.json .cursorrules
     .claude/* .agents/* .codex/* .cursor/* .gemini/* .github/copilot-instructions.md .github/instructions/*
     .github/agents/* .github/prompts/*
+    pytest.ini .pytest.ini pytest.toml .pytest.toml tox.ini setup.cfg
     ruff.toml .ruff.toml mypy.ini .mypy.ini .bandit .gitleaks.toml .gitleaksignore zizmor.y*ml .github/actionlint.y*ml
 """.split()
 
@@ -180,7 +182,10 @@ def waiting_for(repo, commit, workflow, needed):
     """The names of the checks that have not finished, or not appeared.  Raise Leave if one has failed.
 
     The jobs of `workflow`, which is the one that this runs in, do not count, and neither do those of its earlier runs.  Runs
-    for a fork that has the same commit do not count either: a stranger can start those."""
+    for a fork that has the same commit do not count either: a stranger can start those.
+
+    A commit status is called `status:` and its name here, so that it cannot stand in for a check: a check comes from an app,
+    and a status from anybody who can push."""
     runs = {r['id']: r for r in every('repos/%s/actions/runs?head_sha=%s' % (repo, commit), 'workflow_runs')}
     ignored = {i for i, r in runs.items() if r['workflow_id'] == workflow or (r['head_repository'] or {}).get('full_name') != repo}
     latest = {}
@@ -194,8 +199,8 @@ def waiting_for(repo, commit, workflow, needed):
             latest[(c['app']['slug'], source, c['name'], c['check_suite']['id'])] = c
     state = [(c['name'], result(c)) for c in latest.values()]
     state = [(name, 'not run' if name in needed and s in ('neutral', 'skipped') else s) for name, s in state]
+    state += [('status:' + s['context'], s['state']) for s in every('repos/%s/commits/%s/status' % (repo, commit), 'statuses')]
     state += [(name, 'pending') for name in needed - {name for name, _ in state}]
-    state += [(s['context'], s['state']) for s in every('repos/%s/commits/%s/status' % (repo, commit), 'statuses')]
     # A run as a whole shows that a job waits for another one before it starts, or that the workflow could not start
     last = {r['workflow_id']: i for i, r in sorted(runs.items()) if i not in ignored}
     state += [(r['name'] or r['path'], result(r)) for i, r in runs.items()

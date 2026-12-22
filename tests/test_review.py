@@ -66,6 +66,29 @@ def test_work_that_is_not_committed_is_not_lost(pull):
     assert (pull.clone / 'a.txt').read_text() == 'unsaved\n'
 
 
+@pytest.mark.parametrize('inside', [None, 'secret.md'])
+def test_the_empty_folder_of_a_submodule_is_not_in_the_way(pull, inside):
+    pull.sh('git', 'checkout', '-q', '--detach', 'HEAD^2')
+    pull.sh('git', 'update-index', '--add', '--cacheinfo', '160000,%s,tools' % ('a' * 40))
+    pull.sh('git', 'commit', '-q', '-m', 'add a submodule')
+    head = pull.sh('git', 'rev-parse', 'HEAD').strip()
+    pull.sh('git', 'checkout', '-q', 'main')
+    pull.sh('git', 'reset', '-q', '--hard', 'HEAD^1')
+    pull.sh('git', 'merge', '-q', '--no-ff', '-m', 'trial', head)
+    event = json.loads((pull.tmp / 'event.json').read_text())
+    event['pull_request']['head']['sha'] = head
+    (pull.tmp / 'event.json').write_text(json.dumps(event))
+    pull.sh('git', 'update-index', '--skip-worktree', 'tools')  # one way to have git leave the folder where it is
+    assert (pull.clone / 'tools').is_dir()
+    if inside:
+        (pull.clone / 'tools' / inside).write_text('')
+        with pytest.raises(SystemExit, match='tools'):
+            rv.prepare()
+    else:
+        rv.prepare()
+        assert (pull.clone / 'tools').is_dir() and (pull.clone / '.review/changes.diff').exists()
+
+
 def test_the_spec_is_the_issues_it_closes_and_the_files_named(pull, monkeypatch):
     pull.describe('Fixes #7, and follows #8.')
     pull.answer('repos/example/project/issues/7', {'title': 'Say two', 'body': None})
@@ -330,7 +353,8 @@ def test_without_room_for_another_full_answer_it_does_not_ask_again(api, pull, m
     api.answers.append(stream('no', stop='schema_enforcement_failed'))
     with pytest.raises(SystemExit):
         rv.ask()
-    assert len(api.requests) == 1 and '`max-tokens`' in pull.output() and took(pull)['output_tokens'] == 7
+    assert len(api.requests) == 1 and took(pull)['output_tokens'] == 7
+    assert 'reason=Claude stopped early: schema_enforcement_failed. Claude was not asked again, because `max-tokens`' in pull.output()
 
 
 def test_an_answer_that_breaks_off_counts_with_all_that_it_could_have_taken(api, pull):

@@ -210,6 +210,11 @@ def refused(number, digest):
         page += 1
 
 
+def shows(path):
+    """Whether there is anything to see at `path`. The empty folder of a submodule that was not checked out can stay behind."""
+    return os.path.lexists(path) and not (os.path.isdir(path) and not os.path.islink(path) and not os.listdir(path))
+
+
 def prepare():
     if os.environ.get('HAS_KEY') != 'true':
         print('::warning title=Not reviewed::There is no key to call Claude with, so nothing was reviewed. '
@@ -248,7 +253,7 @@ def prepare():
     output('digest', digest)
     # Take the rest out of sight, unless it has changes of its own. `git sparse-checkout disable` brings it back
     git('sparse-checkout', 'set', '--no-cone', '!/*')
-    left = [f for f in git('ls-files', '-z').split('\0') if f and os.path.lexists(f)]
+    left = [f for f in git('ls-files', '-z').split('\0') if f and shows(f)]
     if left:
         sys.exit('The reviewer would see more than the change, the spec and the rules: %s.' % ', '.join(left[:5]))
     for name, text in parts.items():
@@ -310,7 +315,7 @@ def one_answer(body, limit, used):
         size = json.load(counted)['input_tokens']
     if limit - size < MOST:
         # without the numbers, which not everybody may see: see SHOW_USAGE
-        raise NoAnswer('Claude was not asked, because `max-tokens` leaves too little for this change and a full answer, or attempts before took it. Make the change smaller or the limit larger.')
+        raise NoAnswer('Claude was not asked' + (' again' if used['output_tokens'] else '') + ', because `max-tokens` leaves too little for this change and a full answer. Make the change smaller or the limit larger.')
     text, stop = None, None
     took = {'input_tokens': 0, 'output_tokens': 0}
     try:
@@ -359,6 +364,7 @@ def ask():
             'system': brief('attached'),
             'messages': [{'role': 'user', 'content': [*attached(), {'type': 'text', 'text': 'Review this pull request.'}]}]}
     used = {'model': body['model'], 'paid_by': 'api', 'input_tokens': 0, 'output_tokens': 0, 'cost_usd': 0}
+    why = []
     try:
         for left in reversed(range(TRIES)):
             try:
@@ -366,8 +372,9 @@ def ask():
                 return
             except NoAnswer as e:
                 print(e)
+                why.append(str(e))
                 if e.wait is None or not left:
-                    output('reason', quiet(str(e))[:300])
+                    output('reason', quiet(' '.join(dict.fromkeys(why)))[:500])
                     sys.exit(1)
                 time.sleep(e.wait)
     finally:
