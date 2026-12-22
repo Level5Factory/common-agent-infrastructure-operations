@@ -89,7 +89,7 @@ def test_the_guides_name_every_setting_and_every_link_leads_somewhere():
             assert os.path.exists(os.path.join(os.path.dirname(path), link)), '%s: %s' % (path, link)
 
 
-@pytest.mark.parametrize('action, guide', [('review', 'review-and-merge'), ('merge', 'review-and-merge'), ('check', 'checks'), ('budget', 'budget')])
+@pytest.mark.parametrize('action, guide', [('review', 'review-and-merge'), ('merge', 'review-and-merge'), ('read', 'reading'), ('check', 'checks'), ('budget', 'budget')])
 def test_the_guide_names_every_setting_of_these_actions(action, guide):
     inputs = yaml.safe_load(read('%s/actions/%s/action.yml' % (ROOT, action)))['inputs']
     guide = read('%s/docs/%s.md' % (ROOT, guide))

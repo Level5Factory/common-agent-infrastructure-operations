@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""A review by Claude: lay out what it reads, ask for it, and publish the answer.
+"""A review of a pull request: lay out what the reviewer reads, ask for it, and publish the answer.
 
     review.py prepare    leaves nothing in the checkout but .review/: the changes, the spec and the repository's rules
-    review.py ask        sends all of that to the Claude API.  With a token for Claude Code, Claude Code reads it instead
+    review.py ask        sends all of that to the vendor in the settings.  With a token for Claude Code, Claude Code reads it instead
     review.py publish    posts the answer on the pull request, and fails if the change should not merge
 
     GITHUB_EVENT_PATH, GITHUB_REPOSITORY, GITHUB_OUTPUT   set by GitHub
@@ -10,11 +10,12 @@
     MORE_RULES                                            patterns of files with rules that have another name than RULES below (prepare)
     TRUSTED                                               repositories whose default branch counts as reviewed, one on each line (prepare)
     GENERATED                                             patterns of files that a tool writes, one on each line (prepare)
-    HAS_KEY                                               `true` when there is a key to call Claude with (prepare)
+    HAS_KEY                                               `true` when there is a key (prepare)
+    VENDOR                                                who reviews with that key: a file in vendors/ (prepare, ask)
     MODEL, EFFORT                                         the model, if it is not the usual one, and how hard it thinks (prepare, ask)
     CAREFUL_MODEL, CAREFUL_EFFORT                         the same for a change that needs special care, if they are to differ (prepare)
     LIGHT, LIGHT_MODEL, LIGHT_EFFORT                      patterns of files that are easy to review, and the same for a change to only those (prepare)
-    ANTHROPIC_API_KEY, MAX_TOKENS                         the key, and how many tokens a review may read and write (ask)
+    API_KEY, MAX_TOKENS                                   the key, and how many tokens a review may read and write (ask)
     REVIEW, DIGEST                                        the answer, as JSON, and what `prepare` calls this material (publish)
     REASON                                                why there is no answer (publish)
     SHOW_USAGE                                            whether to show the tokens and the cost: private, always or never (publish)
@@ -25,21 +26,18 @@ The output `verdict` is `none` when there is no key, and otherwise `approve` or 
 contradicts itself never counts as an approval.  Once a review has asked for changes, the same material is not reviewed again.
 """
 import collections
-import contextlib
 import fnmatch
 import hashlib
-import http.client
 import json
 import os
 import posixpath
 import re
 import subprocess
 import sys
-import time
-import urllib.error
-import urllib.request
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'merge'))
+for near in (('..', 'merge'), ('..', '..', 'vendors')):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), *near))
+import asking  # noqa: E402
 from merge import BY_HAND, Leave, every, for_a_person  # noqa: E402
 
 FOLDER = '.review'
@@ -49,14 +47,7 @@ COMMIT = re.compile('[0-9a-f]{40}')
 DIFF = ('-c', 'core.quotePath=true', '-c', 'diff.suppressBlankEmpty=false', 'diff-tree', '-p', '--no-ext-diff', '--no-textconv', '--full-index',
         '--src-prefix=a/', '--dst-prefix=b/', '--find-renames', '--diff-algorithm=myers', '--indent-heuristic', '--unified=20')
 CLOSES = re.compile(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b', re.I)
-API = 'https://api.anthropic.com/v1/messages'
-MODEL = 'claude-opus-5-6'
-TRIES = 3
-MOST = 32000  # how many tokens an answer may have, or twice that where the limit is large. Without that many left Claude is not asked, because an answer that is cut short costs money for nothing
-# Dollars for a million tokens, read and written: https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-22
-PRICES = {'claude-fable-5-2': (8, 40, .2), 'claude-opus-5-6': (4, 20, .2), 'claude-opus-5-5': (4, 20, .2), 'claude-opus-4-8': (5, 25, .5),
-          'claude-sonnet-5-6': (2, 10, .1), 'claude-sonnet-5-5': (2, 10, .1)}
-CACHED = {'cache_control': {'type': 'ephemeral'}}  # what comes up to here costs a quarter more, and next to nothing if it is read again within five minutes
+MOST = 32000  # how many tokens an answer may have, or twice that where the limit is large. Without that many left nobody is asked, because an answer that is cut short costs money for nothing
 LONG = re.compile('(?<=.)[A-Za-z0-9+/=_-]{81,}')  # not the first sign of a line, which in a diff says whether the line comes or goes
 INSTEAD = 'Or have this commit reviewed in a session of an agent: ' \
           'https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/land.md'
@@ -347,9 +338,9 @@ def shown(parts):
 def prepare():
     if os.environ.get('HAS_KEY') != 'true':
         output('verdict', 'none')
-        sys.exit('::error title=Not reviewed::There is no key to call Claude with. Add the secret CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. '
+        sys.exit('::error title=Not reviewed::There is no key to have it reviewed with. Add the secret that the workflow names. '
                  + INSTEAD)
-    pull = pull_request()
+    who, pull = reviewer(), pull_request()
     # GitHub checks out a trial merge: its first parent is the base, its second the head of the pull request
     if (git('rev-parse', '-q', '--verify', 'HEAD^2') or '').strip() != pull['head']['sha']:
         sys.exit('The checkout is not the trial merge of %s. Use actions/checkout with `fetch-depth: 2` and no `ref`. If it '
@@ -359,7 +350,7 @@ def prepare():
     # both, because other content is another change, even where the reviewer does not see all of it
     kind = weight(parts, changed('HEAD^1', 'HEAD'))
     model, effort = (kind and os.environ.get('%s_%s' % (kind, name)) or os.environ.get(name) or '' for name in ('MODEL', 'EFFORT'))
-    material = [brief(''), ANSWER, model, MODEL, effort, sorted(parts.items()), sorted(seen.items())]
+    material = [brief(''), ANSWER, model, who.MODEL, effort, sorted(parts.items()), sorted(seen.items())]
     digest = hashlib.sha256(json.dumps(material).encode()).hexdigest()
     try:
         refused = refusals(every('repos/%s/pulls/%d/reviews' % (os.environ['GITHUB_REPOSITORY'], pull['number'])))
@@ -368,7 +359,7 @@ def prepare():
     before = [posted['html_url'] for words, posted in refused if words[1:2] == [digest]]
     if before:
         output('verdict', 'changes')
-        sys.exit('::error title=Reviewed before::Claude has asked for changes in exactly this already: %s. Push a commit, or change the '
+        sys.exit('::error title=Reviewed before::A review has asked for changes in exactly this already: %s. Push a commit, or change the '
                  'description and run the job again, to have it reviewed again.' % before[0])
     output('digest', ' '.join((digest, name_of(parts), held_to(parts, pull['base']['ref']))))
     # Take the rest out of sight, unless it has changes of its own. `git sparse-checkout disable` brings it back
@@ -388,144 +379,39 @@ def prepare():
     print('Reviewing %d lines of changes.' % parts['changes.diff'].count('\n'))
 
 
-class NoAnswer(Exception):
-    """Why Claude gave no answer, and in how many seconds to ask again: `wait` is None if that would not help."""
-    def __init__(self, reason, wait=None):
-        super().__init__(reason)
-        self.wait = wait
-
-
-def document(title, text):
-    return {'type': 'document', 'title': title, 'source': {'type': 'text', 'media_type': 'text/plain', 'data': text}}
-
-
 def attached():
-    """What `prepare` laid out, as one document for each file.
+    """What `prepare` laid out, as the name and text of each file, and how many of them are the same for the next change.
 
-    What is the same for the next change comes first, the rules and the spec, so that a review soon after this one finds it in
-    the cache.  Any other order would put the diff, which is always new, before it."""
+    Those come first, the rules and the spec, so that a review soon after this one finds them in the cache.  Any other order
+    would put the diff, which is always new, before them."""
     files = sorted((not re.match(r'rules/|spec/(?!issue-)', name), name) for name in
                    (os.path.relpath(os.path.join(at, name), FOLDER) for at, _, names in os.walk(FOLDER) for name in names))
     found = []
     for new, name in files:
         with open(os.path.join(FOLDER, name), encoding='utf-8', newline='') as f:  # a carriage return stays one, and starts no line
             text = f.read()
-        if text.strip():  # the API takes no empty document
-            found.append((new, document(name, text)))
-    same = [one for new, one in found if not new]
-    if same:
-        same[-1].update(CACHED)
-    return [one for _, one in found]
+        if text.strip():  # there is nothing to read, and not every vendor takes an empty file
+            found.append((new, name, text))
+    return [(name, text) for _, name, text in found], sum(not new for new, *_ in found)
 
 
-@contextlib.contextmanager
-def claude(path, body):
-    """What the Claude API sends back for a request."""
-    key = os.environ['ANTHROPIC_API_KEY'].strip()
-    if not re.fullmatch('[!-~]+', key):  # the error about a header that cannot be sent would show what is in it
-        raise NoAnswer('The Claude API key is empty, or it holds a space, a line break or another character that a key cannot have.')
-    request = urllib.request.Request(API + path, json.dumps(body).encode(), {
-        'content-type': 'application/json', 'anthropic-version': '2026-10-21', 'x-api-key': key,
-        'anthropic-beta': 'server-side-fallback-2026-07-01'})
+def reviewer():
+    """The part that asks the vendor named in the settings."""
     try:
-        with urllib.request.urlopen(request, timeout=180) as answer:  # nosec B310 - the address is always API, which is https
-            yield answer
-    except urllib.error.HTTPError as e:
-        try:
-            said = json.loads(e.read())['error']['message']
-        except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError):
-            said = e.reason
-        after = e.headers.get('retry-after') or ''
-        busy = e.code in (408, 409, 429) or e.code >= 500
-        raise NoAnswer('%s (%d)' % (said, e.code), (min(int(after), 120) if after.isdigit() else 20) if busy else None)
-    except (OSError, http.client.HTTPException) as e:
-        raise NoAnswer('The connection to the Claude API failed: %s' % e, 20)
-
-
-def one_answer(body, limit, used, begun):
-    """Ask once, with at most `limit` tokens to read and write.  Add what it took to `used`, also when nothing comes of it.
-    Call `begun` when the answer begins: from then on, another request finds in the cache what this one put there.
-
-    Only the end of an answer says how many tokens it has.  One that breaks off counts with as many as it was allowed."""
-    with claude('/count_tokens', {k: body[k] for k in ('model', 'thinking', 'output_config', 'system', 'messages')}) as counted:
-        size = json.load(counted)['input_tokens']
-    most = body['max_tokens']
-    if limit - size < most:
-        # without the numbers, which not everybody may see: see SHOW_USAGE
-        raise NoAnswer('Claude was not asked' + (' again' if used['output_tokens'] else '') + ', because `max-tokens` leaves too little for all that it has to read and a full answer. Make that smaller or the limit larger.')
-    text, stop = None, None
-    took = {'input_tokens': 0, 'output_tokens': 0, 'cache_creation_input_tokens': 0, 'cache_read_input_tokens': 0}
-    try:
-        with claude('', {**body, 'stream': True}) as answer:
-            # in pieces, while it is being written, so that a long one does not time out
-            for event in (json.loads(line[5:]) for line in answer if line.startswith(b'data:')):
-                kind = event['type']
-                if kind == 'message_start':
-                    used['model'] = event['message']['model']
-                    took.update({k: event['message']['usage'].get(k) or 0 for k in took})
-                    begun()
-                elif kind == 'content_block_start':
-                    took['output_tokens'] = most
-                    if event['content_block']['type'] == 'text':
-                        text = ''  # the last text is the answer
-                elif kind == 'content_block_delta' and event['delta']['type'] == 'text_delta':
-                    text += event['delta']['text']
-                elif kind == 'message_delta':
-                    stop = event['delta']['stop_reason']
-                    took.update({k: event['usage'].get(k) or took[k] for k in took})
-                elif kind == 'error':
-                    raise NoAnswer(event['error']['message'], 20)
-                elif kind == 'message_stop':
-                    break
-            else:
-                raise NoAnswer('The Claude API broke off its answer.', 20)
-    finally:
-        used.update({k: used.get(k, 0) + n for k, n in took.items() if n or k in used})
-        read, written, cached = PRICES.get(used['model']) or (None, None, None)  # another model may have answered the time before
-        used['cost_usd'] = None if read is None or used['cost_usd'] is None else round(
-            used['cost_usd'] + (took['input_tokens'] * read + took['output_tokens'] * written
-                                + took['cache_creation_input_tokens'] * read * 1.25 + took['cache_read_input_tokens'] * cached) / 1e6, 6)
-    if stop == 'max_tokens':
-        raise NoAnswer('The answer did not fit in {:,} tokens, and the next one most likely would not either. Make what it has to read smaller or the `effort` lower.'.format(most))
-    if stop != 'end_turn':
-        # an answer that did not fit the wanted form can do so the next time
-        raise NoAnswer('Claude stopped early: %s.' % stop, 0 if stop == 'schema_enforcement_failed' else None)
-    try:
-        return json.loads(text)
-    except (ValueError, TypeError):
-        raise NoAnswer('The answer is not JSON.', 0)
-
-
-def unused(body):
-    return {'model': body['model'], 'paid_by': 'api', 'input_tokens': 0, 'output_tokens': 0, 'cost_usd': 0}
-
-
-def answered(body, limit, used, begun=lambda: None):
-    """The answer to a request, asked again where that can help.  Raise NoAnswer with all reasons if there is none."""
-    why = []
-    for left in reversed(range(TRIES)):
-        try:
-            return one_answer(body, limit - sum(n for k, n in used.items() if k.endswith('_tokens')), used, begun)
-        except NoAnswer as e:
-            print(e)
-            why.append(str(e))
-            if e.wait is None or not left:
-                raise NoAnswer(' '.join(dict.fromkeys(why)))
-            time.sleep(e.wait)
+        return asking.vendor(os.environ['VENDOR'])
+    except asking.NoAnswer as e:
+        sys.exit('::error title=Not reviewed::%s' % quiet(str(e)))
 
 
 def ask():
-    limit = int(os.environ['MAX_TOKENS'])
-    body = {'model': os.environ.get('MODEL') or MODEL, 'thinking': {'type': 'adaptive'},
-            'output_config': {'effort': os.environ['EFFORT'], 'format': {'type': 'json_schema', 'schema': ANSWER}},
-            'max_tokens': max(MOST, min(2 * MOST, limit // 4)),
-            'fallbacks': 'default',  # a safety filter can stop a review of harmless security work: then another model may do it
-            'system': brief('attached'),
-            'messages': [{'role': 'user', 'content': [*attached(), {'type': 'text', 'text': 'Review this pull request.'}]}]}
-    used = unused(body)
+    who, limit = reviewer(), int(os.environ['MAX_TOKENS'])
+    files, same = attached()
+    asked = {'brief': brief('attached'), 'files': files, 'same': same, 'question': 'Review this pull request.', 'form': ANSWER,
+             'model': os.environ.get('MODEL') or who.MODEL, 'effort': os.environ['EFFORT'], 'most': max(MOST, min(2 * MOST, limit // 4))}
+    used = asking.unused(asked)
     try:
-        output('review', json.dumps(answered(body, limit, used)))
-    except NoAnswer as e:
+        output('review', json.dumps(asking.answered(who, asked, limit, used)))
+    except asking.NoAnswer as e:
         output('reason', quiet(str(e))[:500])
         sys.exit(1)
     finally:

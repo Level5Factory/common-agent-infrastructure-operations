@@ -1,6 +1,6 @@
 # Review and merge
 
-Claude reviews each pull request. If the review approves it, and the build, the types, the tests, the linter and the scans for secrets and security holes all pass, it merges without anybody pressing a button.
+A model reviews each pull request. If the review approves it, and the build, the types, the tests, the linter and the scans for secrets and security holes all pass, it merges without anybody pressing a button.
 
 Agents that work in sessions of their own can do the same without a workflow and without a key: see [Review and merge from a session](land.md). The two fit together. This workflow comes first, and a session does what it leaves undone: when a credit is used up, when there is no key, and in private repositories, where GitHub bills every minute of a workflow.
 
@@ -64,12 +64,14 @@ Set these under `with:` in the workflow.
 
 | Action | Setting | Default | What it does |
 | --- | --- | --- | --- |
+| `review` | `vendor` | none | Who reviews with `api-key`, which needs this: a file in [`vendors/`](../vendors). So far there is only `claude`, for the Claude API |
+| `review` | `api-key` | none | The key for that vendor's API, from a secret. `anthropic-api-key` is the older way to say `vendor: claude` and this in one |
 | `review` | `model` | `claude-opus-5-6` with a key, Claude Code's own with a token | The model that reviews. With a key, give its full name |
 | `review` | `effort` | `high` | With a key: how hard the model thinks, from `low` to `max`. More finds more, and costs more |
 | `review` | `careful-model`, `careful-effort` | the same as above | With a key: another model or effort for a change to a file that decides what runs, is trusted or tells agents how to work |
 | `review` | `light` | none | Files that are easy to review, one pattern on each line, such as `*.md` |
 | `review` | `light-model`, `light-effort` | the same as `model` and `effort` | With a key: another model or effort for a change to only `light` files. Where `careful-model` applies, it comes first |
-| `review` | `max-tokens` | `100000` | With a key: how many tokens a review may read and write. Claude is not asked to review a change that needs more |
+| `review` | `max-tokens` | `100000` | With a key: how many tokens a review may read and write. A change that needs more is not reviewed |
 | `review` | `show-usage` | `private` | Where to show the tokens and the cost of each review: in `private` repositories, `always` or `never` |
 | `review` | `spec` | none | Files that say what the software must do, one pattern on each line |
 | `review` | `rules` | none | More files with rules for working in the repository, one pattern on each line. `careful-model` is for a change to one of them too |
@@ -92,6 +94,8 @@ This is only for those who used `merge` before that commit. Three of its default
 - `max-lines` was `300`, and now there is no limit unless you set one.
 - `method` was `squash`. Now it is the only way that the repository allows, and you have to set it if that allows several.
 
+**To add a vendor,** put a file with its name into `vendors/`, beside [`claude.py`](../vendors/claude.py). [`asking.py`](../vendors/asking.py) says what the file has to do. The vendor may be a model that is asked directly, or an agent that gets the files in a folder. It may lack a setting for the effort, a cache or a fixed form of answers. The run then says what happens instead. An answer that does not have the right form never counts, whoever gives it.
+
 ## What a review costs
 
 With a key and the usual model, a review that reads 20,000 tokens and writes 10,000 costs 28 cents (prices of December 2026). What Claude thinks counts as written. To keep that low:
@@ -112,7 +116,7 @@ In a private repository, the summary of the run and the posted review say what i
 - **A check belongs to a commit, not to a pull request.** If the same commit was checked for another branch, that result counts here too. To move a pull request to another branch, push a commit afterwards.
 - **Anybody who can push can set a commit status.** A check can only come from an app. So name a status only if you trust all of them. If one of your checks has a name that begins with `status:`, give it another, because it looks like a status here. A status that you do not name is still waited for, once it is there.
 - **A review can miss things.** Anybody who can push a branch can get a change merged if the reviewer sees nothing wrong with it. Keep real tests beside it, and list in `by-hand` whatever must never merge unseen, such as `default` and `pyproject.toml` if that holds settings of your checks.
-- **The reviewer can only read.** With a token, Claude Code reads the files and has no shell and no web access. With a key, everything goes to the Claude API in one request, without any tools, so a change too large for that is not reviewed. The job that merges runs without the reviewer.
+- **The reviewer can only read.** With a token, Claude Code reads the files and has no shell and no web access. With a key, everything goes to the vendor's API in one request, without any tools, so a change too large for that is not reviewed. The job that merges runs without the reviewer.
 - **Some organizations need another model.** `claude-opus-5-6` is not there for an organization that lets Anthropic keep no data, unless Anthropic has allowed it. Name another one under `model`.
 - **A safety filter can stop a review**, most likely of code about security. With a key, the API then has another model do it where it can. If that does not help, the change counts as not approved, and a person looks at it.
 - **A revert counts if git or GitHub wrote its title**, as in `Revert "Add a greeting"`. A change taken back in other words is not seen. With `rebase` or `merge`, each commit that is taken back counts as one.
