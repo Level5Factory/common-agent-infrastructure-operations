@@ -40,7 +40,7 @@ jobs:
       verdict: ${{ steps.review.outputs.verdict }}
     steps:
       # no review where a check has failed
-      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@5ede00d565cb4b38766505f0c963006179337a0f
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@fd2472e32d90ec17d6281a011dcfe26103bd5460
         with:
           only-wait: true
           checks: ${{ env.CHECKS }}
@@ -49,11 +49,12 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - id: review
-        uses: Level5Factory/common-agent-infrastructure-operations/actions/review@5ede00d565cb4b38766505f0c963006179337a0f
+        uses: Level5Factory/common-agent-infrastructure-operations/actions/review@fd2472e32d90ec17d6281a011dcfe26103bd5460
         with:
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           vendor: claude # whose key the next line gives
           api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          private-terms: ${{ secrets.PRIVATE_TERMS }} # what must not become public: docs/leaks.md
           generated: "*openwiki/.claims/*" # the notes of the wiki's tool, full of long hashes
           effort: medium
           light: | # what the wiki's tool writes, but not the page that agents read first
@@ -79,7 +80,7 @@ jobs:
       checks: read
       statuses: read
     steps:
-      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@5ede00d565cb4b38766505f0c963006179337a0f
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@fd2472e32d90ec17d6281a011dcfe26103bd5460
         with:
           checks: ${{ env.CHECKS }}
           by-hand: none # green checks and a passing review are enough for every file

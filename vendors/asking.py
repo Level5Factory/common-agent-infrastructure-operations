@@ -81,8 +81,9 @@ def wrong(value, form, at='The answer'):
     return next(filter(None, (wrong(one, f, where) for where, one, f in parts)), None)
 
 
-def unused(asked):
-    return {'model': asked['model'], 'paid_by': 'api', 'input_tokens': 0, 'output_tokens': 0, 'cost_usd': 0}
+def unused(name, asked):
+    """What it takes to begin with, for the vendor with this name."""
+    return {'vendor': name, 'model': asked['model'], 'paid_by': 'api', 'input_tokens': 0, 'output_tokens': 0, 'cost_usd': 0}
 
 
 def fitting(who, asked):

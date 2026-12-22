@@ -6,9 +6,8 @@ CODE_HOST, and has
 
     NAME                                           what people call the host
     here(address)                                  whether this runs on that host, or the address of the clone's remote is there
-    ask(path, method, fields, token)               the answer, as JSON would give it.  `method` is None where a call only reads, or only makes
-                                                   something new from `fields`.  In a path, `{owner}/{repo}` is the repository of the clone.
-                                                   `token` is another one than the usual, or None
+    ask(path, method, fields)                      the answer, as JSON would give it.  `method` is None where a call only reads, or only makes
+                                                   something new from `fields`.  In a path, `{owner}/{repo}` is the repository of the clone
     release(tag, commit, title, notes, files)      make a release, with the text in the file `notes`.  Only the release action needs it
 
     LINK                                           a pattern for the address of an issue or a pull request there: its `owner/name`, and its number
@@ -35,7 +34,7 @@ CALLS: dict[str, tuple[str, object]] = {  # the call: the fields that the tools 
     R + '/pulls/N/reviews': ('user.login state body commit_id submitted_at html_url : event commit_id body', None),
     R + '/pulls/N/merge': ('sha : sha merge_method commit_title commit_message', None),
     R + '/pulls?state=all': ('number state title body merged_at closed_at user.login head.ref head.sha head.repo.full_name base.ref', None),
-    R + '/issues/N': ('number title body state html_url : body state', None),
+    R + '/issues/N': ('number title body state html_url pull_request : body state', None),
     R + '/issues/N/comments': ('author_association body', []),
     R + '/issues': ('number html_url : title body labels', None),
     R + '/issues?state=all&labels=LABEL': ('number state body html_url', None),
@@ -108,10 +107,10 @@ def say(text):
     print(text, file=sys.stderr)
 
 
-def ask(path, method=None, token=None, **fields):
+def ask(path, method=None, **fields):
     """What the host answers to one of CALLS."""
     try:
-        return host().ask(path, method, fields, token)
+        return host().ask(path, method, fields)
     except Nothing:
         without = call(path)[1]
         if without is None:
@@ -120,17 +119,12 @@ def ask(path, method=None, token=None, **fields):
         return without
 
 
-def pages(path, key=None):
-    """All items of a list, which comes in pages of 100, one after the other, so that a caller that has enough stops the reading."""
-    page = 1
+def every(path, key=None):
+    """All items of a list, which comes in pages of 100."""
+    found, page = [], 1
     while True:
         got = ask('%s%sper_page=100&page=%d' % (path, '&' if '?' in path else '?', page))
-        part = got[key] if key else got
-        yield from part
-        if len(part) < 100:
-            return
+        found += got[key] if key else got
+        if len(found) < 100 * page:
+            return found
         page += 1
-
-
-def every(path, key=None):
-    return list(pages(path, key))

@@ -60,13 +60,13 @@ def repo(box, capsys, monkeypatch):
 
     def run(*args, fails=False):
         box.answer(R + '/pulls/5', box.pull)
-        box.answer(R + '/pulls/5/reviews' + PAGE, box.reviews + [{'user': {'login': 'ann'}, 'body': body, 'html_url': 'https://example.com/1', 'state': 'COMMENTED', 'submitted_at': '2030-01-02T10:05:00Z'} for body in posts()])
+        box.answer(R + '/pulls/5/reviews' + PAGE, box.reviews + [{'user': {'login': 'ann'}, 'body': body, 'commit_id': box.head, 'html_url': 'https://example.com/1', 'state': 'COMMENTED', 'submitted_at': '2030-01-02T10:05:00Z'} for body in posts()])
         real = land.ask
 
         def ask(path, *more, **fields):  # what is posted can be read afterwards
             got = real(path, *more, **fields)
             if path == R + '/pulls/5/reviews':
-                box.answer(path + PAGE, box.reviews + [{'user': {'login': 'ann'}, 'body': body, 'html_url': 'https://example.com/1', 'state': 'COMMENTED', 'submitted_at': '2030-01-02T10:05:00Z'} for body in posts()])
+                box.answer(path + PAGE, box.reviews + [{'user': {'login': 'ann'}, 'body': body, 'commit_id': box.head, 'html_url': 'https://example.com/1', 'state': 'COMMENTED', 'submitted_at': '2030-01-02T10:05:00Z'} for body in posts()])
             return got
         land.ask = ask
         try:
@@ -114,11 +114,13 @@ def test_without_a_list_it_looks_for_keys_and_says_so(repo, monkeypatch):
     assert 'No list of private terms is set up here' in repo('finish', path, fails=True) and 'ghp_' not in repo.posts()[0]
 
 
-def test_the_commit_message_is_searched_too(repo, private):
+def test_what_the_agent_gives_is_searched_too(repo, private):
     path = repo.review(FINE)
     (repo.box.tmp / 'message').write_text('Greet\n\nFor BlueHeron.')
     said = repo('finish', path, '--message', str(repo.box.tmp / 'message'), fails=True)
-    assert 'may not: the text:3: list 1, line 1' in said and not repo.posts() and not repo.merges()
+    assert 'The commit message would become public, and may not: the text:3: list 1, line 1' in said and not repo.posts() and not repo.merges()
+    said = repo('finish', path, '--where', 'the owner of blue heron', fails=True)
+    assert 'The text of --where would become public, and may not: the text:1: list 1, line 1' in said and not repo.posts() and not repo.merges()
 
 
 @pytest.mark.parametrize('kept', ['gone.txt', '~nobody-has-this-name/terms.txt'])
@@ -258,13 +260,13 @@ def test_a_commit_status_is_a_check_too(repo):
     assert 'did not pass: status:scan' in repo('start', fails=True)
 
 
-def by_workflow(repo, verdict, at='2030-01-02T10:03:00Z', login='github-actions[bot]', commit=None, name=None):
+def by_workflow(repo, verdict, at='2030-01-02T10:03:00Z', login='github-actions[bot]', commit=None, name=None, mark='review'):
     """A review that the workflow posted.  `name` is what the mark says it read; by default the change and the rules as they are now."""
     pull = {'head': {'sha': repo.box.head}, 'base': {'ref': 'main'}, 'number': 5}
     if name is None:
         parts = land.material('example/project', pull, land.DEFAULTS)[0]
         name = '%s %s' % (land.review.name_of(parts), land.review.held_to(parts, 'main'))
-    repo.box.reviews.append({'user': {'login': login}, 'body': 'So.\n<!-- claude-review: %s d %s-->' % (verdict, name and name + ' '), 'html_url': 'https://example.com/2',
+    repo.box.reviews.append({'user': {'login': login}, 'body': 'So.\n<!-- %s: %s d %s-->' % (mark, verdict, name and name + ' '), 'html_url': 'https://example.com/2',
                              'state': 'COMMENTED', 'commit_id': commit or repo.box.head, 'submitted_at': at})
 
 
@@ -279,10 +281,14 @@ def test_nothing_is_reviewed_twice_where_a_workflow_reviews(repo, ended, posted,
     assert said in repo('start', fails=True) and not repo.posts()
 
 
-def test_a_session_merges_what_the_workflow_was_not_allowed_to(repo):
+@pytest.mark.parametrize('mark', ['review', 'claude-review'])  # the second one is what older versions wrote
+def test_a_session_goes_by_what_the_workflow_posted(repo, mark):
     repo.push([('a.txt', 'three\n')], workflow='success')
-    by_workflow(repo, 'approve')
+    by_workflow(repo, 'approve', mark=mark)
     assert 'Merged' in repo('finish') and not repo.posts()
+    repo.push([('a.txt', 'four\n')], workflow='failure')
+    by_workflow(repo, 'changes', mark=mark)
+    assert 'refused exactly this' in repo('start', fails=True)
 
 
 @pytest.mark.parametrize('files, said, why', [
@@ -296,7 +302,12 @@ def test_what_the_workflow_left_to_a_person_needs_a_yes_here_too(repo, files, sa
     assert why in first and not repo.merges()
     here, another = (hashlib.sha256(json.dumps(['example/project', number, [first.split(' Once a person')[0]]]).encode()).hexdigest()[:8] for number in (5, 6))
     assert here == code(first) and why in repo('finish', '--agreed', another, fails=True) and not repo.merges()  # not the yes of another pull request
-    assert 'Merged' in repo('finish', '--agreed', code(first)) and not repo.posts()
+    assert 'Say with --where whose yes' in repo('finish', '--agreed', code(first), fails=True) and not repo.merges() and not repo.posts()
+    assert 'Merged' in repo('finish', '--agreed', code(first), '--where', 'the owner,\non a card for @ann')
+    (said,) = repo.posts()
+    assert why.split(' Once')[0] in said and said.endswith('says: the owner, on a card for @\u200bann')
+    repo.box.reviews.append({'user': {'login': 'ann'}, 'body': said, 'state': 'COMMENTED', 'commit_id': repo.box.head, 'submitted_at': '2030-01-02T10:05:00Z'})
+    assert 'Merged' in repo('finish', '--agreed', code(first), '--where', 'the owner,\non a card for @ann') and len(repo.posts()) == 1  # after a merge that failed
 
 
 def test_the_limits_of_the_workflow_hold_when_its_approval_does_not_count_any_more(repo):
@@ -304,6 +315,14 @@ def test_the_limits_of_the_workflow_hold_when_its_approval_does_not_count_any_mo
     by_workflow(repo, 'approve')
     repo.box.answer(R + '/issues/5', {'title': 'Greet twice', 'body': 'Closes #7'})
     assert 'The workflow left it open: It changes 900 lines.' in repo('start', fails=True)
+
+
+def test_it_says_which_issues_the_reviewer_gets(repo):
+    repo.box.answer(R + '/issues/5', {'title': 'Greet twice', 'body': 'Closes #7. It fixes #8, and #9 closed #6.'})
+    for number, more in ((7, {}), (8, {}), (6, {'pull_request': {'url': 'x'}})):
+        repo.box.answer(R + '/issues/%d' % number, {'title': 'Greet', 'body': 'Do.', **more})
+    said = repo('start')
+    assert said.startswith('By the description, this closes #7, #8. So') and 'spec/issue-6' not in open(said.split('Read all of ')[1].split(' and do')[0]).read()
 
 
 def test_a_yes_holds_for_a_later_version_of_the_same_files(repo):
@@ -466,7 +485,7 @@ def test_and_after_the_branch_that_it_goes_into_moved_on(repo):
     assert 'reviewed already, with the verdict `changes`' in repo('start', fails=True)
 
 
-@pytest.mark.parametrize('mark', ['claude-review: x', 'claude-review: ', 'land: x', 'land: approve d n'])
+@pytest.mark.parametrize('mark', ['review: x', 'claude-review: ', 'land: x', 'land: approve d n'])
 def test_a_mark_by_a_stranger_does_no_harm(repo, mark):
     repo.box.reviews = [{'user': {'login': login}, 'body': 'Hi.\n<!-- %s -->' % mark, 'html_url': 'x', 'state': 'COMMENTED', 'commit_id': repo.box.head,
                          'submitted_at': '2030-01-02T10:03:00Z'} for login in ('eve', 'ann', 'github-actions[bot]')]
@@ -491,7 +510,7 @@ def test_what_happens_during_the_wait_counts(repo, monkeypatch, what, said):
         if what == 'refusal':
             by_workflow(repo, 'changes')
             repo.box.answer(R + '/pulls/5/reviews' + PAGE, repo.box.reviews + [
-                {'user': {'login': 'ann'}, 'body': body, 'html_url': 'https://example.com/1', 'state': 'COMMENTED'} for body in repo.posts()])
+                {'user': {'login': 'ann'}, 'body': body, 'commit_id': repo.box.head, 'html_url': 'https://example.com/1', 'state': 'COMMENTED'} for body in repo.posts()])
         else:
             repo.box.sh('git', 'checkout', '-q', repo.box.base)
             newer = repo.box.commit('elsewhere', **{'b.txt': 'b\n'})
@@ -537,7 +556,7 @@ def test_a_yes_counts_only_for_the_reasons_that_were_given(repo, monkeypatch):
     path = repo('start', '--agreed', code(second), *given).split()[-1]
     with open(path, 'w') as f:
         json.dump(FINE, f)
-    assert 'Merged' in repo('finish', path, '--agreed', code(second), *given)
+    assert 'Merged' in repo('finish', path, '--agreed', code(second), '--where', 'the owner', *given)
 
 
 @pytest.mark.parametrize('organization, own, held', [
