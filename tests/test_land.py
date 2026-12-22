@@ -251,6 +251,32 @@ def test_another_change_or_description_gets_a_new_review(repo, change):
     assert 'Merged' in repo('finish', repo.review(FINE))
 
 
+def test_a_refusal_of_this_commit_stands_even_if_the_lines_around_the_change_are_others_now(repo):
+    repo.push([('a.txt', 'three\n')])
+    by_workflow(repo, 'changes')
+    review = repo.box.reviews[0]
+    review['body'] = re.sub('-[0-9a-f]{16} -->', '-%s -->' % ('0' * 16), review['body'])
+    assert 'refused exactly this' in repo('start', fails=True)
+    repo.push([])
+    assert repo('start')
+
+
+def test_the_settings_of_whoever_runs_it_change_nothing(repo):
+    repo.push([('a.txt', 'three\n'), ('.gitattributes', '*.txt diff=short\n')])
+    by_workflow(repo, 'changes')
+    for name, value in {'diff.noprefix': 'true', 'diff.algorithm': 'histogram', 'diff.suppressBlankEmpty': 'true', 'diff.short.textconv': 'echo short #'}.items():
+        repo.box.sh('git', 'config', name, value)
+    assert 'refused exactly this' in repo('start', fails=True)
+    repo.box.reviews.clear()
+    path = repo('start').split()[-1]
+    assert '-one\n+three' in open(os.path.join(os.path.dirname(path), 'review.md')).read()
+
+
+def test_only_what_a_person_may_overrule_asks_for_one(repo):
+    repo.box.answer(R + '/pulls/5/files' + PAGE, 'down')
+    assert '--agreed' not in repo('start', fails=True)
+
+
 def test_a_line_that_moves_to_the_right_place_is_another_change(repo):
     repo.push([('a.txt', 'one\ntwo\nthree\n')])
     by_workflow(repo, 'changes')

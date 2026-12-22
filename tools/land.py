@@ -98,6 +98,12 @@ def marked(repo, number, whose):
             yield found[1].split(), posted
 
 
+def stands(name, refused, parts, commit):
+    """Whether a refusal still counts.  `name` is that of the change then, and `refused` the commit.  An older version of the action gives no name."""
+    now = review.name_of(parts)
+    return name == now or refused == commit and (not name or name.split('-')[0] == now.split('-')[0])
+
+
 def left_undone(repo, pull, workflow, parts):
     """Raise Leave if the workflow reviews this commit or has approved it, or has refused this change under any commit.
 
@@ -113,8 +119,7 @@ def left_undone(repo, pull, workflow, parts):
         if (posted['user'] or {}).get('login') != review.BOT or len(words) < 2:
             continue
         verdict, _, *name = words
-        # an older version of the action gives no name
-        if verdict == 'changes' and (name == [review.name_of(parts)] or not name and posted['commit_id'] == commit):
+        if verdict == 'changes' and stands(name[0] if name else '', posted['commit_id'], parts, commit):
             raise Leave('A workflow has refused exactly this: %s. Mend what it found, or say in the description why that is wrong or what is different now.' % posted['html_url'])
         if verdict == 'approve' and last and posted['commit_id'] == commit and posted['submitted_at'] >= last['run_started_at']:
             raise Leave('A workflow has approved this: %s. It merges this too, or says why not: %s' % (posted['html_url'], last['html_url']))
@@ -140,7 +145,7 @@ def ready(repo, pull, settings, options, parts, ends):
         merge.objections(repo, number, commit, base, settings['max_lines'] or float('inf'), settings['person'], settings['hold_label'])
         if settings['reverts']:
             merge.pause_after_reverts(repo, pull, settings['reverts'], settings['revert_days'])
-    except Leave as e:
+    except merge.ForAPerson as e:
         raise Leave('%s Once a person has said yes to that, add --agreed.' % e)
 
 
@@ -183,8 +188,10 @@ def material(repo, pull, settings):
 def not_yet(repo, pull, digest, parts):
     """Raise Leave if exactly this was reviewed here before, or if this change was refused under any commit."""
     for verdict, read, name, commit, where in ours(repo, pull['number']):
-        if verdict == 'changes' and name == review.name_of(parts) or (read, commit) == (digest, pull['head']['sha']):
-            raise Leave('This was reviewed already, with the verdict `%s`: %s' % (verdict, where))
+        if verdict == 'changes' and stands(name, commit, parts, pull['head']['sha']):
+            raise Leave('This was reviewed already, with the verdict `changes`: %s' % where)
+        if (verdict, read, commit) == ('approve', digest, pull['head']['sha']):
+            raise Leave('This was reviewed already, with the verdict `approve`: %s. To merge it, run: land.py finish %d' % (where, pull['number']))
 
 
 def start(repo, pull, settings, options):

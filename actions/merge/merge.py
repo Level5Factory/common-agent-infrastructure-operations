@@ -51,6 +51,10 @@ class Leave(Exception):
     """A reason to leave the pull request open."""
 
 
+class ForAPerson(Leave):
+    """A reason that a person can overrule."""
+
+
 class Missing(Leave):
     """GitHub says that there is no such thing."""
 
@@ -109,11 +113,14 @@ def objections(repo, number, commit, base, max_lines, by_hand, hold):
     """Raise Leave if the pull request should stay open whatever its checks say, and return it otherwise."""
     pull = in_the_way(repo, number, commit, base, hold)
     if pull['additions'] + pull['deletions'] > max_lines:
-        raise Leave('It changes %d lines, and more than %d are for a person.' % (pull['additions'] + pull['deletions'], max_lines))
-    for f in every('repos/%s/pulls/%d/files' % (repo, number)):
+        raise ForAPerson('It changes %d lines, and more than %d are for a person.' % (pull['additions'] + pull['deletions'], max_lines))
+    files = every('repos/%s/pulls/%d/files' % (repo, number))
+    if by_hand and len(files) >= 3000:
+        raise ForAPerson('It changes so many files that GitHub does not list them all, so a person merges it.')
+    for f in files:
         for name in filter(None, (f['filename'], f.get('previous_filename'))):
             if for_a_person(name, by_hand):
-                raise Leave('It changes %s, so a person merges it.' % name)
+                raise ForAPerson('It changes %s, so a person merges it.' % name)
     return pull
 
 
@@ -156,7 +163,7 @@ def pause_after_reverts(repo, pull, most=REVERTS, days=DAYS):
     taken_back = [names for names in reverted(repo, pull['base']['ref'], days) if not own or own & names]
     if len(taken_back) >= most:
         same = ', '.join(sorted(own & set().union(*taken_back)))
-        raise Leave('%d changes %s were reverted in the last %d days, so a person merges it.' % (
+        raise ForAPerson('%d changes %s were reverted in the last %d days, so a person merges it.' % (
             len(taken_back), 'to do with ' + same if own else '(it names no issue, so all count)', days))
 
 

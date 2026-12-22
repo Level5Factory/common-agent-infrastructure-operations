@@ -38,6 +38,9 @@ import urllib.request
 FOLDER = '.review'
 RULES = ('AGENTS.md', 'CLAUDE.md', 'REVIEW.md')
 COMMIT = re.compile('[0-9a-f]{40}')
+# The whole change as it is, and the same text on every machine: this command heeds few settings of the user, and these undo the rest
+DIFF = ('-c', 'core.quotePath=true', '-c', 'diff.suppressBlankEmpty=false', 'diff-tree', '-p', '--no-ext-diff', '--no-textconv', '--full-index',
+        '--src-prefix=a/', '--dst-prefix=b/', '--find-renames', '--diff-algorithm=myers', '--indent-heuristic', '--unified=20')
 CLOSES = re.compile(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b', re.I)
 API = 'https://api.anthropic.com/v1/messages'
 MODEL = 'claude-opus-5-6'
@@ -220,7 +223,7 @@ def gather(number, old, new, base):
     # as it is now: the event still has the old description when a run is repeated. For GitHub a pull request is an issue too
     description = issue(number)
     parts = {'pull-request.md': description,
-             'changes.diff': git('diff', '--no-ext-diff', '--no-color', '--unified=20', old, new)}
+             'changes.diff': git(*DIFF, old, new)}
     if not parts['changes.diff']:
         sys.exit('The pull request changes nothing, or its changes could not be read.')
     for issue_number in CLOSES.findall(description):
@@ -238,14 +241,14 @@ def gather(number, old, new, base):
 
 
 def name_of(parts):
-    """A name for what a change does and how it is described.  It stays the same when the branch that it goes into moves on elsewhere.
+    """A name for how a change is described, and after a `-` one for what it does.
 
-    The three lines on each side of a changed one belong to it, because they say where it is."""
+    It stays the same when the branch that it goes into moves on, unless that is within three lines of the change: those say where it is."""
     diff = re.sub(r'^index .*\n(?!Binary )', '', parts['changes.diff'], flags=re.M)  # for a binary file, only that line tells versions apart
     lines = [line for line in diff.split('\n') if not line.startswith('@@')]
     near = {j for i, line in enumerate(lines) if re.match(r'[+-](?!\+\+ |-- )', line) for j in range(i - 3, i + 4)}
     lines = [line for i, line in enumerate(lines) if i in near or not line.startswith(' ')]
-    return hashlib.sha256(json.dumps([parts['pull-request.md'], lines]).encode()).hexdigest()[:16]
+    return '-'.join(hashlib.sha256(text.encode()).hexdigest()[:16] for text in (parts['pull-request.md'], '\n'.join(lines)))
 
 
 def prepare():

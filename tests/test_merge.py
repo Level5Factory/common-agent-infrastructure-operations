@@ -92,6 +92,12 @@ def test_a_change_to_workflows_lockfiles_or_agent_policy_is_for_a_person(ready, 
     assert 'a person merges it' in ready()
 
 
+def test_more_files_than_github_lists_are_for_a_person(ready, monkeypatch):
+    every = mg.every
+    monkeypatch.setattr(mg, 'every', lambda path, key=None: [{'filename': 'a.py'}] * 3000 if path.endswith('/files') else every(path, key))
+    assert 'does not list them all' in ready()
+
+
 def review(state, who='sam'):
     return {'state': state, 'user': {'login': who}}
 
