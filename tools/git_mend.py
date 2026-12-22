@@ -234,7 +234,7 @@ def main(argv=None):
     ap.add_argument('-C', dest='folder', default='.')
     ap.add_argument('--onto')
     ap.add_argument('--remote', default='origin')
-    a = ap.parse_args(argv)
+    a = ap.parse_intermixed_args(argv)  # names and options in any order, also with Python 3.11
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors='replace')  # a title may hold what this terminal cannot show
     os.environ.update(LC_ALL='C', GIT_TERMINAL_PROMPT='0')
