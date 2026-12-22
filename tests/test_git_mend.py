@@ -4,20 +4,12 @@ from conftest import load
 mend = load('tools/git_mend.py')
 
 
-def squash(box, branch, title):
-    """Merge a branch into main on the remote as one new commit, the way GitHub does."""
+def on_main(box, title='other', squash=None, **files):
+    """A commit on the remote's main branch, with these files or with all the work of a branch, the way GitHub squashes it"""
     here = box.sh('git', 'branch', '--show-current')
     box.sh('git', 'checkout', '-q', '-B', 'main', 'origin/main')
-    box.sh('git', 'merge', '-q', '--squash', branch)
-    commit = box.commit(title)
-    box.push('main')
-    box.sh('git', 'checkout', '-q', here)
-    return commit
-
-
-def on_main(box, title='other', **files):
-    here = box.sh('git', 'branch', '--show-current')
-    box.sh('git', 'checkout', '-q', '-B', 'main', 'origin/main')
+    if squash:
+        box.sh('git', 'merge', '-q', '--squash', squash)
     commit = box.commit(title, **files)
     box.push('main')
     box.sh('git', 'checkout', '-q', here)
@@ -36,16 +28,12 @@ def work(box):
     return box
 
 
-def log(box, what='origin/main..HEAD'):
-    return box.sh('git', 'log', '--format=%s', what).split('\n')
-
-
 def test_what_became_of_work(work, capsys):
     work.push('fix:open')
-    by = squash(work, 'fix', 'Fix (#1)')[:7]
+    by = on_main(work, 'Fix (#1)', squash='fix')[:7]
     on_main(work, a='uno\n2\n3\n')
-    assert mend.main(['trace', 'fix', work.second, 'main~2']) == 0
-    assert capsys.readouterr().out == 'fix: in main as %s Fix (#1)\n%s: in main as %s Fix (#1)\nmain~2: in main\n' % (by, work.second, by)
+    assert mend.main(['trace', 'fix', work.first, 'main~2']) == 0
+    assert capsys.readouterr().out == 'fix: in main as %s Fix (#1)\n%s: in main as %s Fix (#1)\nmain~2: in main\n' % (by, work.first, by)
     work.sh('git', 'checkout', '-qb', 'more', 'fix')
     work.commit('more', c='c\n')
     work.push('more')
@@ -57,12 +45,30 @@ def test_what_became_of_work(work, capsys):
     assert 'pull/7/head: in main\n' in said and 'more: 1 commit not in main; the work up to %s is, as %s' % (work.second[:7], by) in said
 
 
-def test_who_else_changes_the_same_files(work, capsys):
-    work.sh('git', 'checkout', '-qb', 'mine', 'origin/main')
-    assert mend.main(['trace']) == 0
-    work.write('a', 'eins\n2\n3\n')  # not committed yet
-    assert mend.main(['trace']) == 1
-    assert 'fix: 2 commits not in main; also changes a (' in capsys.readouterr().out
-    work.commit('mine')
-    assert mend.main(['trace']) == 1
-    assert 'fix: 2 commits not in main; conflicts with you in a (' in capsys.readouterr().out
+def test_what_others_and_you_did_since(work, capsys):
+    by = on_main(work, 'Fix (#1)', squash='fix')[:7]
+    other = work.tmp / 'other'
+    work.sh('git', 'clone', '-q', '-b', 'fix', str(work.remote), str(other), cwd=work.tmp)
+    (other / 'c').write_text('c')
+    for command in (['add', 'c'], ['commit', '-qm', 'c'], ['push', '-q', 'origin', 'fix', 'fix:unseen']):
+        work.sh('git', *command, cwd=other)
+    assert mend.main(['trace', '-C', str(work.clone), 'fix', 'unseen']) == 1
+    assert capsys.readouterr().out.count(': 1 commit not in main; the work up to %s is, as %s Fix (#1) (' % (work.second[:7], by)) == 2
+    work.sh('git', 'push', '-q', '--force', 'origin', work.second + ':fix')
+    work.commit('not pushed', d='d')
+    assert mend.main(['trace', 'fix']) == 1
+    said = capsys.readouterr().out
+    assert 'fix: in main as %s' % by in said and 'fix here: 1 commit not in main' in said
+    work.sh('git', 'reset', '-q', '--hard', work.second)
+    work.sh('git', 'merge', '-q', '--no-edit', 'origin/main')
+    work.commit('more', d='d')
+    assert mend.main(['trace', 'HEAD~1', 'HEAD', '--onto', 'main']) == 1
+    said = capsys.readouterr().out
+    assert 'HEAD~1: in main as %s' % by in said and 'HEAD: 1 commit not in main; the work up to' in said
+
+
+def test_a_passing_fault_of_the_network(monkeypatch):
+    clone, pauses, status = mend.Clone(), [], [0, 128, 128]
+    monkeypatch.setattr(mend.time, 'sleep', pauses.append)
+    monkeypatch.setattr(clone, 'git', lambda *args, ok: mend.subprocess.CompletedProcess(args, status.pop(), '', 'error: 502'))
+    assert clone.online('fetch').returncode == 0 and pauses == [2, 4]
