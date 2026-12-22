@@ -13,6 +13,16 @@ concurrency:
   group: review-and-merge-${{ github.event.pull_request.number }}${{ github.event.pull_request.draft && '-draft' || '' }}
   cancel-in-progress: true
 
+# the job that covers each kind, by the name that GitHub shows; one job may cover several
+env:
+  CHECKS: |
+    build: build
+    types: types
+    tests: tests
+    lint: lint
+    secrets: secrets
+    security: security
+
 jobs:
   review:
     # a pull request from a fork gets no secrets, so a person reviews it
@@ -23,14 +33,25 @@ jobs:
       contents: read
       issues: read
       pull-requests: write
+      actions: read
+      checks: read
+      statuses: read
     outputs:
       verdict: ${{ steps.review.outputs.verdict }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # no review where a check has failed: the next push gets one
+      - id: ready
+        uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@COMMIT
+        with:
+          only-wait: true
+          checks: ${{ env.CHECKS }}
+      - if: steps.ready.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
       - id: review
+        if: steps.ready.outputs.ready == 'true'
         uses: Level5Factory/common-agent-infrastructure-operations/actions/review@COMMIT
         with:
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -51,11 +72,4 @@ jobs:
     steps:
       - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@COMMIT
         with:
-          # the job that covers each kind, by the name that GitHub shows; one job may cover several
-          checks: |
-            build: build
-            types: types
-            tests: tests
-            lint: lint
-            secrets: secrets
-            security: security
+          checks: ${{ env.CHECKS }}

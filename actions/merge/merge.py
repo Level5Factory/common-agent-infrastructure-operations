@@ -10,6 +10,8 @@
     MERGE_BY_HAND                                         more files that only a person merges, one pattern on each line
     MERGE_HOLD_LABEL                                      a label that keeps a pull request open
     MERGE_PATIENCE                                        how many seconds to wait for the other checks
+    MERGE_ONLY_WAIT                                       `true` to merge nothing, and only to say in the output `ready` whether
+                                                          every check has passed and nothing else is in the way of a review
 
 Only the commit in the event is ever merged: when a newer one has come in, that one has a run of its own.  A pull request
 that is left open is not an error, so the exit status is 0, and the reason is in the log and the summary.
@@ -75,8 +77,8 @@ def for_a_person(name, patterns):
     return any(fnmatch.fnmatchcase('/'.join(parts[i:]), pattern.lower()) for i in range(len(parts)) for pattern in patterns)
 
 
-def objections(repo, number, commit, base, max_lines, by_hand, hold):
-    """Raise Leave if the pull request should stay open whatever its checks say, and return it otherwise."""
+def in_the_way(repo, number, commit, base, hold):
+    """Raise Leave if the pull request can go no further as it is, not even to a person, and return it otherwise."""
     pull = github('repos/%s/pulls/%d' % (repo, number))
     if pull['state'] != 'open' or pull['draft']:
         raise Leave('It is %s.' % ('a draft' if pull['state'] == 'open' else 'already closed'))
@@ -90,18 +92,24 @@ def objections(repo, number, commit, base, max_lines, by_hand, hold):
         raise Leave('It has the label "%s".' % hold)
     if pull['mergeable'] is False:
         raise Leave('It conflicts with %s.' % base)
-    if pull['additions'] + pull['deletions'] > max_lines:
-        raise Leave('It changes %d lines, and more than %d are for a person.' % (pull['additions'] + pull['deletions'], max_lines))
-    for f in every('repos/%s/pulls/%d/files' % (repo, number)):
-        for name in filter(None, (f['filename'], f.get('previous_filename'))):
-            if for_a_person(name, BY_HAND + by_hand):
-                raise Leave('It changes %s, so a person merges it.' % name)
     last = {}
     for review in every('repos/%s/pulls/%d/reviews' % (repo, number)):
         if review['state'] in ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'):
             last[(review['user'] or {}).get('login')] = review['state']
     if 'CHANGES_REQUESTED' in last.values():
         raise Leave('A reviewer asked for changes.')
+    return pull
+
+
+def objections(repo, number, commit, base, max_lines, by_hand, hold):
+    """Raise Leave if the pull request should stay open whatever its checks say, and return it otherwise."""
+    pull = in_the_way(repo, number, commit, base, hold)
+    if pull['additions'] + pull['deletions'] > max_lines:
+        raise Leave('It changes %d lines, and more than %d are for a person.' % (pull['additions'] + pull['deletions'], max_lines))
+    for f in every('repos/%s/pulls/%d/files' % (repo, number)):
+        for name in filter(None, (f['filename'], f.get('previous_filename'))):
+            if for_a_person(name, BY_HAND + by_hand):
+                raise Leave('It changes %s, so a person merges it.' % name)
     return pull
 
 
@@ -148,13 +156,18 @@ def pause_after_reverts(repo, pull):
             len(taken_back), 'to do with ' + same if own else '(it names no issue, so all count)', DAYS))
 
 
+def named(lines):
+    """The kind and the name of each check in the settings."""
+    pairs = [[part.strip() for part in line.split(':', 1)] for line in lines if ':' in line]
+    return [(kind, name) for kind, name in pairs if name]
+
+
 def required(lines):
     """The names of the checks that must pass.  Raise Leave if one of KINDS has none."""
-    pairs = [[part.strip() for part in line.split(':', 1)] for line in lines if ':' in line]
-    lacking = [kind for kind in KINDS if not [name for k, name in pairs if k == kind and name]]
+    lacking = [kind for kind in KINDS if kind not in dict(named(lines))]
     if lacking:
         raise Leave('No check is named for %s, so a person merges it.' % ', '.join(lacking))
-    return {name for _, name in pairs if name}
+    return {name for _, name in named(lines)}
 
 
 def result(item):
@@ -191,21 +204,27 @@ def waiting_for(repo, commit, workflow, needed):
     return sorted({name for name, s in state if s == 'pending'})
 
 
-def merge(repo, number, commit, base, run, method, checks, max_lines, by_hand, hold, patience, pause=time.sleep):
-    waited, step, needed = 0, 5, required(checks)
-    if method not in METHODS:
-        raise Leave('The setting `method` is "%s", and it has to be one of %s.' % (method, ', '.join(METHODS)))
+def wait(repo, commit, run, needed, look, patience, pause=time.sleep):
+    """The pull request as `look` finds it, once every check has passed.  Raise Leave if `look` does, or if one fails."""
+    waited, step = 0, 5
     workflow = github('repos/%s/actions/runs/%s' % (repo, run))['workflow_id']
     while True:
-        pull = objections(repo, number, commit, base, max_lines, by_hand, hold)
+        pull = look()
         waiting = waiting_for(repo, commit, workflow, needed)
         if pull['mergeable'] and not waiting:
-            break
+            return pull
         if waited >= patience:
             raise Leave('Still waiting for %s after %d seconds.' % (', '.join(waiting) or 'GitHub to work out if it can merge', waited))
         step = min(step, patience - waited)
         pause(step)
         waited, step = waited + step, min(step * 2, 30)
+
+
+def merge(repo, number, commit, base, run, method, checks, max_lines, by_hand, hold, patience, pause=time.sleep):
+    needed = required(checks)
+    if method not in METHODS:
+        raise Leave('The setting `method` is "%s", and it has to be one of %s.' % (method, ', '.join(METHODS)))
+    pull = wait(repo, commit, run, needed, lambda: objections(repo, number, commit, base, max_lines, by_hand, hold), patience, pause)
     pause_after_reverts(repo, pull)
     github('repos/%s/pulls/%d/merge' % (repo, number), '-X', 'PUT', '-f', 'sha=' + commit, '-f', 'merge_method=' + method)
 
@@ -217,15 +236,26 @@ def lines(name):
 def main():
     with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as f:
         pull = json.load(f)['pull_request']
+    repo, number, commit, base = os.environ['GITHUB_REPOSITORY'], pull['number'], pull['head']['sha'], pull['base']['ref']
+    run, checks, hold = os.environ['GITHUB_RUN_ID'], lines('MERGE_CHECKS'), os.environ['MERGE_HOLD_LABEL']
+    patience, only_wait = float(os.environ['MERGE_PATIENCE']), os.environ['MERGE_ONLY_WAIT'] == 'true'
+    done = True
     try:
-        merge(os.environ['GITHUB_REPOSITORY'], pull['number'], pull['head']['sha'], pull['base']['ref'], os.environ['GITHUB_RUN_ID'],
-              os.environ['MERGE_METHOD'], lines('MERGE_CHECKS'), int(os.environ['MERGE_MAX_LINES']), lines('MERGE_BY_HAND'),
-              os.environ['MERGE_HOLD_LABEL'], float(os.environ['MERGE_PATIENCE']))
-        said = 'Merged.'
+        if only_wait:
+            wait(repo, commit, run, {name for _, name in named(checks)}, lambda: in_the_way(repo, number, commit, base, hold), patience)
+            said = 'Every check has passed.'
+        else:
+            merge(repo, number, commit, base, run, os.environ['MERGE_METHOD'], checks, int(os.environ['MERGE_MAX_LINES']),
+                  lines('MERGE_BY_HAND'), hold, patience)
+            said = 'Merged.'
     except Leave as e:
-        said = 'Left open. %s' % e
-        print('::notice title=Left open::%s' % e)
+        done, title = False, 'Not reviewed' if only_wait else 'Left open'
+        said = '%s. %s' % (title, e)
+        print('::notice title=%s::%s' % (title, e))
     print(said)
+    if only_wait:
+        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+            f.write('ready=%s\n' % str(done).lower())
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
             f.write(said + '\n')
