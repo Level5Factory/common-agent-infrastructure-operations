@@ -1,4 +1,5 @@
 import json
+import subprocess
 
 import pytest
 from conftest import ROOT, hosting, load
@@ -18,7 +19,7 @@ def here(address):
     return 'forge.example' in address
 
 
-def ask(path, method, fields, token):
+def ask(path, method, fields):
     path = path.partition('?')[0].removeprefix('repos/acme/shop')
     if path == '':
         return {'full_name': 'acme/shop', 'private': True, 'default_branch': 'main', 'allow_squash_merge': True}
@@ -58,6 +59,7 @@ def forge(box, monkeypatch, capsys):
     (box.tmp / 'hosts' / 'acme.py').write_text(ACME)
     monkeypatch.setattr(hosting, 'HERE', str(box.tmp / 'hosts'))
     monkeypatch.delenv('CODE_HOST')
+    hosting.say.cache_clear()
     box.sh('git', 'config', 'remote.origin.url', 'https://forge.example/acme/shop.git')
     box.sh('git', 'config', 'url.%s.insteadOf' % box.remote, 'https://forge.example/acme/shop.git')
     base = box.commit('base', **{'AGENTS.md': 'Be kind.\n', 'a.txt': 'one\n'})
@@ -107,6 +109,15 @@ def test_a_host_that_nothing_names_stops_it(box, monkeypatch):
             hosting.ask('repos/example/project')
 
 
+@pytest.mark.parametrize('said, missing', [('Not Found (HTTP 404)', True), ('This issue was deleted (HTTP 410)', True), ('No commit found for SHA: 1234567 (HTTP 422)', True),
+                                           ('Validation Failed (HTTP 422)', False), ('Server Error (HTTP 502)', False), ('', False)])
+def test_no_answer_from_github_is_not_the_same_as_nothing_there(monkeypatch, said, missing):
+    monkeypatch.setattr(subprocess, 'run', lambda command, **_: subprocess.CompletedProcess(command, 1, '', said and 'gh: ' + said))
+    with pytest.raises(hosting.Failed) as why:
+        hosting.load(ROOT + '/hosts/github.py').gh('api', 'x')
+    assert isinstance(why.value, hosting.Missing) is missing
+
+
 @pytest.mark.parametrize('address, known', [
     ('https://github.com/acme/shop.git', True), ('git@github.com:acme/shop.git', True), ('ssh://git@ssh.github.com:443/acme/shop', True),
     ('https://ann:x@GitHub.com/acme/shop', True), ('https://forge.example/github.com/shop', False), ('https://github.com.example/a/b', False), ('', False)])
@@ -117,3 +128,5 @@ def test_github_knows_its_addresses(monkeypatch, address, known):
     assert github.here(address) is known
     monkeypatch.setenv('GH_HOST', 'forge.example')
     assert github.here('https://forge.example/a/b')
+    monkeypatch.setenv('GITHUB_ACTIONS', 'true')
+    assert github.here('')  # a workflow need not have a clone

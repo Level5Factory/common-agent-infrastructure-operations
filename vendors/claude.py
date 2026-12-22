@@ -17,7 +17,8 @@ API = 'https://api.anthropic.com/v1/messages'
 MODEL = 'claude-opus-5-6'
 # Dollars for a million tokens, read and written: https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-22
 PRICES = {'claude-fable-5-2': (8, 40, .2), 'claude-opus-5-6': (4, 20, .2), 'claude-opus-5-5': (4, 20, .2), 'claude-opus-4-8': (5, 25, .5),
-          'claude-sonnet-5-6': (2, 10, .1), 'claude-sonnet-5-5': (2, 10, .1)}
+          'claude-sonnet-5-6': (2, 10, .1), 'claude-sonnet-5-5': (2, 10, .1), 'claude-haiku-5-5': (.1, .5, .01)}
+LARGE = {'claude-haiku-5-5': (100000, (.5, 2.5, .05))}  # above so many tokens to read, the cached ones too, all of a request costs this
 SPENT = 'credit balance is too low'  # https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers
 CACHED = {'cache_control': {'type': 'ephemeral'}}  # what comes up to here costs a quarter more, and next to nothing if it is read again within five minutes
 
@@ -93,7 +94,9 @@ def answer(asked, limit, used, begun):
                 raise NoAnswer('The Claude API broke off its answer.', 20)
     finally:
         used.update({k: used.get(k, 0) + n for k, n in took.items() if n or k in used})
-        read, written, cached = PRICES.get(used['model']) or (None, None, None)  # another model may have answered the time before
+        above, more = LARGE.get(used['model'], (float('inf'), None))  # another model may have answered the time before
+        prices = more if sum(n for k, n in took.items() if k.endswith('input_tokens')) > above else PRICES.get(used['model'])
+        read, written, cached = prices or (None, None, None)
         used['cost_usd'] = None if read is None or used['cost_usd'] is None else round(
             used['cost_usd'] + (took['input_tokens'] * read + took['output_tokens'] * written
                                 + took['cache_creation_input_tokens'] * read * 1.25 + took['cache_read_input_tokens'] * cached) / 1e6, 6)

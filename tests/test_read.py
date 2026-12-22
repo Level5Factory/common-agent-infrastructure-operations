@@ -63,13 +63,13 @@ def test_it_reads_every_text_file_and_opens_one_issue(read):
     assert made['title'] == 'Faults in the code' and made['labels[]'] == 'reading-bugs'
     assert made['body'].endswith(' unfinished -->')  # so that it is read again if the next step fails
     (done,) = read.wrote(R + '/issues/9')
-    assert '- [ ] `a.py:3`: It greets @\u200bsam twice.\n' in done['body'] and re.search(r'<!-- claude-reading: \w{40} \w{16} -->$', done['body'])
+    assert '- [ ] `a.py:3`: It greets @\u200bsam twice.\n' in done['body'] and re.search(r'<!-- reading: \w{40} \w{16} -->$', done['body'])
 
 
 def test_a_long_answer_fits_into_an_issue(read):
     read(*[{**FAULT, 'path': 'a' * 999, 'text': 'b' * 9999}] * 30)
     text = read.wrote()[0]['body']
-    assert len(text) < 65536 and '\n- 5 more' in text and rd.MARK[:20] in text
+    assert len(text) < 65536 and '\n- 5 more' in text and rd.MARK[:13] in text
 
 
 def test_what_is_not_fit_for_the_public_is_not_shown(read, monkeypatch):
@@ -139,9 +139,11 @@ def test_something_new_opens_the_same_issue_again_so_that_no_answer_is_lost(read
     assert read.wrote(R + '/issues/9')[0]['state'] == 'open' and not read.wrote()
 
 
-def test_the_same_commit_is_not_read_twice(read):
+@pytest.mark.parametrize('mark', ['reading', 'claude-reading'])  # the second one is what older versions wrote
+def test_the_same_commit_is_not_read_twice(read, mark):
     read(FAULT)
-    read.box.answer(ISSUES, [{'number': 9, 'state': 'open', 'html_url': 'https://example.com/issues/9', 'body': read.wrote(R + '/issues/9')[0]['body']}])
+    body = read.wrote(R + '/issues/9')[0]['body'].replace('<!-- reading: ', '<!-- %s: ' % mark)
+    read.box.answer(ISSUES, [{'number': 9, 'state': 'open', 'html_url': 'https://example.com/issues/9', 'body': body}])
     read.box.answer(R + '/issues/9/comments?per_page=100&page=1', [])
     assert 'read already' in read(FAULT) and read.asked is None
 
@@ -172,7 +174,7 @@ def test_several_questions_share_the_files_in_the_cache(read, monkeypatch):
         same.append({**asked, 'files': asked['files'][:asked['same']], 'question': ''})
     assert same[0] == same[1] and read.all[0] != read.all[1]
     assert json.loads((read.box.tmp / 'output').read_text().split('usage=')[1]) == {
-        'model': rd.asking.vendor('claude').MODEL, 'paid_by': 'api', 'output_tokens': 200, 'input_tokens': 2000, 'cost_usd': 0.012}
+        'vendor': 'claude', 'model': rd.asking.vendor('claude').MODEL, 'paid_by': 'api', 'output_tokens': 200, 'input_tokens': 2000, 'cost_usd': 0.012}
 
 
 @pytest.mark.parametrize('why', [rd.asking.NoAnswer('down (500)'), ValueError('a line of the answer is cut')])
