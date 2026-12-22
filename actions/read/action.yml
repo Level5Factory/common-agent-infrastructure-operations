@@ -25,6 +25,9 @@ inputs:
   max-tokens:
     description: How many tokens each question may read and write. An answer can take 64,000 of them, and nobody is asked unless that many are left.
     default: "300000"
+  private-terms:
+    description: Words that must not become public, one on each line, from a secret. What a reading finds in a public repository is not shown if it holds one. docs/leaks.md has the form. Without this, only keys and tokens are looked for.
+    default: ""
   show-usage:
     description: "Where to show the tokens and the cost in the log: in `private` repositories, `always` or `never`."
     default: private
@@ -50,5 +53,6 @@ runs:
         EFFORT: ${{ inputs.effort }}
         MAX_TOKENS: ${{ inputs.max-tokens }}
         SHOW_USAGE: ${{ inputs.show-usage }}
+        PRIVATE_TERMS: ${{ inputs.private-terms }}
         SCRIPT: ${{ github.action_path }}/read.py
       run: python3 "$SCRIPT"

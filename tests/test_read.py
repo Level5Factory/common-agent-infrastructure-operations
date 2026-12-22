@@ -72,6 +72,16 @@ def test_a_long_answer_fits_into_an_issue(read):
     assert len(text) < 65536 and '\n- 5 more' in text and rd.MARK[:20] in text
 
 
+def test_what_is_not_fit_for_the_public_is_not_shown(read, monkeypatch):
+    monkeypatch.setenv('PRIVATE_TERMS', '# private\nBlue Heron\n')
+    said = read({**FAULT, 'text': 'It greets the blue heron.'}, FAULT)
+    (done,) = read.wrote(R + '/issues/9')
+    assert done['state'] == 'open' and done['body'].startswith('It found 2 things in ') and 'heron' not in said + str(read.wrote()) + done['body']
+    read.box.answer(R, {'private': True})
+    read({**FAULT, 'text': 'It greets the blue heron.'})
+    assert 'blue heron' in read.wrote(R + '/issues/9')[-1]['body']
+
+
 def test_a_clean_repository_is_not_read_twice_either(read):
     assert '0 findings' in read()
     assert read.wrote()[0]['labels[]'] == 'reading-bugs' and read.wrote(R + '/issues/9')[0]['state'] == 'closed'
@@ -142,6 +152,12 @@ def test_the_same_commit_is_not_read_twice(read):
 def test_a_used_up_credit_is_no_failure_and_everything_else_is(read, why, status, said):
     assert said in read(why=why, status=status) and not read.wrote()
     assert json.loads((read.box.tmp / 'output').read_text().split('usage=')[1])['input_tokens'] == 1000
+
+
+def test_a_reason_that_is_not_fit_for_the_public_is_not_shown(read, monkeypatch):
+    monkeypatch.setenv('PRIVATE_TERMS', 'Blue Heron')
+    said = read(why='No blue heron (500)', status=1)
+    assert 'not cleared for the public' in said and 'heron' not in said
 
 
 def test_several_questions_share_the_files_in_the_cache(read, monkeypatch):

@@ -16,14 +16,15 @@
     CAREFUL_MODEL, CAREFUL_EFFORT                         the same for a change that needs special care, if they are to differ (prepare)
     LIGHT, LIGHT_MODEL, LIGHT_EFFORT                      patterns of files that are easy to review, and the same for a change to only those (prepare)
     API_KEY, MAX_TOKENS                                   the key, and how many tokens a review may read and write (ask)
-    REVIEW, DIGEST                                        the answer, as JSON, and what `prepare` calls this material (publish)
-    REASON                                                why there is no answer (publish)
+    DIGEST                                                what `prepare` calls this material (publish)
+    PRIVATE_TERMS                                         words that must not become public, as docs/leaks.md has them (publish)
     SHOW_USAGE                                            whether to show the tokens and the cost: private, always or never (publish)
     LOG                                                   the file in which Claude Code kept what happened (publish)
     GH_TOKEN                                              reads issues and earlier reviews (prepare), writes a review (publish)
 
 The output `verdict` is `none` when there is no key, and otherwise `approve` or `changes`.  An answer that is missing or that
 contradicts itself never counts as an approval.  Once a review has asked for changes, the same material is not reviewed again.
+The answer, or the reason why there is none, goes from `ask` to `publish` in a file, because GitHub shows in the log what goes from step to step in any other way.
 """
 import collections
 import fnmatch
@@ -35,10 +36,11 @@ import re
 import subprocess
 import sys
 
-for near in (('..', 'merge'), ('..', '..', 'vendors'), ('..', '..', 'hosts')):
+for near in (('..', 'merge'), ('..', '..', 'vendors'), ('..', '..', 'hosts'), ('..', '..', 'tools')):
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), *near))
 import asking  # noqa: E402
 import hosting  # noqa: E402
+import leaks  # noqa: E402
 from merge import BY_HAND, for_a_person  # noqa: E402
 
 FOLDER = '.review'
@@ -54,7 +56,8 @@ INSTEAD = 'Or have this commit reviewed in a session of an agent: ' \
           'https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/land.md'
 BOT = 'github-actions[bot]'  # who a review posted with GitHub's own token is from
 MARK = 'claude-review'  # the last line of a review names it, and then the verdict and what was reviewed
-USAGE = os.path.join(FOLDER, 'usage.json')
+USAGE, REVIEW = os.path.join(FOLDER, 'usage.json'), os.path.join(FOLDER, 'answer.json')
+HIDDEN = 'hidden'  # the last word in the mark, where the reasons of a review are not shown
 
 # what a review looks at, one after the other
 AREAS = {'correctness': 'it does what its title, its description and the spec say, and nothing that they leave out',
@@ -413,13 +416,16 @@ def ask():
              'model': os.environ.get('MODEL') or who.MODEL, 'effort': os.environ['EFFORT'], 'most': max(MOST, min(2 * MOST, limit // 4))}
     used = asking.unused(asked)
     try:
-        output('review', json.dumps(asking.answered(who, asked, limit, used)))
+        answer = asking.answered(who, asked, limit, used)
     except asking.NoAnswer as e:
-        output('reason', quiet(str(e))[:500])
-        sys.exit(1)
+        answer = {'failed': quiet(str(e))[:500]}
     finally:
         with open(USAGE, 'w', encoding='utf-8') as f:
             json.dump(used, f)
+    with open(REVIEW, 'w', encoding='utf-8') as f:
+        json.dump(answer, f)
+    if 'failed' in answer:
+        sys.exit(1)
 
 
 def quiet(text):
@@ -427,7 +433,32 @@ def quiet(text):
     return ' '.join(text.split()).replace('@', '@\u200b').replace('<!--', '<\u200b!--')
 
 
+def private():
+    """Whether the repository is, where this runs."""
+    with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as f:
+        return json.load(f)['repository']['private']
+
+
+def fit(text):
+    """Whether what a model wrote may go to a public repository and its logs.  Nobody is told what is wrong with it, because that would be the leak."""
+    terms = os.environ.get('PRIVATE_TERMS') or ''
+    if not terms.strip():
+        print('::notice title=Leak guard::There is no list of private terms here, so what a model writes is only searched for keys and tokens. See docs/leaks.md.')
+    try:
+        return not leaks.unfit(text, [leaks.List(1, None, terms.encode())] if terms.strip() else [])
+    except Exception:  # whatever it is, nothing goes out unchecked
+        return False
+
+
+def cleared(text, public):
+    """Why something failed, as the log may say it.  A vendor or a code host wrote it, or a model."""
+    return text if not public or fit(text) else 'it is not shown, because it was not cleared for the public.'
+
+
 def comment(verdict, review):
+    """The text of a review, or only its verdict where `review` is None."""
+    if review is None:
+        return '**Review: %s.** The rest of this review is not shown, because it was not cleared for the public.' % ('approved' if verdict == 'approve' else 'changes needed')
     lines = ['**Review: %s.** %s' % ('approved' if verdict == 'approve' else 'changes needed', quiet(review['summary']))]
     for severity, title in (('blocking', 'To fix before this can merge'), ('minor', 'Worth a look, but not in the way')):
         found = [f for f in review['findings'] if f['severity'] == severity]
@@ -477,9 +508,7 @@ def report():
     if took is None:
         return []
     output('usage', json.dumps(took))
-    with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as f:
-        private = json.load(f)['repository']['private']
-    if show != 'always' and not (show == 'private' and private):
+    if show != 'always' and not (show == 'private' and private()):
         return []
     print(bill(took))
     if os.environ.get('GITHUB_STEP_SUMMARY'):
@@ -488,22 +517,37 @@ def report():
     return ['', bill(took), '', '<!-- claude-usage: %s -->' % json.dumps(took)]
 
 
+def answered():
+    """What the reviewer answered: Claude Code keeps it in its log, and `ask` in a file."""
+    if os.environ.get('LOG'):
+        return last_words().get('structured_output')
+    if not os.path.exists(REVIEW):
+        return None
+    with open(REVIEW, encoding='utf-8') as f:
+        return json.load(f)
+
+
 def publish():
-    pull = pull_request()
-    costs = report()
+    pull, public = pull_request(), not private()
+    costs, review = report(), None
     try:
-        review = json.loads(os.environ.get('REVIEW') or 'null')
+        review = answered()
         approved = review['verdict'] == 'approve' and not [f for f in review['findings'] if f['severity'] == 'blocking']
         verdict = 'approve' if approved else 'changes'
         text = comment(verdict, review)
     except (ValueError, TypeError, KeyError):
         output('verdict', 'changes')
         end = last_words()
-        failed = quiet(str(end.get('result') or ''))[:300] if end.get('is_error') is True else None
+        failed = review['failed'] if isinstance(review, dict) and 'failed' in review else \
+            quiet(str(end.get('result') or ''))[:300] if end.get('is_error') is True else None
         sys.exit('::error title=Not reviewed::The review gave no answer that can be used, so this does not count as approved. '
-                 'Run the job again once that is solved. %s The reason: %s' % (INSTEAD, os.environ.get('REASON') or failed or 'see the log of the step before.'))
+                 'Run the job again once that is solved. %s The reason: %s' % (INSTEAD, cleared(failed, public) if failed else 'see the log of the step before.'))
+    mark = [verdict, os.environ['DIGEST']]
+    if public and not fit(text):
+        text = comment(verdict, None) + (' To learn what it asks for, have this commit reviewed in a session of an agent: ' + INSTEAD.split()[-1]) * (not approved)
+        mark.append(HIDDEN)
     print(text)
-    text = '\n'.join([text, *costs, '', '<!-- %s: %s %s -->' % (MARK, verdict, os.environ['DIGEST'])])
+    text = '\n'.join([text, *costs, '', '<!-- %s: %s -->' % (MARK, ' '.join(mark))])
     output('verdict', verdict)
     try:
         hosting.ask('repos/%s/pulls/%d/reviews' % (os.environ['GITHUB_REPOSITORY'], pull['number']), event='COMMENT', commit_id=pull['head']['sha'], body=text)

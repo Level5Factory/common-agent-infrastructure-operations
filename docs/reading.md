@@ -15,6 +15,7 @@ It runs once a week, or when you press the button on the Actions page. In a publ
 - **Each question has one issue for good.** Each reading brings that issue up to date with the newest commit. What was mended goes, the issue closes when nothing is left, and it opens again when something new is found. It also says which commit was read, so the same one is not read twice, unless somebody answered in the meantime. That is why there is a closed issue even if nothing was ever found.
 - **Answer in a comment if a finding is wrong**, and name the finding. Each later reading gets the answers of people who belong to the repository, and leaves such a finding out. Closing the issue alone says nothing.
 - **A public issue does not say how to attack.** A finding that an attacker could use only names the place.
+- **An issue in a public repository is searched first.** If the [leak guard](review-and-merge.md#what-a-review-may-say-in-public) finds something in it, or could not check it, the issue only says how many things were found. An agent's session can then read the repository itself.
 - **A question that fails does not stop the others.** What goes wrong before anything is asked, such as a wrong name under `task`, stops all of them.
 - **A used up credit is no failure.** The run then ends with a warning and reads nothing. Every other error fails.
 
@@ -31,6 +32,7 @@ It changes no file. Check a finding against the code before you mend it, because
 | `model` | `claude-opus-5-6`, as in the [reviews](review-and-merge.md) | The full name of the model |
 | `effort` | `high` | How hard the model thinks, from `low` to `max`. More finds more, and costs more |
 | `max-tokens` | `300000` | How many tokens each question may read and write. A repository that needs more is not read, and the run says so |
+| `private-terms` | none | Words that must not become public, from a secret. [The leak guard](review-and-merge.md#what-a-review-may-say-in-public) looks for them in each issue |
 | `show-usage` | `private` | Where the log shows the tokens and the cost: in `private` repositories, `always` or `never` |
 | `token` | GitHub's own | A token that may write issues |
 

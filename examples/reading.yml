@@ -31,6 +31,7 @@ jobs:
         with:
           vendor: claude # whose key the next line gives
           api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          private-terms: ${{ secrets.PRIVATE_TERMS }} # what must not become public: docs/leaks.md
           task: | # in one step, because the second question then finds the files in the cache
             bugs
             docs

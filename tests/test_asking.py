@@ -68,21 +68,22 @@ def vendors(pull, monkeypatch):  # noqa: F811
         rv.prepare()
         (pull.tmp / 'output').write_text('')
         rv.ask()
-        return pull.output()
+        assert not pull.output()  # what goes there, GitHub shows in the log
+        return (pull.clone / rv.REVIEW).read_text()
     return review
 
 
 def test_another_model_can_review(vendors, pull):  # noqa: F811
     acme = asking.vendor('acme')
     acme.answers.append(json.dumps(FINE))
-    assert vendors('acme') == 'review=%s\n' % json.dumps(FINE)
+    assert vendors('acme') == json.dumps(FINE)
     (asked, key), = acme.seen
     assert dict(asked['files'])['changes.diff'].count('+two') == 1 and asked['model'] == 'acme-1' and asked['form'] == rv.ANSWER and key == 'key'
     assert took(pull) == {'model': 'acme-1-turbo', 'paid_by': 'api', 'input_tokens': 30000, 'output_tokens': 5, 'cost_usd': None}
 
 
 def test_an_agent_can_review_and_the_run_says_what_it_does_without(vendors, capsys):
-    assert json.loads(vendors('helper')[len('review='):]) == {**FINE, 'summary': 'It says two 1 time.'}
+    assert json.loads(vendors('helper')) == {**FINE, 'summary': 'It says two 1 time.'}
     said = capsys.readouterr().out
     assert all('nothing for `%s`. %s' % one in said for one in asking.WITHOUT.items())
 
@@ -93,11 +94,11 @@ def test_an_agent_can_review_and_the_run_says_what_it_does_without(vendors, caps
 def test_an_answer_of_another_form_never_counts_whoever_gives_it(vendors, pull, answer):  # noqa: F811
     acme = asking.vendor('acme')
     acme.answers += [answer, json.dumps(FINE)]
-    assert vendors('acme') == 'review=%s\n' % json.dumps(FINE) and not acme.answers  # it was asked again
+    assert vendors('acme') == json.dumps(FINE) and not acme.answers  # it was asked again
     acme.answers += [answer] * 3
     with pytest.raises(SystemExit):
         vendors('acme')
-    assert pull.output().startswith('reason=The answer') and len(acme.answers) == 1  # there were no tokens left for a third time
+    assert json.loads((pull.clone / rv.REVIEW).read_text())['failed'].startswith('The answer') and len(acme.answers) == 1  # there were no tokens left for a third time
 
 
 def test_an_answer_that_finds_something_counts():
