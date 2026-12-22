@@ -67,7 +67,7 @@ def test_the_guide_names_every_setting_of_these_actions(action, guide):
     inputs = yaml.safe_load(read('%s/actions/%s/action.yml' % (ROOT, action)))['inputs']
     guide = read('%s/docs/%s.md' % (ROOT, guide))
     secrets = {'claude-code-oauth-token': 'CLAUDE_CODE_OAUTH_TOKEN', 'anthropic-api-key': 'ANTHROPIC_API_KEY',
-               'github-token': 'BILLING_TOKEN', 'anthropic-admin-key': 'ANTHROPIC_ADMIN_KEY', 'settings': '.github/budgets.toml'}
+               'settings': '.github/budgets.toml'}
     assert not [name for name in inputs if '`%s`' % secrets.get(name, name) not in guide]
 
 

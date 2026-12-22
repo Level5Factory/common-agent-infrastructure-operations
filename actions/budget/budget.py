@@ -1,34 +1,38 @@
 #!/usr/bin/env python3
-"""How much of each allowance is used, what the whole period would take at this pace, and where most of it went.
+"""What GitHub Actions and Claude's reviews used, where it went, and whether the pace fits a budget.  It needs no key.
 
     budget.py [<settings>]     .github/budgets.toml unless named (docs/budget.md)
 
-    GH_TOKEN              reads the organization's billing, for a budget with the source `github-actions`
-    OWN_TOKEN             reads the repository that the workflow is in, to see whether it is private
-    ANTHROPIC_ADMIN_KEY   reads the cost report of the Claude API, for a budget with the source `claude-api`
+    GH_TOKEN      reads the runs, the jobs and the pull requests of the repositories.  The token of a workflow can do so for its own
+    OWN_TOKEN     reads the repository that the workflow is in, to see whether it is private
 
-It makes one request for each budget, and one for each repository of the organization that ran something.  It ends with 1 if a
-budget needs a look or could not be read.  In a workflow of a public repository it refuses to run, because anybody could read
-the answer.  Python 3.11 or later and gh.
+The figures are estimates: the times of the jobs at GitHub's list prices, and what the reviews of actions/review say that they took.
+It ends with 1 if a budget needs a look or something could not be read.  In a workflow of a public repository it refuses to run,
+because anybody could read the answer.  Python 3.11 or later and gh.
 """
 import calendar
 import collections
+import concurrent.futures
 import datetime
-import http.client
 import json
+import math
 import os
+import re
 import subprocess
 import sys
 import tomllib
-import urllib.error
-import urllib.parse
-import urllib.request
 
-API = 'https://api.anthropic.com/v1/organizations/analytics/cost'
 UTC = datetime.timezone.utc
 TOP = {'warn_at': 80, 'budget': []}
-NEEDED = {'name': str, 'source': str, 'limit': (int, float)}
-SOURCES = {'github-actions': {'owner': str}, 'claude-api': {'renews_on': int, 'workspaces': list}}
+NEEDED = {'name': str, 'source': str}
+OPTIONAL = {'repositories': list, 'limit': (int, float)}
+SOURCES = {'github-actions': {'sample': int, 'prices': dict}, 'claude-reviews': {'renews_on': int, 'reviewer': str}}
+PRICES = [(r'ubuntu-slim', 0.002), (r'ubuntu-(latest|[\d.]+)', 0.006), (r'ubuntu-[\d.]+-arm', 0.005),  # dollars a minute, December 2026
+          (r'windows-(latest|\d+)(-[\w-]+)?', 0.010), (r'macos-(latest|\d+)(-intel)?', 0.062)]
+FREE = ('dynamic/pages/', 'dynamic/dependabot/')  # GitHub's own workflows that cost nothing
+USAGE = re.compile(r'^<!-- claude-usage: (\{.*\}) -->$', re.M)
+ROWS = 15  # in each table of details
+AT_ONCE = 5
 
 
 class Failed(Exception):
@@ -39,19 +43,24 @@ def settings(path):
     try:
         with open(path, 'rb') as f:
             got = {**TOP, **tomllib.load(f)}
-    except (OSError, tomllib.TOMLDecodeError) as e:
+    except (OSError, ValueError) as e:
         raise Failed('%s: %s' % (path, e))
-    if set(got) != set(TOP) or not got['budget'] or not isinstance(got['budget'], list) or not isinstance(got['warn_at'], (int, float)):
+    if (set(got) != set(TOP) or not isinstance(got['warn_at'], (int, float)) or not isinstance(got['budget'], list)
+            or not got['budget'] or not all(isinstance(b, dict) for b in got['budget'])):
         raise Failed('%s needs at least one [[budget]], and takes nothing else but warn_at.' % path)
     for b in got['budget']:
-        known = {**NEEDED, **SOURCES.get(b.get('source'), {})}
+        source = b.get('source')
+        if not isinstance(source, str) or source not in SOURCES:
+            raise Failed('%s: the source of the budget %r must be one of %s.' % (path, b.get('name'), ', '.join(SOURCES)))
+        known = {**NEEDED, **OPTIONAL, **SOURCES[source]}
         wrong = [k for k in NEEDED if k not in b] + [k for k, v in b.items() if not isinstance(v, known.get(k, ()))]
-        if b.get('source') not in SOURCES:
-            wrong.append('source')
-        elif b['source'] == 'github-actions' and 'owner' not in b:
-            wrong.append('owner')
-        if wrong or not 1 <= b.get('renews_on', 1) <= 31 or b['limit'] <= 0:
-            raise Failed('%s: the budget %r lacks or misuses %s.' % (path, b.get('name'), ', '.join(wrong) or 'renews_on or limit'))
+        if not wrong:
+            wrong = [k for k, bad in (
+                ('limit', b.get('limit', 1) <= 0), ('renews_on', not 1 <= b.get('renews_on', 1) <= 31), ('sample', b.get('sample', 1) < 0),
+                ('prices', not all(isinstance(p, (int, float)) and p >= 0 for p in b.get('prices', {}).values())),
+                ('repositories', not all(isinstance(r, str) and re.fullmatch(r'[\w.-]+/[\w.-]+', r) for r in b.get('repositories', [])))) if bad]
+        if wrong:
+            raise Failed('%s: the budget %r lacks or misuses %s.' % (path, b.get('name'), ', '.join(wrong)))
     return got
 
 
@@ -68,81 +77,212 @@ def period(now, day):
 
 
 def github(path, **env):
-    done = subprocess.run(['gh', 'api', path], capture_output=True, text=True, env={**os.environ, **env})
+    try:
+        done = subprocess.run(['gh', 'api', path], capture_output=True, text=True, env={**os.environ, **env})
+    except OSError as e:
+        raise Failed('gh cannot be started: %s' % e)
     if done.returncode:
         raise Failed(done.stderr.strip() or 'gh gave no reason')
     return json.loads(done.stdout)
 
 
-def github_actions(budget, start):
-    """Dollars of Actions minutes by repository, at list price.  Public repositories are left out, because they use up nothing."""
-    owner = budget['owner']
-    used = collections.Counter()
-    for item in github('organizations/%s/settings/billing/usage?year=%d&month=%d' % (owner, start.year, start.month)).get('usageItems', []):
-        if item['product'].lower() == 'actions' and item['unitType'].lower() == 'minutes':
-            used[(item.get('repositoryName') or '').split('/')[-1]] += item['grossAmount']
-    for name in list(filter(None, used)):
+def pages(path, key=None):
+    """Everything in a list of GitHub, one page after another, so that a caller that has enough stops the reading."""
+    page = 1
+    while True:
+        got = github('%s%sper_page=100&page=%d' % (path, '&' if '?' in path else '?', page))
+        part = got[key] if key else got
+        yield from part
+        if len(part) < 100:
+            return
+        page += 1
+
+
+def when(text):
+    return datetime.datetime.fromisoformat(text)
+
+
+def money(dollars):
+    return '$%.2f' % dollars
+
+
+def share(part, whole):
+    return '%d%%' % round(100 * part / whole)
+
+
+def price(labels, own):
+    """Dollars a minute for the runner with these labels, or None if that is not known."""
+    labels = [label.lower() for label in labels]
+    for label in labels:
+        if label in own:
+            return own[label]
+    if 'self-hosted' in labels:
+        return 0
+    return next((dollars for label in labels for pattern, dollars in PRICES if re.fullmatch(pattern, label)), None)
+
+
+def each(repositories, read):
+    """Let `read` work on each repository.  Returns the notes on those that failed: one of them must not hide the others."""
+    failed = []
+    for repository in repositories:
         try:
-            if not github('repos/%s/%s' % (owner, name))['private']:
-                del used[name]
-        except Failed:
-            pass  # one that the token cannot see, or that is gone, counts: too much is safer than too little
-    return used, None
+            read(repository)
+        except Failed as e:
+            failed.append('**%s could not be read in full, so the figures are too low:** %s' % (repository, str(e)[:200]))
+    return failed
 
 
-def claude_api(budget, start):
-    """Dollars by model, before any credit is applied, and when the report was last brought up to date."""
-    key = os.environ.get('ANTHROPIC_ADMIN_KEY', '').strip()
-    if len(key.split()) != 1:  # a header with a line break in it fails with an error that shows the key
-        raise Failed('ANTHROPIC_ADMIN_KEY is not set, or has a space or a line break in it')
-    query = [('starting_at', start.strftime('%Y-%m-%dT%H:%M:%SZ')), ('group_by[]', 'model'), ('limit', '1000'),
-             *(('workspace_ids[]', w) for w in budget.get('workspaces', []))]
-    request = urllib.request.Request('%s?%s' % (API, urllib.parse.urlencode(query)), headers={
-        'anthropic-version': '2026-10-21', 'anthropic-beta': 'analytics-usage-cost-2026-08-24', 'x-api-key': key})
-    try:
-        with urllib.request.urlopen(request, timeout=60) as answer:  # nosec B310 - the address is always API, which is https
-            got = json.load(answer)
-    except urllib.error.HTTPError as e:
-        raise Failed('the Claude API answered %d %s' % (e.code, e.reason))
-    except (OSError, http.client.HTTPException) as e:
-        raise Failed('the Claude API could not be read: %s' % e)
-    if not got['data_refreshed_at']:
-        raise Failed('the cost report holds nothing for this period yet')
-    if got['has_more']:
-        raise Failed('the cost report has more than one page, so its sum would be too low')
-    used = collections.Counter()
-    for row in got['data']:
-        used[row['group']['model'] or 'other'] += float(row['cost']['amount']) / 100  # it comes in cents
-    return used, datetime.datetime.fromisoformat(got['data_refreshed_at'])
+def github_actions(budget, repositories, start):
+    """GitHub bills each job that got a runner, also of a run that was repeated, and rounds each up to a whole minute."""
+    own = {label.lower(): dollars for label, dollars in budget.get('prices', {}).items()}
+    most = budget.get('sample', 20)
+    rows, days, totals = collections.defaultdict(collections.Counter), collections.Counter(), collections.Counter()
+    unpriced, notes = set(), []
+
+    def cost(repository, run):
+        took = collections.Counter()
+        for job in pages('repos/%s/actions/runs/%d/jobs?filter=all' % (repository, run['id']), 'jobs'):
+            if not job['runner_name'] or not job['completed_at']:
+                continue
+            ran = max((when(job['completed_at']) - when(job['started_at'])).total_seconds() / 60, 0)
+            minutes, dollars = max(math.ceil(ran), 1), price(job['labels'], own)
+            if dollars is None:
+                unpriced.add(' + '.join(job['labels']) or 'without a label')
+            took.update(jobs=1, minutes=minutes, dollars=minutes * (dollars or 0), rounding=(minutes - ran) * (dollars or 0))
+        return took
+
+    def read(repository):
+        if not github('repos/' + repository)['private']:
+            notes.append('%s is public, so GitHub\'s standard runners cost nothing there.' % repository)
+            return
+        kinds = collections.defaultdict(dict)  # by number, because a run can move to the next page while the pages are read
+        for run in pages('repos/%s/actions/runs' % repository, 'workflow_runs'):
+            if when(run['created_at']) < start:
+                break
+            if run['status'] == 'completed' and run['conclusion'] != 'skipped' and not run['path'].startswith(FREE):
+                kinds[run['name'] or run['path'], run['event'], run['conclusion']][run['id']] = run
+        for (workflow, event, outcome), runs in kinds.items():
+            runs = list(runs.values())
+            some = runs if not most or len(runs) <= most else [runs[i * len(runs) // most] for i in range(most)]
+            with concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
+                known = dict(zip([run['id'] for run in some], pool.map(lambda run: cost(repository, run), some)))
+            sums = sum(known.values(), collections.Counter())
+            average = {k: n / len(some) for k, n in sums.items()}
+            for run in runs:
+                took = known.get(run['id'], average)
+                rows[repository, workflow, event].update({'runs': 1, **took})
+                totals.update({'runs': 1, **took})
+                days[run['created_at'][:10]] += took.get('dollars', 0)
+                if outcome != 'success':
+                    totals['lost'] += took.get('dollars', 0)
+            totals['read'] += len(some)
+
+    failed = each(repositories, read)
+    used = totals['dollars']
+    if totals['read'] < totals['runs']:
+        notes.append('%d of %d runs were read job by job. The others count as the average of their kind.' % (totals['read'], totals['runs']))
+    if used:
+        day, dollars = days.most_common(1)[0]
+        notes.append('Rounding each job up to a whole minute made %s of the cost, and runs that did not succeed made %s. The day with the most was %s, with %s.' % (
+            share(totals['rounding'], used), share(totals['lost'], used), day, money(dollars)))
+    if unpriced:
+        notes.append('**No price is known for these runners, so they count as nothing:** %s. Add them to `prices`.' % ', '.join(sorted(unpriced)))
+    table = [[*names, *('%d' % round(row[k]) for k in ('runs', 'jobs', 'minutes')), row['dollars']]
+             for names, row in sorted(rows.items(), key=lambda r: (-r[1]['dollars'], r[0]))]
+    return used, ['Repository', 'Workflow', 'Event', 'Runs', 'Jobs', 'Minutes', 'Cost'], table, failed, notes
 
 
-def line(budget, warn_at, now):
-    """The row of the table for one budget, and whether it needs a look."""
+def claude_reviews(budget, repositories, start):
+    """What the reviews say about themselves.  One that says nothing counts as the average of those that do."""
+    reviewer = budget.get('reviewer', 'github-actions[bot]')
+    rows, silent = collections.defaultdict(collections.Counter), collections.Counter()
+
+    def look(repository, pull):
+        for review in pages('repos/%s/pulls/%d/reviews' % (repository, pull['number'])):
+            body = (review['body'] or '').replace('\r', '')
+            if (review['user'] or {}).get('login') != reviewer or not review.get('submitted_at') or when(review['submitted_at']) < start:
+                continue
+            said = USAGE.findall(body)
+            took = json.loads(said[-1]) if said else {}
+            if took.get('cost_usd') is not None:
+                read = sum(n for k, n in took.items() if k.endswith('input_tokens'))
+                yield (took['model'], took['paid_by']), {'reviews': 1, 'read': read, 'written': took['output_tokens'], 'dollars': took['cost_usd']}
+            elif said or body.startswith('**Review: '):
+                yield None, {'reviews': 1}
+
+    def read(repository):
+        recent = []
+        for pull in pages('repos/%s/pulls?state=all&sort=updated&direction=desc' % repository):
+            if when(pull['updated_at']) < start:
+                break
+            recent.append(pull)
+        with concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
+            for found in pool.map(lambda pull: list(look(repository, pull)), recent):
+                for who, took in found:
+                    if who:
+                        rows[(repository, *who)].update(took)
+                    else:
+                        silent[repository] += 1
+
+    failed = each(repositories, read)
+    paid = sum((row for (_, _, payer), row in rows.items() if payer == 'api'), collections.Counter())
+    used, notes = paid['dollars'], []
+    if silent:
+        used = used + used / paid['reviews'] * silent.total() if paid else None
+        notes.append('Reviews that do not say what they took: %s. %s' % (', '.join('%s %d' % found for found in sorted(silent.items())),
+                                                                         'They count as the average of the others.' if paid else 'None does, so the cost is not known.'))
+    if any(payer != 'api' for _, _, payer in rows):
+        notes.append('What a subscription paid is shown at the prices of the API, and does not count here.')
+    table = [[repository, model, payer, *('{:,}'.format(row[k]) for k in ('reviews', 'read', 'written')), row['dollars']]
+             for (repository, model, payer), row in sorted(rows.items(), key=lambda r: (-r[1]['dollars'], r[0]))]
+    return used, ['Repository', 'Model', 'Paid by', 'Reviews', 'Tokens read', 'Tokens written', 'Cost'], table, failed, notes
+
+
+def report(budget, warn_at, now):
+    """The row for one budget, the lines with its details, and whether it needs a look."""
     start, end = period(now, budget.get('renews_on', 1))
-    read = {'github-actions': github_actions, 'claude-api': claude_api}[budget['source']]
+    read = {'github-actions': github_actions, 'claude-reviews': claude_reviews}[budget['source']]
+    repositories = budget.get('repositories') or [r for r in [os.environ.get('GITHUB_REPOSITORY')] if r]
     try:
-        parts, upto = read(budget, start)
+        if not repositories:
+            raise Failed('outside a workflow, the settings must name its repositories')
+        used, head, rows, failed, notes = read(budget, repositories, start)
     except Failed as e:
-        return [budget['name'], 'not read: %s' % e, '', '', '', ''], True
+        return [budget['name'], 'not read: %s' % str(e)[:200], '', '', ''], [], True
     except (ValueError, KeyError, TypeError, AttributeError) as e:
-        return [budget['name'], 'not read: the answer has another form than expected (%s)' % type(e).__name__, '', '', '', ''], True
-    used, limit = sum(parts.values()), budget['limit']
-    days = max(((upto or now) - start).total_seconds() / 86400, 1)  # what is not in the report yet must not slow the pace
+        return [budget['name'], 'not read: the answer has another form than expected (%s)' % type(e).__name__, '', '', ''], [], True
+    if len(rows) > ROWS:
+        notes.append('%d more rows, with %s in all, are left out.' % (len(rows) - ROWS + 1, money(sum(row[-1] for row in rows[ROWS - 1:]))))
+        rows = rows[:ROWS - 1]
+    rows = [[*row[:-1], money(row[-1])] for row in rows]
+    details = ['', '**%s** since %s' % (budget['name'], start.strftime('%Y-%m-%d')), '', *(markdown([head, *rows]) + [''] if rows else []),
+               *('- ' + ' '.join(note.split()) for note in failed + notes)]
+    limit, days = budget.get('limit'), max((now - start).total_seconds() / 86400, 1)
+    if used is None:
+        return [budget['name'], 'not known', '', end.strftime('%Y-%m-%d'), 'not known'], details, bool(failed)
     pace = used / days * max((end - start).total_seconds() / 86400, days)
-    state = 'used up' if used >= limit else 'slow down' if used >= limit * warn_at / 100 or pace > limit else 'fine'
-    most = ', '.join('%s $%.2f' % (name or 'other', dollars) for name, dollars in parts.most_common(3) if dollars >= 0.005)
-    return [budget['name'], '$%.2f of $%.2f (%d%%)' % (used, limit, 100 * used / limit), '$%.2f' % pace, end.strftime('%Y-%m-%d'),
-            state, most + (upto.strftime(' (as of %Y-%m-%d %H:%M UTC)') if upto else '')], state != 'fine'
+    said, state = money(used), 'no limit set'
+    if limit:
+        said += ' of %s (%d%%)' % (money(limit), 100 * used / limit)
+        state = 'used up' if used >= limit else 'slow down' if used >= limit * warn_at / 100 or pace > limit else 'fine'
+    return ([budget['name'], ('at least ' if failed else 'about ') + said, money(pace), end.strftime('%Y-%m-%d'), state], details,
+            bool(failed) or state in ('used up', 'slow down'))
+
+
+def markdown(rows):
+    lines = ['| %s |' % ' | '.join(' '.join(cell.split()).replace('|', '/') for cell in row) for row in rows]
+    return [lines[0], '|' + ' --- |' * len(rows[0]), *lines[1:]]
 
 
 def public():
-    """Whether this is a workflow whose log anybody can read.  One that cannot find out counts as public."""
+    """Why this may not run here, or None: anybody can read the log of a public repository's workflow."""
     if os.environ.get('GITHUB_ACTIONS') != 'true':
-        return False
+        return None
     try:
-        return github('repos/' + os.environ['GITHUB_REPOSITORY'], GH_TOKEN=os.environ.get('OWN_TOKEN', ''))['private'] is not True
-    except (Failed, KeyError, ValueError):
-        return True
+        private = github('repos/' + os.environ['GITHUB_REPOSITORY'], GH_TOKEN=os.environ.get('OWN_TOKEN', ''))['private']
+    except (Failed, KeyError, ValueError) as e:
+        return 'It could not be found out whether this repository is private (%s), and the figures are for a private one only.' % e
+    return None if private is True else 'This repository is public, and so is all that its workflows print. Run this in a private one.'
 
 
 def main(argv=None, now=None):
@@ -151,20 +291,21 @@ def main(argv=None, now=None):
         print(__doc__)
         return 2
     try:
-        if public():
-            raise Failed('This repository is public, and so is all that its workflows print. Run this in a private one.')
+        why = public()
+        if why:
+            raise Failed(why)
         got = settings(argv[0] if argv else '.github/budgets.toml')
     except Failed as e:
         print(e, file=sys.stderr)
         return 1
-    rows = [line(b, got['warn_at'], now or datetime.datetime.now(UTC)) for b in got['budget']]
-    table = [['Budget', 'Used', 'Whole period at this pace', 'Renews', 'State', 'Most of it'], ['---'] * 6, *(row for row, _ in rows)]
-    text = '\n'.join('| %s |' % ' | '.join(' '.join(cell.split()).replace('|', '/') for cell in row) for row in table)
+    found = [report(b, got['warn_at'], now or datetime.datetime.now(UTC)) for b in got['budget']]
+    text = '\n'.join([*markdown([['Budget', 'Used', 'Whole period at this pace', 'Renews', 'State'], *(row for row, _, _ in found)]),
+                      *(line for _, details, _ in found for line in details)])
     print(text)
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
             f.write(text + '\n')
-    return int(any(look for _, look in rows))
+    return int(any(look for _, _, look in found))
 
 
 if __name__ == '__main__':

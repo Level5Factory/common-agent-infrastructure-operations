@@ -4,12 +4,13 @@ warn_at = 80                 # percent of a limit from which a budget needs a lo
 [[budget]]
 name = "GitHub Actions"
 source = "github-actions"
-owner = "your-org"
-limit = 12.00                # dollars a month: what GitHub Free includes for private repositories
+limit = 12.00                # dollars a month: what GitHub Free includes for all private repositories of an owner together
 
 [[budget]]
-name = "Claude API"
-source = "claude-api"
-limit = 100.00               # dollars in each period: your credit, or what you want to spend at most
+name = "Claude reviews"
+source = "claude-reviews"
+limit = 100.00               # dollars in each period: what you want to spend at most
 renews_on = 1                # the day of the month on which a new period begins
-workspaces = []              # only these workspaces, by id; none means all
+
+# Where gh is signed in as you, one run can cover several repositories.  Give each budget the line
+# repositories = ["your-org/app", "your-org/library"]

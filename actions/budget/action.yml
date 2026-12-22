@@ -1,15 +1,12 @@
 name: Budget
-description: Show how much of each allowance is used, and fail when one needs a look. For private repositories only.
+description: Show what GitHub Actions and Claude's reviews used, where it went and whether the pace fits. For private repositories only.
 inputs:
   settings:
     description: The file with your budgets.
     default: .github/budgets.toml
   github-token:
-    description: A token that may read the organization's billing. The workflow's own token may not.
-    default: ""
-  anthropic-admin-key:
-    description: An Admin API key of your Claude Console organization.
-    default: ""
+    description: A token that may read the repositories in the settings. The workflow's own may read the one that it is in.
+    default: ${{ github.token }}
 runs:
   using: composite
   steps:
@@ -17,7 +14,6 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         OWN_TOKEN: ${{ github.token }}
-        ANTHROPIC_ADMIN_KEY: ${{ inputs.anthropic-admin-key }}
         SETTINGS: ${{ inputs.settings }}
         SCRIPT: ${{ github.action_path }}/budget.py
       run: python3 "$SCRIPT" "$SETTINGS"
