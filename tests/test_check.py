@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 
@@ -81,6 +82,15 @@ def test_each_tool_gets_the_files_that_it_reads():
     assert [c[-1] for c in (mypy, ruff, bandit)] == ['a.py'] * 3
     assert actionlint[-2:] == ['-pyflakes=', FLOW] and zizmor[-2:] == [FLOW, 'actions/x/action.yml']
     assert ck.types(['b.md']) == ck.lint(['b.md']) == ck.security(['b.md']) == []
+
+
+def test_a_workflow_of_the_same_owner_may_be_named_by_branch(box, monkeypatch):
+    monkeypatch.setenv('GITHUB_REPOSITORY_OWNER', 'example')
+    ((*_, config, _),) = ck.security([FLOW])
+    with open(config, encoding='utf-8') as f:
+        assert json.load(f)['rules']['unpinned-uses']['config']['policies'] == {'example/*': 'ref-pin', '*': 'hash-pin'}
+    box.write('.github/zizmor.yml', 'rules: {}\n')
+    assert '--config' not in ck.security([FLOW])[0]
 
 
 def test_the_rules_that_a_repository_selects_come_before_ours(box):
