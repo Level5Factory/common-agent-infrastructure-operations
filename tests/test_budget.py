@@ -90,11 +90,11 @@ def cost(model, cents):
 
 def test_the_claude_api(run, api, monkeypatch):
     monkeypatch.setenv('ANTHROPIC_ADMIN_KEY', 'key\n')
-    api.answer = 200, {'data': [cost('big', '1200.500000'), cost(None, '50.000000')], 'data_refreshed_at': '2030-05-20T16:02:11Z'}
+    api.answer = 200, {'data': [cost('big', '1200.500000'), cost(None, '50.000000')], 'has_more': False, 'data_refreshed_at': '2030-05-20T16:02:11Z'}
     code, rows, _ = run(API)
     (query, headers), = api.asked
     assert query == {'starting_at': ['2030-05-11T00:00:00Z'], 'group_by[]': ['model'], 'limit': ['1000'], 'workspace_ids[]': ['w1']}
-    assert headers['x-api-key'] == 'key'
+    assert (headers['x-api-key'], headers['anthropic-version'], headers['anthropic-beta']) == ('key', '2026-10-21', 'analytics-usage-cost-2026-08-24')
     assert rows == [['Claude', '$12.51 of $100.00 (12%)', '$38.77', '2030-06-11', 'fine', 'big $12.01, other $0.50 (as of 2030-05-20 16:02 UTC)']]
     assert code == 0
 
@@ -104,10 +104,14 @@ def test_what_cannot_be_read_is_never_fine_and_hides_nothing_else(box, run, api,
     code, rows, _ = run(API + HUB)
     assert code == 1 and 'ANTHROPIC_ADMIN_KEY is not set' in rows[0][1] and rows[1][1] == '$0.00 of $12.00 (0%)'
     monkeypatch.setenv('ANTHROPIC_ADMIN_KEY', 'key')
-    for answer, why in [((401, {}), 'answered 401'), ((200, {'data': [], 'data_refreshed_at': None}), 'holds nothing')]:
+    for answer, why in [((401, {}), 'answered 401'), ((200, {'data': [], 'data_refreshed_at': None}), 'holds nothing'),
+                        ((200, {'data': [], 'data_refreshed_at': 'x', 'has_more': True}), 'more than one page'), ((200, {}), 'another form')]:
         api.answer = answer
         code, rows, _ = run(API)
         assert code == 1 and why in rows[0][1]
+    monkeypatch.setenv('ANTHROPIC_ADMIN_KEY', 'half\nkey')
+    code, rows, _ = run(API)
+    assert code == 1 and 'line break' in rows[0][1] and 'half' not in rows[0][1]
     box.answer(BILL, 'down')
     assert 'error connecting' in run(HUB)[1][0][1]
 
@@ -127,7 +131,7 @@ def test_a_workflow_of_a_public_repository_prints_nothing(box, run, monkeypatch,
 @pytest.mark.parametrize('text, why', [
     ('', 'at least one'), ('x = 1\n' + HUB, 'nothing else'), (HUB.replace('owner', 'team'), 'team'), (HUB + 'renews_on = 3\n', 'renews_on'),
     (API.replace('11', '32'), 'renews_on or limit'), (API.replace('100', '0'), 'renews_on or limit'), (HUB.replace('12.0', '"12"'), 'limit'),
-    (API.replace('claude-api', 'bank'), 'source'), ('[[budget]\n', 'budgets.toml')])
+    (API.replace('claude-api', 'bank'), 'source'), ('[[budget]\n', 'budgets.toml'), (HUB.replace('[[budget]]', '[budget]'), 'at least one')])
 def test_settings_that_are_wrong(run, text, why):
     code, rows, err = run(text)
     assert code == 1 and not rows and why in err

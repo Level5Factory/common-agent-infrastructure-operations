@@ -4,8 +4,8 @@ See how much of each allowance is used, whether the pace fits the period, and wh
 
 ```text
 | Budget | Used | Whole period at this pace | Renews | State | Most of it |
-| GitHub Actions | $4.10 of $12.00 (34%) | $6.05 | 2030-06-01 | fine | app $3.20, library $0.90 |
-| Claude API | $61.00 of $100.00 (61%) | $118.20 | 2030-06-11 | slow down | claude-opus-5-6 $58.00, claude-haiku-5-5 $3.00 (as of 2030-05-27 02:10 UTC) |
+| GitHub Actions | $4.10 of $12.00 (34%) | $4.82 | 2030-06-01 | fine | app $3.20, library $0.90 |
+| Claude API | $61.00 of $100.00 (61%) | $115.48 | 2030-06-11 | slow down | claude-opus-5-6 $58.00, claude-haiku-5-5 $3.00 (as of 2030-05-27 02:10 UTC) |
 ```
 
 The run fails when a budget is not `fine` or cannot be read, and GitHub then writes to whoever [last changed its schedule](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs).

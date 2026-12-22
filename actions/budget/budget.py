@@ -41,7 +41,7 @@ def settings(path):
             got = {**TOP, **tomllib.load(f)}
     except (OSError, tomllib.TOMLDecodeError) as e:
         raise Failed('%s: %s' % (path, e))
-    if set(got) != set(TOP) or not got['budget'] or not isinstance(got['warn_at'], (int, float)):
+    if set(got) != set(TOP) or not got['budget'] or not isinstance(got['budget'], list) or not isinstance(got['warn_at'], (int, float)):
         raise Failed('%s needs at least one [[budget]], and takes nothing else but warn_at.' % path)
     for b in got['budget']:
         known = {**NEEDED, **SOURCES.get(b.get('source'), {})}
@@ -93,8 +93,8 @@ def github_actions(budget, start):
 def claude_api(budget, start):
     """Dollars by model, before any credit is applied, and when the report was last brought up to date."""
     key = os.environ.get('ANTHROPIC_ADMIN_KEY', '').strip()
-    if not key:
-        raise Failed('ANTHROPIC_ADMIN_KEY is not set')
+    if len(key.split()) != 1:  # a header with a line break in it fails with an error that shows the key
+        raise Failed('ANTHROPIC_ADMIN_KEY is not set, or has a space or a line break in it')
     query = [('starting_at', start.strftime('%Y-%m-%dT%H:%M:%SZ')), ('group_by[]', 'model'), ('limit', '1000'),
              *(('workspace_ids[]', w) for w in budget.get('workspaces', []))]
     request = urllib.request.Request('%s?%s' % (API, urllib.parse.urlencode(query)), headers={
@@ -104,10 +104,12 @@ def claude_api(budget, start):
             got = json.load(answer)
     except urllib.error.HTTPError as e:
         raise Failed('the Claude API answered %d %s' % (e.code, e.reason))
-    except (OSError, http.client.HTTPException, ValueError) as e:
+    except (OSError, http.client.HTTPException) as e:
         raise Failed('the Claude API could not be read: %s' % e)
     if not got['data_refreshed_at']:
         raise Failed('the cost report holds nothing for this period yet')
+    if got['has_more']:
+        raise Failed('the cost report has more than one page, so its sum would be too low')
     used = collections.Counter()
     for row in got['data']:
         used[row['group']['model'] or 'other'] += float(row['cost']['amount']) / 100  # it comes in cents
@@ -122,6 +124,8 @@ def line(budget, warn_at, now):
         parts, fresh = read(budget, start)
     except Failed as e:
         return [budget['name'], 'not read: %s' % e, '', '', '', ''], True
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        return [budget['name'], 'not read: the answer has another form than expected (%s)' % type(e).__name__, '', '', '', ''], True
     used, limit = sum(parts.values()), budget['limit']
     days = max((now - start).total_seconds() / 86400, 1)
     pace = used / days * max((end - start).total_seconds() / 86400, days)
