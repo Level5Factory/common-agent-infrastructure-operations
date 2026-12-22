@@ -63,6 +63,30 @@ def test_commits_on_the_remote_are_never_replaced_unless_main_has_their_work(wor
     work.sh('git', 'merge-base', '--is-ancestor', pushed, 'refs/heads/fix', cwd=work.remote)
 
 
+@pytest.mark.parametrize('later', ['eins', 'ONE'])  # a new line, or back to the one that was squashed
+def test_main_changes_again_after_it_was_taken_in(work, capsys, later):
+    on_main(work, 'Fix (#1)', squash='fix')
+    on_main(work, a='uno\n2\n3\n')
+    work.commit('third', c='c\n')
+    work.push('fix')
+    assert sync(capsys)[0] == 0
+    on_main(work, a=later + '\n2\n3\n')
+    assert sync(capsys)[1].startswith('fix: took in 1 commit of main; pushed; ') and (work.clone / 'a').read_text() == later + '\n2\n3\n'
+
+
+@pytest.mark.parametrize('later', ['eins', '1'])
+def test_a_part_was_squashed_after_main_was_taken_in(work, capsys, later):
+    on_main(work, b='B\n')
+    work.commit('third', c='c\n')
+    work.sh('git', 'fetch', '-q')
+    work.sh('git', 'merge', '-q', '--no-edit', 'origin/main')
+    on_main(work, 'Fix (#1)', squash=work.second)
+    on_main(work, a=later + '\n2\n3\n', b='b\n')
+    status, said = sync(capsys)
+    assert status == 0 and 'main has the work up to %s already' % work.second[:7] in said
+    assert [(work.clone / name).read_text() for name in 'abc'] == [later + '\n2\n3\n', 'b\n', 'c\n']
+
+
 def test_work_taken_back_after_the_merge_is_not_lost(work, capsys):
     on_main(work, 'Fix (#1)', squash='fix')
     work.sh('git', 'revert', '--no-edit', work.second, work.first)
@@ -90,6 +114,8 @@ def test_an_open_branch_takes_main_in(work, capsys):
     work.commit('two', a='y\n2\n3\n')
     on_main(work, a='y\n2\n3\n')  # a rebase would stop at `one`, and a merge does not
     assert sync(capsys) == (0, 'new: took in 1 commit of main; pushed; 3 commits ahead of main\n')
+    work.sh('git', 'checkout', '-q', '--orphan', 'pages')
+    assert sync(capsys, '-m', 'pages') == (0, 'pages: committed 3 files; pushed; 1 commit ahead of main\n')
 
 
 def test_a_conflict_changes_nothing_but_the_work_is_safe(work, capsys):
@@ -120,7 +146,7 @@ def test_a_new_branch_and_several_clones_at_once(work, capsys, tmp_path):
     on_main(work, b='B\n')
     work.sh('git', 'checkout', '-q', '-B', 'main', work.second + '~2')
     work.write('new', 'x\n')
-    assert sync(capsys, '-m', 'New')[0] == 1
+    assert 'there is work on main itself' in sync(capsys, '-m', 'New', '--onto', 'fix')[1]
     work.write('.env', 'KEY=1\n')
     status, said = sync(capsys, '-m', 'New', '--branch', 'new')
     assert status == 1 and '.env' in said and log(work, 'HEAD') == ['start']
@@ -155,7 +181,8 @@ def test_a_hook_that_stops_the_merge(work, capsys):
 def test_what_stops_it(work, capsys):
     work.write('a', 'x')
     assert '1 file not committed' in sync(capsys)[1]
-    work.sh('git', 'stash', '-q')
+    work.sh('git', 'config', 'remote.origin.pushurl', 'nowhere')
+    assert 'committed 1 file; not pushed: ' in sync(capsys, '-m', 'x')[1]
     work.sh('git', 'checkout', '-q', '--detach')
     assert 'no branch is checked out' in sync(capsys)[1]
     work.sh('git', 'checkout', '-q', 'fix')
