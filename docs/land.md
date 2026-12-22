@@ -27,10 +27,10 @@ Where a repository has the workflow of [Review and merge](review-and-merge.md), 
 | still runs | It says so. Come back only if it ends without a review |
 | has approved | It says so. The workflow merges too, or says why not |
 | has refused this change, also under an earlier commit | It names that review. Only another change or another description gets a new one |
-| ended without a review, for example because the API credit is used up | It goes on, and does not count the workflow as a failed check |
+| ended without a review, for example because the API credit is used up, or because the repository is private | It goes on, and does not count the workflow as a failed check |
 | did not run | It goes on |
 
-So every commit is reviewed once, and nothing has to be switched when a credit ends or comes back.
+So every commit is reviewed once, and nothing has to be switched when a credit ends or comes back. The workflow itself knows nothing of the reviews in sessions. If it runs again after a session refused a change, it reviews that change as if it were new.
 
 ## What keeps it open
 
@@ -49,7 +49,7 @@ Every setting has a default that fits any repository. An organization keeps its 
 | --- | --- | --- |
 | `method` | the only one that the repository allows | `squash`, `merge` or `rebase` |
 | `max_lines` | `0`, no limit | A change with more lines, added and deleted ones together, needs a person's yes |
-| `person` | what runs checks, pins packages or tells agents how to work: `BY_HAND` in [`merge.py`](../actions/merge/merge.py) | Patterns of files that need a person's yes. `[]` for none. The reviewer is told to take care with the default ones in any case |
+| `person` | `["default"]` | Patterns of files that need a person's yes, `[]` for none. `default` stands for what runs checks, pins packages or tells agents how to work: `BY_HAND` in [`merge.py`](../actions/merge/merge.py). The reviewer is told to take care with those in any case |
 | `reverts`, `revert_days` | `2` and `90` | After that many reverts for the same issue in that many days, the next change for it needs a person's yes. `reverts = 0` for no limit |
 | `checks` | `["*"]`, any check | The names of the checks that must have passed, `status:name` for a commit status. One has to pass in any case. All others that ran must have passed too, except those that were skipped |
 | `workflow` | `review-and-merge.yml` | The file name of the workflow that reviews first. Its checks do not count, so name no other one here. `""` if there is one of that name that does something else |

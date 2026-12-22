@@ -48,7 +48,7 @@ def ready(box):
 
     def attempt(patience=0, pause=lambda s: None):
         try:
-            mg.merge(REPO, 5, SHA, 'main', RUN, 'squash', ALL, 300, ['policy/*'], 'hold', patience, pause)
+            mg.merge(REPO, 5, SHA, 'main', RUN, 'squash', ALL, 300, ['default', 'policy/*'], 'hold', 2, 90, patience, pause)
         except mg.Leave as e:
             assert not merges()
             return str(e)
@@ -260,7 +260,7 @@ def main(ready, monkeypatch, tmp_path, capsys):
         (tmp_path / 'event.json').write_text(json.dumps({'pull_request': PULL}))
         settings = {**dict(GITHUB_EVENT_PATH=tmp_path / 'event.json', GITHUB_REPOSITORY=REPO, GITHUB_RUN_ID=RUN, MERGE_METHOD='squash',
                            MERGE_CHECKS='\n'.join(ALL), MERGE_MAX_LINES='300', MERGE_BY_HAND='', MERGE_HOLD_LABEL='hold', MERGE_PATIENCE='0',
-                           MERGE_ONLY_WAIT='false', GITHUB_STEP_SUMMARY=tmp_path / 'summary'), **settings}
+                           MERGE_REVERTS='2', MERGE_REVERT_DAYS='90', MERGE_ONLY_WAIT='false', GITHUB_STEP_SUMMARY=tmp_path / 'summary'), **settings}
         for name, value in settings.items():
             monkeypatch.setenv(name, str(value))
         run.status = mg.main()
@@ -289,6 +289,30 @@ def test_it_can_wait_for_the_checks_alone_so_that_no_review_is_wasted(ready, mai
 
 def test_the_method_can_be_set(ready, main):
     assert main(MERGE_METHOD='rebase') == 'Merged.\n' and 'merge_method=rebase' in ready.merges()[0]
+
+
+@pytest.mark.parametrize('allowed, said', [(['rebase_merge'], 'Merged.'), (['rebase_merge', 'merge_commit'], 'has to be one of')])
+def test_without_a_method_it_takes_the_only_one_that_the_repository_allows(ready, main, allowed, said):
+    ready.box.answer('repos/' + REPO, {'allow_' + name: name in allowed for name in ('squash_merge', 'merge_commit', 'rebase_merge')})
+    assert said in main(MERGE_METHOD='')
+    assert ['merge_method=rebase' in m for m in ready.merges()] == [True] * (said == 'Merged.')
+
+
+def test_the_size_and_the_reverts_can_be_left_out(ready, main):
+    ready.set_up(pull={**PULL, 'additions': 99999, 'body': ''}, commits=[BACK, BACK])
+    assert main(MERGE_MAX_LINES='0', MERGE_REVERTS='0') == 'Merged.\n'
+
+
+@pytest.mark.parametrize('setting, said', [({}, 'more than 300 are for a person'), ({'MERGE_MAX_LINES': '0'}, '2 changes (it names no issue')])
+def test_the_size_and_the_reverts_count_as_they_are_set(ready, main, setting, said):
+    ready.set_up(pull={**PULL, 'additions': 99999, 'body': ''}, commits=[BACK, BACK])
+    assert said in main(**setting)
+
+
+@pytest.mark.parametrize('setting, merges', [('', False), ('default', False), ('policy/*', True), ('none', True), ('default\npolicy/*', False)])
+def test_the_files_for_a_person_are_the_usual_ones_unless_others_are_named(ready, main, setting, merges):
+    ready.set_up(files=['.github/workflows/ci.yml'])
+    assert ('Merged.' in main(MERGE_BY_HAND=setting)) == merges
 
 
 def test_a_method_that_github_does_not_know_is_reported_at_once(ready, main):
