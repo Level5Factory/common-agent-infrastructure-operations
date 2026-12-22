@@ -1,11 +1,11 @@
 name: Read
-description: Have Claude read the whole repository with one question, and keep what it finds in one issue.
+description: Have Claude read the whole repository with one or more questions, and keep what it finds in one issue for each.
 inputs:
   anthropic-api-key:
     description: A key for the Claude API.
     required: true
   task:
-    description: "What to look for: `bugs` for faults in the code, `docs` for documentation that does not fit the code, or a file of the repository that holds a question of your own, with a title on its first line."
+    description: "What to look for: `bugs` for faults in the code, `docs` for documentation that does not fit the code, or a file of the repository that holds a question of your own, with a title on its first line. For several, put one on each line: they share what it costs to read the files."
     default: bugs
   skip:
     description: Files to leave out, one pattern on each line. `*` matches any text, `/` included.
@@ -17,7 +17,7 @@ inputs:
     description: "How hard the model thinks: `low`, `medium`, `high`, `xhigh` or `max`. More finds more, and costs more."
     default: high
   max-tokens:
-    description: How many tokens a reading may read and write in all. An answer can take 64,000 of them, and Claude is only asked if that many are left.
+    description: How many tokens each question may read and write. An answer can take 64,000 of them, and Claude is only asked if that many are left.
     default: "300000"
   show-usage:
     description: "Where to show the tokens and the cost in the log: in `private` repositories, `always` or `never`."
@@ -27,7 +27,7 @@ inputs:
     default: ${{ github.token }}
 outputs:
   usage:
-    description: The model, the tokens and the cost, as JSON. Empty when nothing was asked. A step that gets it through `env` shows it in the log.
+    description: The model, the tokens and the cost of all questions together, as JSON. Empty when nothing was asked. A step that gets it through `env` shows it in the log.
     value: ${{ steps.read.outputs.usage }}
 runs:
   using: composite

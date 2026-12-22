@@ -53,8 +53,9 @@ MODEL = 'claude-opus-5-6'
 TRIES = 3
 MOST = 32000  # how many tokens an answer may have. Without that many left Claude is not asked, because an answer that is cut short costs money for nothing
 # Dollars for a million tokens, read and written: https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-22
-PRICES = {'claude-fable-5-2': (8, 40), 'claude-opus-5-6': (4, 20), 'claude-opus-5-5': (4, 20), 'claude-opus-4-8': (5, 25),
-          'claude-sonnet-5-6': (2, 10), 'claude-sonnet-5-5': (2, 10)}
+PRICES = {'claude-fable-5-2': (8, 40, .2), 'claude-opus-5-6': (4, 20, .2), 'claude-opus-5-5': (4, 20, .2), 'claude-opus-4-8': (5, 25, .5),
+          'claude-sonnet-5-6': (2, 10, .1), 'claude-sonnet-5-5': (2, 10, .1)}
+CACHED = {'cache_control': {'type': 'ephemeral'}}  # what comes up to here costs a quarter more, and next to nothing if it is read again within five minutes
 LONG = re.compile('(?<=.)[A-Za-z0-9+/=_-]{81,}')  # not the first sign of a line, which in a diff says whether the line comes or goes
 INSTEAD = 'Or have this commit reviewed in a session of an agent: ' \
           'https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/land.md'
@@ -360,15 +361,27 @@ class NoAnswer(Exception):
         self.wait = wait
 
 
+def document(title, text):
+    return {'type': 'document', 'title': title, 'source': {'type': 'text', 'media_type': 'text/plain', 'data': text}}
+
+
 def attached():
-    """What `prepare` laid out, as one document for each file."""
-    files = sorted(os.path.join(at, name) for at, _, names in os.walk(FOLDER) for name in names)
-    for path in files:
-        with open(path, encoding='utf-8') as f:
+    """What `prepare` laid out, as one document for each file.
+
+    What is the same for the next change comes first, the rules and the spec, so that a review soon after this one finds it in
+    the cache.  Any other order would put the diff, which is always new, before it."""
+    files = sorted((not re.match(r'rules/|spec/(?!issue-)', name), name) for name in
+                   (os.path.relpath(os.path.join(at, name), FOLDER) for at, _, names in os.walk(FOLDER) for name in names))
+    found = []
+    for new, name in files:
+        with open(os.path.join(FOLDER, name), encoding='utf-8', newline='') as f:  # a carriage return stays one, and starts no line
             text = f.read()
         if text.strip():  # the API takes no empty document
-            yield {'type': 'document', 'title': os.path.relpath(path, FOLDER),
-                   'source': {'type': 'text', 'media_type': 'text/plain', 'data': text}}
+            found.append((new, document(name, text)))
+    same = [one for new, one in found if not new]
+    if same:
+        same[-1].update(CACHED)
+    return [one for _, one in found]
 
 
 @contextlib.contextmanager
@@ -395,8 +408,9 @@ def claude(path, body):
         raise NoAnswer('The connection to the Claude API failed: %s' % e, 20)
 
 
-def one_answer(body, limit, used):
+def one_answer(body, limit, used, begun):
     """Ask once, with at most `limit` tokens to read and write.  Add what it took to `used`, also when nothing comes of it.
+    Call `begun` when the answer begins: from then on, another request finds in the cache what this one put there.
 
     Only the end of an answer says how many tokens it has.  One that breaks off counts with as many as it was allowed."""
     with claude('/count_tokens', {k: body[k] for k in ('model', 'thinking', 'output_config', 'system', 'messages')}) as counted:
@@ -406,7 +420,7 @@ def one_answer(body, limit, used):
         # without the numbers, which not everybody may see: see SHOW_USAGE
         raise NoAnswer('Claude was not asked' + (' again' if used['output_tokens'] else '') + ', because `max-tokens` leaves too little for all that it has to read and a full answer. Make that smaller or the limit larger.')
     text, stop = None, None
-    took = {'input_tokens': 0, 'output_tokens': 0}
+    took = {'input_tokens': 0, 'output_tokens': 0, 'cache_creation_input_tokens': 0, 'cache_read_input_tokens': 0}
     try:
         with claude('', {**body, 'stream': True, 'max_tokens': most}) as answer:
             # in pieces, while it is being written, so that a long one does not time out
@@ -415,6 +429,7 @@ def one_answer(body, limit, used):
                 if kind == 'message_start':
                     used['model'] = event['message']['model']
                     took.update({k: event['message']['usage'].get(k) or 0 for k in took})
+                    begun()
                 elif kind == 'content_block_start':
                     took['output_tokens'] = most
                     if event['content_block']['type'] == 'text':
@@ -431,10 +446,11 @@ def one_answer(body, limit, used):
             else:
                 raise NoAnswer('The Claude API broke off its answer.', 20)
     finally:
-        used.update({k: used[k] + took[k] for k in took})
-        read, written = PRICES.get(used['model']) or (None, None)  # another model may have answered the time before
+        used.update({k: used.get(k, 0) + n for k, n in took.items() if n or k in used})
+        read, written, cached = PRICES.get(used['model']) or (None, None, None)  # another model may have answered the time before
         used['cost_usd'] = None if read is None or used['cost_usd'] is None else round(
-            used['cost_usd'] + (took['input_tokens'] * read + took['output_tokens'] * written) / 1e6, 6)
+            used['cost_usd'] + (took['input_tokens'] * read + took['output_tokens'] * written
+                                + took['cache_creation_input_tokens'] * read * 1.25 + took['cache_read_input_tokens'] * cached) / 1e6, 6)
     if stop == 'max_tokens':
         raise NoAnswer('The answer did not fit in {:,} tokens, and the next one most likely would not either. Make what it has to read smaller or the `effort` lower.'.format(most))
     if stop != 'end_turn':
@@ -450,12 +466,12 @@ def unused(body):
     return {'model': body['model'], 'paid_by': 'api', 'input_tokens': 0, 'output_tokens': 0, 'cost_usd': 0}
 
 
-def answered(body, limit, used):
+def answered(body, limit, used, begun=lambda: None):
     """The answer to a request, asked again where that can help.  Raise NoAnswer with all reasons if there is none."""
     why = []
     for left in reversed(range(TRIES)):
         try:
-            return one_answer(body, limit - used['input_tokens'] - used['output_tokens'], used)
+            return one_answer(body, limit - sum(n for k, n in used.items() if k.endswith('_tokens')), used, begun)
         except NoAnswer as e:
             print(e)
             why.append(str(e))

@@ -1,5 +1,6 @@
 import json
 import re
+import time
 
 import pytest
 from conftest import load
@@ -27,13 +28,18 @@ def read(box, monkeypatch, capsys):
     box.answer(R + '/issues/9', {})
 
     def run(*findings, why=None, status=0):
-        def answered(body, limit, used):
+        def answered(body, limit, used, begun):
             run.asked, run.limit = body, limit
+            run.all.append(body)
+            run.order.append('asked')
+            time.sleep(0.2)  # long enough for another one that does not wait
+            run.order.append('begun')
+            begun()
             used.update(input_tokens=1000, output_tokens=100, cost_usd=0.006)
             if why:
                 raise rd.review.NoAnswer(why)
             return {'summary': 'So so.', 'findings': list(findings)}
-        run.asked = None
+        run.asked, run.all, run.order = None, [], []
         monkeypatch.setattr(rd.review, 'answered', answered)
         assert rd.main() == status
         return capsys.readouterr().out
@@ -55,7 +61,9 @@ def test_it_reads_every_text_file_and_opens_one_issue(read):
     assert read.documents() == {'a.py': 'greet()\n', 'ask.md': '# Greetings\n\nIs each one kind?\n', 'docs/a.md': 'It greets.\n'}
     (made,) = read.wrote()
     assert made['title'] == 'Faults in the code' and made['labels[]'] == 'reading-bugs'
-    assert '- [ ] `a.py:3`: It greets @\u200bsam twice.\n' in made['body'] and re.search(r'<!-- claude-reading: \w{40} \w{16} -->$', made['body'])
+    assert made['body'].endswith(' unfinished -->')  # so that it is read again if the next step fails
+    (done,) = read.wrote(R + '/issues/9')
+    assert '- [ ] `a.py:3`: It greets @\u200bsam twice.\n' in done['body'] and re.search(r'<!-- claude-reading: \w{40} \w{16} -->$', done['body'])
 
 
 def test_a_long_answer_fits_into_an_issue(read):
@@ -67,7 +75,7 @@ def test_a_long_answer_fits_into_an_issue(read):
 def test_a_clean_repository_is_not_read_twice_either(read):
     assert '0 findings' in read()
     assert read.wrote()[0]['labels[]'] == 'reading-bugs' and read.wrote(R + '/issues/9')[0]['state'] == 'closed'
-    read.box.answer(ISSUES, [{'number': 9, 'state': 'closed', 'html_url': 'https://example.com/issues/9', 'body': read.wrote()[0]['body']}])
+    read.box.answer(ISSUES, [{'number': 9, 'state': 'closed', 'html_url': 'https://example.com/issues/9', 'body': read.wrote(R + '/issues/9')[0]['body']}])
     read.box.answer(R + '/issues/9/comments?per_page=100&page=1', [])
     assert 'read already' in read(FAULT) and read.asked is None
 
@@ -76,7 +84,7 @@ def test_a_clean_repository_is_not_read_twice_either(read):
 def test_a_public_issue_does_not_say_how_to_attack(read, private):
     read.box.answer(R, {'private': private})
     said = read(HOLE)
-    text = read.wrote()[0]['body']
+    text = read.wrote(R + '/issues/9')[0]['body']
     assert ('A name can hold a command' in text) == ('So so.' in text) == private and '`b.py`: ' in text
     assert 'hold a command' not in said and ('$0.01' in said) == private
 
@@ -105,17 +113,53 @@ def test_something_new_opens_the_same_issue_again_so_that_no_answer_is_lost(read
 
 def test_the_same_commit_is_not_read_twice(read):
     read(FAULT)
-    read.box.answer(ISSUES, [{'number': 9, 'state': 'open', 'html_url': 'https://example.com/issues/9', 'body': read.wrote()[0]['body']}])
+    read.box.answer(ISSUES, [{'number': 9, 'state': 'open', 'html_url': 'https://example.com/issues/9', 'body': read.wrote(R + '/issues/9')[0]['body']}])
     read.box.answer(R + '/issues/9/comments?per_page=100&page=1', [])
     assert 'read already' in read(FAULT) and read.asked is None
 
 
 @pytest.mark.parametrize('why, status, said', [
-    ('Your credit balance is too low to access the Anthropic API. (400)', 0, '::warning title=Not read::Your credit balance is too low'),
-    ('invalid x-api-key (401)', 1, '::error title=Not read::invalid x-api-key')])
+    ('Your credit balance is too low to access the Anthropic API. (400)', 0, '::warning title=Not read::Faults in the code: Your credit balance is too low'),
+    ('invalid x-api-key (401)', 1, '::error title=Not read::Faults in the code: invalid x-api-key')])
 def test_a_used_up_credit_is_no_failure_and_everything_else_is(read, why, status, said):
     assert said in read(why=why, status=status) and not read.wrote()
     assert json.loads((read.box.tmp / 'output').read_text().split('usage=')[1])['input_tokens'] == 1000
+
+
+def test_several_questions_share_the_files_in_the_cache(read, monkeypatch):
+    monkeypatch.setenv('TASK', 'bugs\n docs \nbugs\n')
+    read.issue(comments=[('OWNER', 'That is meant to be.')])
+    read.box.answer(ISSUES.replace('bugs', 'docs'), [])
+    said = read(FAULT)
+    assert said.count('1 findings') == 2 and read.order == ['asked', 'begun', 'asked', 'begun']  # the second one waits for the first
+    same = []
+    for body in read.all:
+        content = body['messages'][0]['content']
+        (end,) = [i for i, part in enumerate(content) if 'cache_control' in part]
+        assert content[end]['title'] == 'docs/a.md'
+        same.append({**body, 'messages': content[:end + 1]})
+    assert same[0] == same[1] and read.all[0] != read.all[1]
+    assert json.loads((read.box.tmp / 'output').read_text().split('usage=')[1]) == {
+        'model': rd.review.MODEL, 'paid_by': 'api', 'output_tokens': 200, 'input_tokens': 2000, 'cost_usd': 0.012}
+
+
+def test_one_that_fails_holds_up_no_other(read, monkeypatch):
+    monkeypatch.setenv('TASK', 'bugs\ndocs')
+    read.box.answer(ISSUES.replace('bugs', 'docs'), [])
+
+    def answered(body, limit, used, begun):
+        if body['messages'][0]['content'][-1]['text'] == rd.TASKS['bugs'][1]:
+            raise rd.review.NoAnswer('down (500)')
+        return {'summary': 'So so.', 'findings': []}
+    monkeypatch.setattr(rd.review, 'answered', answered)
+    assert rd.main() == 1 and [made['title'] for made in read.wrote()] == [rd.TASKS['docs'][0]]
+
+
+def test_an_answer_has_the_same_commit_read_again(read):
+    read(FAULT)
+    read.box.answer(ISSUES, [{'number': 9, 'state': 'open', 'html_url': 'https://example.com/issues/9', 'body': read.wrote(R + '/issues/9')[0]['body']}])
+    read.box.answer(R + '/issues/9/comments?per_page=100&page=1', [{'author_association': 'OWNER', 'body': 'That is meant to be.'}])
+    assert '0 findings' in read()
 
 
 def test_a_question_of_your_own_comes_from_a_file(read, monkeypatch):
@@ -123,7 +167,8 @@ def test_a_question_of_your_own_comes_from_a_file(read, monkeypatch):
     label = rd.question('ask.md')[2]
     read.box.answer(ISSUES.replace('reading-bugs', label), [])
     read(FAULT)
-    assert read.asked['system'].startswith('Is each one kind?\n') and read.limit == 300000
+    assert read.asked['messages'][0]['content'][-1] == {'type': 'text', 'text': 'Is each one kind?'} and read.limit == 300000
+    assert 'cache_control' not in json.dumps(read.asked)  # nothing would read it again
     assert read.wrote()[0]['title'] == 'Greetings' and read.wrote()[0]['labels[]'] == label
 
 
@@ -131,6 +176,8 @@ def test_every_question_has_a_label_of_its_own_that_github_takes(read):
     read.box.commit('questions', **{'a/%s.md' % ('long' * 20): 'x', 'b/%s.md' % ('long' * 20): 'x', 'bugs.md': 'x', '\u00e4.md': 'x', '\u00f6.md': 'x'})
     labels = [rd.question(task)[2] for task in ('a/%s.md' % ('long' * 20), 'b/%s.md' % ('long' * 20), 'bugs.md', 'bugs', '\u00e4.md', '\u00f6.md')]
     assert len(set(labels)) == 6 and max(map(len, labels)) <= 50
+    read.box.commit('long', **{'long.md': 'why ' * 100})
+    assert len(rd.question('long.md')[0]) <= 256 and rd.question('long.md')[1].count('why') == 100
 
 
 def test_a_task_that_is_not_there_stops_it(read, monkeypatch):

@@ -139,6 +139,12 @@ def test_material_that_is_left_out_differently_is_reviewed_again(pull, digest, m
     assert 'digest=' in pull.output() and 'verdict=' not in pull.output()
 
 
+def test_a_carriage_return_does_not_forge_a_line(pull):
+    text = 'one\rdiff --git a/x b/x\r+two\n'
+    (pull.clone / '.review/odd').write_bytes(text.encode())
+    assert text in [part['source']['data'] for part in rv.attached()]
+
+
 def test_the_spec_is_the_issues_it_closes_and_the_files_named(pull, monkeypatch):
     pull.describe('Fixes #7, and follows #8.')
     pull.answer('repos/example/project/issues/7', {'title': 'Say two', 'body': None})
@@ -418,8 +424,9 @@ def test_the_api_gets_the_brief_and_every_file_apart_from_it(api, pull):
     rv.ask()
     (headers, body), = api.requests
     *files, last = body['messages'][0]['content']
-    assert [f['title'] for f in files] == ['care.md', 'changes.diff', 'pull-request.md', 'rules/REVIEW.md', 'rules/lib/AGENTS.md']
-    assert '-one\n+two' in files[1]['source']['data'] and last['type'] == 'text'
+    assert [f['title'] for f in files] == ['rules/REVIEW.md', 'rules/lib/AGENTS.md', 'care.md', 'changes.diff', 'pull-request.md']
+    assert ['cache_control' in f for f in files] == [False, True, False, False, False]  # up to here, the next review reads the same
+    assert '-one\n+two' in files[3]['source']['data'] and last['type'] == 'text'
     assert all('- %s: ' % area in body['system'] for area in rv.AREAS) and '%' not in body['system']
     assert body['system'].startswith('Find the reason') and body['model'] == rv.MODEL and 'tools' not in body
     assert {k.lower(): v for k, v in headers.items()}['x-api-key'] == 'key'
@@ -437,6 +444,25 @@ def test_a_review_stays_within_its_tokens(api, pull, monkeypatch):
     rv.ask()
     assert [body['max_tokens'] for _, body in api.requests] == [rv.MOST, rv.MOST]
     assert took(pull) == {'model': 'claude-opus-5-6', 'paid_by': 'api', 'input_tokens': 18, 'output_tokens': 14, 'cost_usd': 0.000352}
+
+
+def test_what_the_cache_gives_and_takes_counts(api, pull, monkeypatch):
+    def cached(**usage):
+        code, headers, text = stream(json.dumps(FINE) if usage else '-')
+        return code, headers, text.replace('"input_tokens": 9', ', '.join(['"input_tokens": 9'] + ['"cache_%s_input_tokens": %d' % kind for kind in usage.items()]))
+    api.answers += [cached(creation=1000, read=100000)]
+    rv.ask()
+    assert took(pull) == {'model': 'claude-opus-5-6', 'paid_by': 'api', 'input_tokens': 9, 'output_tokens': 7, 'cache_creation_input_tokens': 1000,
+                          'cache_read_input_tokens': 100000, 'cost_usd': round((9 * 4 + 7 * 20 + 1000 * 5 + 100000 * .2) / 1e6, 6)}
+    assert rv.bill(took(pull)) == 'claude-opus-5-6 read 101,009 tokens and wrote 7, about $0.03.'
+
+
+def test_the_tokens_from_the_cache_count_for_the_limit(api):
+    code, headers, text = stream('approve')
+    api.answers.append((code, headers, text.replace('"input_tokens": 9', '"input_tokens": 9, "cache_read_input_tokens": 60000')))
+    body = {'model': rv.MODEL, 'thinking': {}, 'output_config': {}, 'system': '', 'messages': []}
+    with pytest.raises(rv.NoAnswer, match='not asked again'):
+        rv.answered(body, 9 + rv.MOST + 59999, rv.unused(body))
 
 
 def test_a_request_can_allow_a_longer_answer(api):
