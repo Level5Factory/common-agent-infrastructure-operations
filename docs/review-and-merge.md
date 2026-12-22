@@ -57,12 +57,12 @@ Set these under `with:` in the workflow.
 | --- | --- | --- | --- |
 | `review` | `model` | `claude-opus-5-6` with a key, Claude Code's own with a token | The model that reviews. With a key, give its full name |
 | `review` | `effort` | `high` | With a key: how hard the model thinks, from `low` to `max`. More finds more, and costs more |
-| `review` | `max-tokens` | `100000` | With a key: how many tokens a review may read and write. A change that needs more is not sent to Claude, and waits for a person |
+| `review` | `max-tokens` | `100000` | With a key: how many tokens a review may read and write. Claude is not asked to review a change that needs more, and it waits for a person |
 | `review` | `show-usage` | `private` | Where to show the tokens and the cost of each review: in `private` repositories, `always` or `never` |
 | `review` | `spec` | none | Files that say what the software must do, one pattern on each line |
 | `review` | `trusted` | none | Other repositories, as `owner/name`, one on each line, whose default branch counts as reviewed |
 | `merge` | `method` | `squash` | `squash`, `merge` or `rebase` |
-| `merge` | `checks` | none | The check that covers each kind, as `kind: name`, one on each line. The name is the one that GitHub shows |
+| `merge` | `checks` | none | The check that covers each kind, as `kind: name`, one on each line. The name is the one that GitHub shows. For a commit status, which tools outside GitHub Actions often set, write `kind: status:name` |
 | `merge` | `max-lines` | `300` | How many lines may change, added and deleted ones together |
 | `merge` | `by-hand` | none | More files that only a person may merge a change to, one pattern on each line |
 | `merge` | `hold-label` | `hold` | The label that keeps a pull request open |
@@ -75,7 +75,7 @@ With a key and the usual model, expect about 20 cents for a change of 300 lines 
 
 - The review waits for the checks, and does not start if one fails.
 - What a review asked to change is not reviewed again until something is different: the change with its surroundings, the description, the issues, the rules, the model or the effort. An approval is not remembered, because a workflow that somebody pushes could post one under the same name. If you give `review` a `token` of your own, nothing is remembered, because only reviews by GitHub's own bot count for this.
-- `max-tokens` is a limit for each run, and all its attempts count. One answer, the thinking included, can take 32,000 of them, however high you set the limit. Claude is only asked if that many are left, because an answer that is cut short costs money for nothing. So the usual limit leaves 68,000 for the change and what goes with it. An answer that breaks off counts with the most that it could have, so the real cost can be lower than the one shown.
+- `max-tokens` is a limit for each run, and all its attempts count. One answer, the thinking included, can take 32,000 of them, however high you set the limit. Claude is only asked if that many are left, because an answer that is cut short costs money for nothing. So the usual limit leaves 68,000 for the change and what goes with it, and a second attempt only follows if the first one left enough. An answer that breaks off counts with the most that it could have, so the real cost can be lower than the one shown.
 - A cheaper `model` or a lower `effort` costs less, and can miss more.
 
 In a private repository, the summary of the run and the posted review say what it took. The review also has it in a hidden line for programs, `<!-- claude-usage: {…} -->`, and the action has it as the output `usage`. In a public repository everybody could read that, so only the output has it, unless you set `show-usage` to `always`. Claude Code, which reviews when you use a token, writes its cost into the log in every case.
@@ -84,6 +84,7 @@ In a private repository, the summary of the run and the posted review say what i
 
 - **Keep the two jobs in a workflow file of their own.** The other jobs in that file do not count as checks, because the job that merges cannot wait for itself. Every other workflow that runs on the commit is waited for to its end.
 - **A check belongs to a commit, not to a pull request.** If the same commit was checked for another branch, that result counts here too. To move a pull request to another branch, push a commit afterwards.
+- **Anybody who can push can set a commit status.** A check can only come from an app. So name a status only if you trust all of them. A status that you do not name is still waited for, once it is there.
 - **A review can miss things.** Anybody who can push a branch can get a change merged if the reviewer sees nothing wrong with it. Keep real tests beside it, and list in `by-hand` whatever must never merge unseen, such as `pyproject.toml` if it holds settings of your checks.
 - **The reviewer can only read.** With a token, Claude Code reads the files and has no shell and no web access. With a key, everything goes to the Claude API in one request, without any tools, so a change too large for that waits for a person. The job that merges runs without the reviewer.
 - **Some organizations need another model.** `claude-opus-5-6` is not there for an organization that lets Anthropic keep no data, unless Anthropic has allowed it. Name another one under `model`.

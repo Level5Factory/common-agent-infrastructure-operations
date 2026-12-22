@@ -1,5 +1,6 @@
 import datetime
 import json
+import sys
 
 import pytest
 from conftest import load
@@ -85,7 +86,7 @@ def test_a_pull_request_that_is_not_ready_is_left(ready, change, reason):
 
 @pytest.mark.parametrize('file', [
     '.github/workflows/test.yml', {'filename': 'x.yml', 'previous_filename': '.github/workflows/x.yml'}, 'app/package-lock.json', 'uv.lock',
-    'go.sum', 'requirements-dev.txt', 'AGENTS.md', 'lib/agents.md', '.claude/settings.json', 'app/.claude/skills/a/run.py', '.gitleaks.toml', 'policy/a.toml'])
+    'go.sum', 'requirements-dev.txt', 'AGENTS.md', 'lib/agents.md', '.claude/settings.json', 'app/.claude/skills/a/run.py', '.gitleaks.toml', 'app/pytest.ini', 'policy/a.toml'])
 def test_a_change_to_workflows_lockfiles_or_agent_policy_is_for_a_person(ready, file):
     ready.set_up(files=['a.py', file])
     assert 'a person merges it' in ready()
@@ -114,6 +115,20 @@ def test_a_needed_check_must_have_run_and_passed(ready, conclusion):
 def test_a_needed_check_that_is_missing_keeps_it_open(ready):
     ready.set_up(needed=[check('all')], statuses=[{'context': 'scan', 'state': 'success'}])
     assert 'Still waiting for scan' in ready()
+
+
+@pytest.mark.parametrize('state, reason', [('success', None), ('pending', 'Still waiting for status:scan'), ('failure', 'did not pass: status:scan'), (None, 'Still waiting for status:scan')])
+def test_a_commit_status_counts_where_the_settings_ask_for_one(ready, monkeypatch, state, reason):
+    monkeypatch.setattr(sys.modules[__name__], 'ALL', [line.replace('scan', 'status:scan') for line in ALL])
+    ready.set_up(needed=[check('all')], statuses=[{'context': 'scan', 'state': state}] if state else [])
+    said = ready()
+    assert said is None if reason is None else reason in said
+
+
+def test_a_check_cannot_stand_in_for_that_status(ready, monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], 'ALL', [line.replace('scan', 'status:scan') for line in ALL])
+    ready.set_up(needed=[check('all'), check('scan')])
+    assert 'Still waiting for status:scan' in ready()
 
 
 def test_a_failure_in_another_workflow_is_not_hidden_by_a_check_of_the_same_name(ready):
