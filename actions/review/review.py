@@ -7,6 +7,7 @@
 
     GITHUB_EVENT_PATH, GITHUB_REPOSITORY, GITHUB_OUTPUT   set by GitHub
     SPEC                                                  patterns of files that belong to the spec, one on each line (prepare)
+    MORE_RULES                                            patterns of files with rules that have another name than RULES below (prepare)
     TRUSTED                                               repositories whose default branch counts as reviewed, one on each line (prepare)
     GENERATED                                             patterns of files that a tool writes, one on each line (prepare)
     HAS_KEY                                               `true` when there is a key to call Claude with (prepare)
@@ -79,7 +80,8 @@ All you get is %s:
 - shortened.md, if it is there: in which files of changes.diff something is left out, and what
 - pull-request.md: its title and description
 - spec/, if it is there: the issues that it closes, and what the software must do
-- rules/, if it is there: the rules for working in this repository, each in the folder that it is about
+- rules/, if it is there: the rules for working in this repository. An AGENTS.md, CLAUDE.md or REVIEW.md is about the
+  folder that it is in, and any other file about the whole repository
 - care.md, if it is there: which of the changed files need special care
 - elsewhere.md, if it is there: what this change starts to use from other repositories, and what was reviewed there.
   A tool found that out, not the author. So judge how it is used, and do not ask to see its code. This repository
@@ -243,6 +245,11 @@ def shows(path):
     return os.path.lexists(path) and not (os.path.isdir(path) and not os.path.islink(path) and not os.listdir(path))
 
 
+def named(path, setting):
+    """Whether one of the patterns in this setting, one on each line, is for the file."""
+    return any(fnmatch.fnmatchcase(path, p.strip()) for p in os.environ[setting].splitlines() if p.strip())
+
+
 def gather(number, old, new, base):
     """What a reviewer reads, by the name of the file: the change from `old` to `new`, what it is for, and the rules in `base`."""
     # as it is now: the event still has the old description when a run is repeated. For GitHub a pull request is an issue too
@@ -255,12 +262,12 @@ def gather(number, old, new, base):
         parts['spec/issue-%s.md' % issue_number] = issue(issue_number)
     # from the base, so that a change cannot loosen its own review
     for path in (git('ls-tree', '--full-tree', '-r', '-z', '--name-only', base) or '').split('\0'):
-        for folder, wanted in (('rules', os.path.basename(path) in RULES),
-                               ('spec', any(fnmatch.fnmatchcase(path, p.strip()) for p in os.environ['SPEC'].splitlines() if p.strip()))):
+        for folder, wanted in (('rules', os.path.basename(path) in RULES or named(path, 'MORE_RULES')), ('spec', named(path, 'SPEC'))):
             if wanted:
                 parts['%s/%s' % (folder, path)] = git('show', '%s:%s' % (base, path)) or ''
     # with the old names, so that a new one does not hide what a file was
-    care = [name for name in (git('diff-tree', '-r', '--name-only', '--no-renames', '-z', old, new) or '').split('\0') if name and for_a_person(name, BY_HAND)]
+    care = [name for name in (git('diff-tree', '-r', '--name-only', '--no-renames', '-z', old, new) or '').split('\0')
+            if name and (for_a_person(name, BY_HAND) or named(name, 'MORE_RULES'))]
     if care:
         parts['care.md'] = CARE + ''.join('- %s\n' % json.dumps(name) for name in care)
     known = '\n'.join(elsewhere(parts['changes.diff'], old, new))

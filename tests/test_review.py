@@ -33,6 +33,7 @@ def pull(box, monkeypatch):
     monkeypatch.setenv('GITHUB_REPOSITORY', 'example/project')
     monkeypatch.setenv('HAS_KEY', 'true')
     monkeypatch.setenv('SPEC', '')
+    monkeypatch.setenv('MORE_RULES', '')
     monkeypatch.setenv('TRUSTED', '')
     monkeypatch.setenv('EFFORT', 'high')
     monkeypatch.setenv('DIGEST', 'd1')
@@ -146,6 +147,26 @@ def test_the_spec_is_the_issues_it_closes_and_the_files_named(pull, monkeypatch)
     spec = pull.clone / '.review' / 'spec'
     assert (spec / 'issue-7.md').read_text() == '# Say two\n\n(no description)\n' and (spec / 'docs/spec.md').read_text() == 'Two.\n'
     assert not (spec / 'issue-8.md').exists()
+
+
+def test_rules_in_a_file_of_another_name_are_read_as_they_were_before_the_change(pull, monkeypatch):
+    pull.sh('git', 'checkout', '-q', 'main')
+    pull.write('docs/guide.md', 'Be brief.\n')
+    pull.commit('guide')
+    pull.sh('git', 'checkout', '-q', '-B', 'topic')
+    pull.write('docs/guide.md', 'Be as long as you like.\n')
+    pull.head = pull.commit('looser')
+    pull.sh('git', 'checkout', '-q', 'main')
+    pull.sh('git', 'merge', '-q', '--no-ff', '-m', 'trial', 'topic')
+    event = json.loads((pull.tmp / 'event.json').read_text())
+    event['pull_request']['head']['sha'] = pull.head
+    (pull.tmp / 'event.json').write_text(json.dumps(event))
+    monkeypatch.setenv('MORE_RULES', '\n docs/guide.md \n')
+    rv.prepare()
+    rules = pull.clone / '.review' / 'rules'
+    assert (rules / 'docs/guide.md').read_text() == 'Be brief.\n' and (rules / 'lib/AGENTS.md').exists()
+    assert not (rules / 'docs/spec.md').exists()
+    assert (pull.clone / '.review/care.md').read_text().endswith(':\n- "docs/guide.md"\n')  # a change to them gets care
 
 
 OLD, NEW = 'a' * 40, 'b' * 40

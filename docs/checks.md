@@ -1,6 +1,6 @@
 # Checks
 
-One action that runs the six kinds of check that [review and merge](review-and-merge.md) asks for, and one for documentation. It looks at what is in the repository and runs what fits.
+One action that runs the six kinds of check that [review and merge](review-and-merge.md) asks for, one for documentation and one for shared files. It looks at what is in the repository and runs what fits.
 
 | Kind | What it does |
 | --- | --- |
@@ -11,6 +11,7 @@ One action that runs the six kinds of check that [review and merge](review-and-m
 | `secrets` | [gitleaks](https://github.com/gitleaks/gitleaks) on every commit up to this one, and on the files |
 | `security` | [bandit](https://bandit.readthedocs.io) on the Python files, [zizmor](https://docs.zizmor.sh) on the workflows and actions, from medium severity |
 | `docs` | The validators of [OKF](https://github.com/open-knowledge-format/open-knowledge-format) and [AI-XF](https://github.com/DavidROliverBA/ai-xf-format), on each folder that says it has that format: an `index.md` with `okf_version`, or a `manifest.ai-xf.yaml`. See [Documentation](documentation.md) |
+| `copies` | The copies that `copies.toml` names are as in their source. See [Shared files](copies.md) |
 
 A kind that finds none of its files passes and says so. So a repository that holds only text passes `types` today, and the check starts to count with the first line of code.
 

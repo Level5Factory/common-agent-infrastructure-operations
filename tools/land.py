@@ -42,6 +42,7 @@ DEFAULTS = {
     'workflow': 'review-and-merge.yml',  # the workflow that reviews first, if the repository has one
     'level': False,             # whether the branch must hold all of the branch that it goes into
     'spec': [],                 # patterns of files that say what the software must do
+    'rules': [],                # patterns of files with rules for agents, besides every AGENTS.md, CLAUDE.md and REVIEW.md
     'trusted': [],              # repositories, as owner/name, whose default branch counts as reviewed
     'generated': [],            # patterns of files that a tool writes.  The reviewer gets them without what only a program can read
     'hold_label': 'hold',       # a label that keeps a pull request open
@@ -175,7 +176,8 @@ def material(repo, pull, settings):
     compared = github('repos/%s/compare/%s...%s' % (repo, urllib.parse.quote(pull['base']['ref'], safe=''), commit))
     base, old = compared['base_commit']['sha'], compared['merge_base_commit']['sha']
     git('fetch', '-q', '--no-tags', 'origin', base, old, commit)
-    os.environ.update(GITHUB_REPOSITORY=repo, SPEC='\n'.join(settings['spec']), TRUSTED=' '.join(settings['trusted']), GENERATED='\n'.join(settings['generated']))
+    os.environ.update(GITHUB_REPOSITORY=repo, SPEC='\n'.join(settings['spec']), MORE_RULES='\n'.join(settings['rules']),
+                      TRUSTED=' '.join(settings['trusted']), GENERATED='\n'.join(settings['generated']))
     parts = review.gather(pull['number'], old, commit, base)
     everything = [pull['base']['ref'], sorted(parts.items()), sorted(review.shown(parts).items())]
     return parts, hashlib.sha256(json.dumps(everything).encode()).hexdigest()[:16], (base, old)

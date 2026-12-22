@@ -21,6 +21,8 @@ your-org/shared-internal    private   workflows and settings that only you may s
 
 A private repository can call both. A public one can call only `shared`, because GitHub [does not let it use a private workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations). `shared-internal` is set up in the same way, with a submodule and pins of its own. Its workflows may also call those in `shared` and add to them. `shared` never mentions what is in it.
 
+What cannot be called, such as a security policy or a part of the instructions for agents, can be [copied and kept equal](copies.md).
+
 ## Set it up
 
 1. Mount this repository in `shared` as a submodule. You run the commands and read the guides from it.
