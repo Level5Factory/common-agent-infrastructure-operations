@@ -61,6 +61,7 @@ Start on a new branch from your main branch, with nothing else in it, because Op
 4. **Finish:** `wiki.py finish`. The first time, it prints the `namespace` of the wiki. Check it now, because it [must not change later](#merging-it).
 5. **Say what the wiki is about.** Add a `title`, a `description` and a `license` under `okf_version` in `openwiki/index.md`. They stay when the index is written again.
 6. **Check:** `python3 COMMON/actions/check/check.py docs`, after `git add`.
+7. **Read it against the code**, best with a fresh agent that did not write it. The check looks at the format only, and OpenWiki only at whether the cited lines exist. In the wiki of this repository, such a reading found 38 statements in 402 that were wrong, misleading or not shown by their lines, after everything else had passed.
 
 A page starts like this. OpenWiki adds `generated`, `verified` and `sources`, and the tool adds the `id`. Never change an id, even if the page moves. If a page has another id than in the last commit, the tool puts the old one back.
 
