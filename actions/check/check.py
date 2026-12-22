@@ -10,18 +10,24 @@ A kind that finds none of its files passes and says so, with one exception: code
 status is 1 if the check failed.  The tools are installed at the versions below.
 """
 import fnmatch
+import hashlib
 import json
 import os
+import platform
 import re
 import shlex
 import subprocess
 import sys
+import tarfile
 import tempfile
 import tomllib
 
 TOOLS = {'build': ['PyYAML==6.0.3'], 'types': ['mypy==2.5.0'], 'tests': ['pytest==9.1.1'],
          'lint': ['ruff==0.17.8', 'actionlint-py==1.7.12.25'], 'secrets': [], 'security': ['bandit==1.9.4', 'zizmor==1.33.1']}
-GITLEAKS = 'github.com/zricethezav/gitleaks/v8@v8.30.1'
+GITLEAKS = '8.30.1'
+GITLEAKS_FILES = {  # of that release, by machine, each with its SHA-256
+    ('Linux', 'x86_64'): ('linux_x64', '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'),
+    ('Linux', 'aarch64'): ('linux_arm64', 'e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080')}
 CODE = ('.py', '.sh', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.go', '.rs', '.java', '.kt', '.rb', '.c', '.cc', '.cpp', '.cs', '.swift')
 PYTHON = [sys.executable, '-m']
 
@@ -104,14 +110,31 @@ def lint(files):
         [['actionlint', '-shellcheck=', '-pyflakes=', *flows]] if flows else [])
 
 
+def gitleaks(folder):
+    """Put gitleaks into the folder: from its release, or built from its source where there is no file for this machine.
+    Building it takes most of a minute."""
+    name, digest = GITLEAKS_FILES.get((platform.system(), platform.machine()), ('', ''))
+    if not name:
+        subprocess.run(['env', 'GOBIN=' + folder, 'go', 'install', 'github.com/zricethezav/gitleaks/v8@v' + GITLEAKS], check=True)
+        return
+    path = os.path.join(folder, 'gitleaks.tar.gz')
+    subprocess.run(['curl', '-sSfL', '--retry', '3', '-o', path, 'https://github.com/gitleaks/gitleaks/releases/download/v%s/gitleaks_%s_%s.tar.gz'
+                    % (GITLEAKS, GITLEAKS, name)], check=True)
+    with open(path, 'rb') as f:
+        if hashlib.sha256(f.read()).hexdigest() != digest:
+            sys.exit('The downloaded gitleaks is not the file that is expected, so it does not run.')
+    with tarfile.open(path) as t:
+        t.extract('gitleaks', folder, filter='data')
+
+
 def secrets(files):
     """In every commit that led here, and in the files as they are."""
     if subprocess.run(['git', 'rev-parse', '--is-shallow-repository'], capture_output=True, text=True).stdout.strip() != 'false':
         sys.exit('Older commits are missing here, and they may hold secrets. Give actions/checkout `fetch-depth: 0`.')
     folder = tempfile.mkdtemp()
+    gitleaks(folder)
     tool = os.path.join(folder, 'gitleaks')
-    return [['env', 'GOBIN=' + folder, 'go', 'install', GITLEAKS],
-            [tool, 'git', '--no-banner', '--redact', '.'], [tool, 'dir', '--no-banner', '--redact', '.']]
+    return [[tool, 'git', '--no-banner', '--redact', '.'], [tool, 'dir', '--no-banner', '--redact', '.']]
 
 
 def own_branches():
