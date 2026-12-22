@@ -113,7 +113,7 @@ def claude_api(budget, start):
     used = collections.Counter()
     for row in got['data']:
         used[row['group']['model'] or 'other'] += float(row['cost']['amount']) / 100  # it comes in cents
-    return used, got['data_refreshed_at'][:16].replace('T', ' ')
+    return used, datetime.datetime.fromisoformat(got['data_refreshed_at'])
 
 
 def line(budget, warn_at, now):
@@ -121,18 +121,18 @@ def line(budget, warn_at, now):
     start, end = period(now, budget.get('renews_on', 1))
     read = {'github-actions': github_actions, 'claude-api': claude_api}[budget['source']]
     try:
-        parts, fresh = read(budget, start)
+        parts, upto = read(budget, start)
     except Failed as e:
         return [budget['name'], 'not read: %s' % e, '', '', '', ''], True
     except (ValueError, KeyError, TypeError, AttributeError) as e:
         return [budget['name'], 'not read: the answer has another form than expected (%s)' % type(e).__name__, '', '', '', ''], True
     used, limit = sum(parts.values()), budget['limit']
-    days = max((now - start).total_seconds() / 86400, 1)
+    days = max(((upto or now) - start).total_seconds() / 86400, 1)  # what is not in the report yet must not slow the pace
     pace = used / days * max((end - start).total_seconds() / 86400, days)
     state = 'used up' if used >= limit else 'slow down' if used >= limit * warn_at / 100 or pace > limit else 'fine'
     most = ', '.join('%s $%.2f' % (name or 'other', dollars) for name, dollars in parts.most_common(3) if dollars >= 0.005)
     return [budget['name'], '$%.2f of $%.2f (%d%%)' % (used, limit, 100 * used / limit), '$%.2f' % pace, end.strftime('%Y-%m-%d'),
-            state, most + (' (as of %s UTC)' % fresh if fresh else '')], state != 'fine'
+            state, most + (upto.strftime(' (as of %Y-%m-%d %H:%M UTC)') if upto else '')], state != 'fine'
 
 
 def public():

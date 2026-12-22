@@ -95,8 +95,15 @@ def test_the_claude_api(run, api, monkeypatch):
     (query, headers), = api.asked
     assert query == {'starting_at': ['2030-05-11T00:00:00Z'], 'group_by[]': ['model'], 'limit': ['1000'], 'workspace_ids[]': ['w1']}
     assert (headers['x-api-key'], headers['anthropic-version'], headers['anthropic-beta']) == ('key', '2026-10-21', 'analytics-usage-cost-2026-08-24')
-    assert rows == [['Claude', '$12.51 of $100.00 (12%)', '$38.77', '2030-06-11', 'fine', 'big $12.01, other $0.50 (as of 2030-05-20 16:02 UTC)']]
+    assert rows == [['Claude', '$12.51 of $100.00 (12%)', '$40.10', '2030-06-11', 'fine', 'big $12.01, other $0.50 (as of 2030-05-20 16:02 UTC)']]
     assert code == 0
+
+
+def test_a_late_report_does_not_hide_the_pace(run, api, monkeypatch):
+    monkeypatch.setenv('ANTHROPIC_ADMIN_KEY', 'key')
+    api.answer = 200, {'data': [cost('big', '800.0')], 'has_more': False, 'data_refreshed_at': '2030-05-13T00:00:00Z'}
+    code, rows, _ = run(API.replace('100', '110'), NOW.replace(day=14))  # $4 a day for the two days that are in the report
+    assert rows[0][2] == '$124.00' and rows[0][4] == 'slow down' and code == 1
 
 
 def test_what_cannot_be_read_is_never_fine_and_hides_nothing_else(box, run, api, monkeypatch):
@@ -105,7 +112,7 @@ def test_what_cannot_be_read_is_never_fine_and_hides_nothing_else(box, run, api,
     assert code == 1 and 'ANTHROPIC_ADMIN_KEY is not set' in rows[0][1] and rows[1][1] == '$0.00 of $12.00 (0%)'
     monkeypatch.setenv('ANTHROPIC_ADMIN_KEY', 'key')
     for answer, why in [((401, {}), 'answered 401'), ((200, {'data': [], 'data_refreshed_at': None}), 'holds nothing'),
-                        ((200, {'data': [], 'data_refreshed_at': 'x', 'has_more': True}), 'more than one page'), ((200, {}), 'another form')]:
+                        ((200, {'data': [], 'data_refreshed_at': '2030-05-20T16:02:11Z', 'has_more': True}), 'more than one page'), ((200, {}), 'another form')]:
         api.answer = answer
         code, rows, _ = run(API)
         assert code == 1 and why in rows[0][1]

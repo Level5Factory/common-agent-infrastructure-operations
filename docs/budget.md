@@ -5,7 +5,7 @@ See how much of each allowance is used, whether the pace fits the period, and wh
 ```text
 | Budget | Used | Whole period at this pace | Renews | State | Most of it |
 | GitHub Actions | $4.10 of $12.00 (34%) | $4.82 | 2030-06-01 | fine | app $3.20, library $0.90 |
-| Claude API | $61.00 of $100.00 (61%) | $115.48 | 2030-06-11 | slow down | claude-opus-5-6 $58.00, claude-haiku-5-5 $3.00 (as of 2030-05-27 02:10 UTC) |
+| Claude API | $61.00 of $100.00 (61%) | $117.52 | 2030-06-11 | slow down | claude-opus-5-6 $58.00, claude-haiku-5-5 $3.00 (as of 2030-05-27 02:10 UTC) |
 ```
 
 The run fails when a budget is not `fine` or cannot be read, and GitHub then writes to whoever [last changed its schedule](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs).
@@ -25,7 +25,7 @@ This action only tells. These stop the spending, cost nothing to run and need no
 
 | Source | Secret | What it is |
 | --- | --- | --- |
-| `github-actions` | `BILLING_TOKEN` | A fine-grained token of an owner, for the organization, with the one permission [Administration: read](https://docs.github.com/en/rest/billing/usage) for organizations. It needs no access to repositories |
+| `github-actions` | `BILLING_TOKEN` | A fine-grained token of an owner, for the organization, with the one permission [Administration: read](https://docs.github.com/en/rest/billing/usage) for organizations. It needs no access to repositories. GitHub's pages disagree on this kind of token: a [tutorial](https://docs.github.com/en/billing/tutorials/automate-usage-reporting) says that the report takes only a classic one. If the table says that GitHub refused, try that |
 | `claude-api` | `ANTHROPIC_ADMIN_KEY` | An [Admin API key](https://platform.claude.com/docs/en/manage-claude/admin-api-keys) with an expiry date. **It can manage the whole Console organization**, members and keys included, and there is no weaker one for this. If the spend limit above is enough for you, leave this source out |
 
 The action looks for its settings in `.github/budgets.toml`, unless you name another file under `settings`. On your own computer, `python3 actions/budget/budget.py budgets.toml` prints the same table.
@@ -45,7 +45,7 @@ The action looks for its settings in `.github/budgets.toml`, unless you name ano
 ## What it does not show
 
 - **What Claude Code used of a subscription.** Nothing gives that to a script on a server. Look at `/usage` in Claude Code or at the [usage page](https://claude.ai/settings/usage), or [put it in the status line](https://code.claude.com/docs/en/statusline).
-- **The last hours of the Claude API.** The report is [4 to 24 hours behind](https://platform.claude.com/docs/en/manage-claude/usage-cost-analytics-api#data-freshness). The table says up to when it goes.
+- **The last hours of the Claude API.** The report is [4 to 24 hours behind](https://platform.claude.com/docs/en/manage-claude/usage-cost-analytics-api#data-freshness). The table says up to when it goes, and counts the pace up to then.
 - **Storage at GitHub**, which has an allowance of its own.
 
 ## Use less
