@@ -90,22 +90,24 @@ def test_an_address_that_does_not_answer_is_named(monkeypatch):
         fm.main([])
 
 
-@pytest.mark.parametrize('sound', [True, False])
-def test_the_trial_writes_each_page_and_then_checks_them(monkeypatch, sound):
+@pytest.mark.parametrize('wrong', [None, 'check.py docs ended with 1', 'passes over a page'])
+def test_the_trial_writes_each_page_edits_one_and_then_checks_them(monkeypatch, wrong):
     asked, jobs = [], ['openwiki/quickstart.md', 'openwiki/parts/greeting.md']
 
     def run(command, input, cwd, **_):
         asked.append(command[2] if command[1].endswith('wiki.py') else ' '.join(command[1:])[-13:])
         answer = '{"job": {"path": "/%s"}}' % jobs.pop() if asked[-1] == 'next' and jobs else '{}'
-        assert asked[-1] != 'submit' or json.loads(input)['claims']
+        if asked.count('begin') == 2 and asked[-1] == 'begin' and wrong != 'passes over a page':
+            answer = '{"pageUpdateWindows": [{"pages": ["/openwiki/quickstart.md"]}]}'
+        assert asked[-1] != 'submit' or json.loads(input).get('claims') or asked.count('begin') == 2
         if asked[-1] == 'check.py docs':
             assert sorted(os.listdir(cwd + '/openwiki')) == ['parts', 'quickstart.md']
-        return type('Done', (), {'returncode': int(asked[-1] == 'check.py docs' and not sound), 'stdout': answer})
+        return type('Done', (), {'returncode': int(asked[-1] == 'check.py docs' and wrong is not None), 'stdout': answer})
     monkeypatch.setattr(fm.subprocess, 'run', run)
-    if sound:
+    if not wrong:
         fm.main(['try'])
     else:
-        with pytest.raises(SystemExit, match='check.py docs ended with 1'):
+        with pytest.raises(SystemExit, match=wrong):
             fm.main(['try'])
     assert [a for a in asked if a in ('begin', 'plan', 'next', 'submit', 'finish', 'check.py docs')] == [
-        'begin', 'plan', 'next', 'submit', 'next', 'submit', 'next', 'finish', 'check.py docs']
+        'begin', 'plan', 'next', 'submit', 'next', 'submit', 'next', 'finish', 'begin', 'plan', 'submit', 'finish', 'check.py docs'][:9 if wrong and 'page' in wrong else None]
