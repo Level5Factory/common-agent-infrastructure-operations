@@ -36,10 +36,10 @@ After the first push, `origin/<your branch>..HEAD` is enough. Look at pictures a
 **Its answer is kept for exactly this content**, under the hash:
 
 ```sh
-echo "nothing found" > "$keep/$id"
+echo "nothing found, up to commit $(git rev-parse HEAD)" > "$keep/$id"
 ```
 
-So the same content is never read twice. After a change, have only the new part read, `diff -u "$keep/$old.txt" "$keep/$id.txt"`, and note `nothing found, after <old hash>`. A program can follow these notes. Where there is none for exactly what goes out, nothing goes out.
+So the same content is never read twice. After a change, have only the new part read, `diff -u "$keep/$old.txt" "$keep/$id.txt"`, and add `after <old hash>` to the note. A program can follow these notes. Where there is none for exactly what goes out, nothing goes out.
 
 If a check finds something, take it out of every commit that would go out, not only out of the last one, because git sends them all. If the reader is only unsure, look for yourself: a place may stay if the same is public already, or if it is advice that anybody could give.
 
@@ -48,10 +48,10 @@ If a check finds something, take it out of every commit that would go out, not o
 A rule holds better when a program asks for it. If you have a verifier, for example one that also asks for the note of the second reader, name its command in one place:
 
 ```sh
-git config leaks.check "my-verifier leaks"
+git config leaks.check "my-verifier before-push"
 ```
 
-The [hook for each push](leaks.md#set-it-up) then runs it instead of `leaks.py`. The command gets what `leaks.py` gets: `--push`, the remote and its address, with git's lines about the push on its input. For any other text it gets `-`, with the text on its input. Only if it ends with 0 may anything go out.
+The [hook for each push](leaks.md#set-it-up) then runs it instead of `leaks.py`. The command gets what `leaks.py` gets: `--push`, the remote and its address, with git's lines about the push on its input. Git pushes only if it ends with 0. Check other text, such as a comment, with the verifier's own command for that.
 
 ## If something may be out already
 

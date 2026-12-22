@@ -299,7 +299,7 @@ def test_the_guide_puts_what_goes_out_into_one_file_and_finds_its_note(box):
     box.sh('sh', '-c', collect.replace('cat "$keep/$id" ', 'true ') + note)
     text = (box.clone / '.git' / 'going-out' / 'text').read_text()
     assert all(part in text for part in ('topic\n', 'came\n', '+and went\n', 'gone\n', 'why\n')) and 'start' not in text
-    assert box.sh('sh', '-c', collect) == 'nothing found'
+    assert box.sh('sh', '-c', collect) == 'nothing found, up to commit ' + box.sh('git', 'rev-parse', 'HEAD')
     box.write('description.md', 'why not\n')
     assert subprocess.run(['sh', '-c', collect], cwd=box.clone, capture_output=True, text=True).stdout == ''
 
