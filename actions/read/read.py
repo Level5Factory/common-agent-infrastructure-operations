@@ -9,8 +9,8 @@
     ANTHROPIC_API_KEY                  the key
     SHOW_USAGE                         whether to show the tokens and the cost: private, always or never
 
-It reads the checkout that it runs in.  Each question has one issue, which holds what is true of the newest commit that was
-read: a later reading takes out what was mended, and closes the issue when nothing is left.
+It reads the checkout that it runs in.  Each question has one issue for good.  That holds what is true of the newest commit
+that was read, is open while something is left to mend, and keeps the answers to all that was ever found.
 """
 import hashlib
 import json
@@ -64,14 +64,16 @@ ANSWER = record(
 
 
 def question(task):
-    """The title of the issue and what to ask."""
+    """The title of the issue, what to ask, and the label by which the issue is found again."""
     if task in TASKS:
-        return TASKS[task]
+        return *TASKS[task], 'reading-' + task
     text = review.git('show', 'HEAD:' + task)
     if not text:
         sys.exit('::error::The task `%s` is not one of %s, and no file of this repository either.' % (task, ', '.join(TASKS)))
     title, _, rest = text.strip().partition('\n')
-    return title.strip('# '), rest.strip() or title.strip('# ')
+    slug = re.sub(r'[^a-z0-9]+', '-', os.path.splitext(os.path.basename(task))[0].lower()).strip('-')[:25]
+    # GitHub allows 50 characters, and two files can have the same name
+    return title.strip('# '), rest.strip() or title.strip('# '), 'reading-%s-%s' % (slug, hashlib.sha256(task.encode()).hexdigest()[:8])
 
 
 def files(skip):
@@ -85,7 +87,7 @@ def files(skip):
 
 
 def last_issue(repo, label):
-    """The newest issue that a reading with this question opened, or None.  Only who may write here can give an issue the label."""
+    """The issue of this question, open or closed, or None.  Only who may write here can give an issue the label."""
     for issue in merge.every('repos/%s/issues?state=all&labels=%s' % (repo, label)):
         if re.search(MARK.replace('%s', r'\S+') + '$', (issue['body'] or '').rstrip()):
             return issue
@@ -117,8 +119,7 @@ def report(answer, commit, private):
 
 def main():
     repo, task = os.environ['GITHUB_REPOSITORY'], os.environ['TASK']
-    title, ask = question(task)
-    label = 'reading-' + re.sub(r'[^a-z0-9]+', '-', os.path.splitext(task)[0].lower()).strip('-')
+    title, ask, label = question(task)
     commit = review.git('rev-parse', 'HEAD').strip()
     parts = dict(files([p.strip() for p in os.environ['SKIP'].splitlines() if p.strip()]))
     issue = last_issue(repo, label)
@@ -145,15 +146,10 @@ def main():
         if os.environ['SHOW_USAGE'] == 'always' or os.environ['SHOW_USAGE'] == 'private' and private:
             print(review.bill(used))
     text = report(answer, commit, private) + '\n\n' + mark
-    if issue and issue['state'] == 'open':
-        state = 'open' if answer['findings'] else 'closed'
-        merge.github('repos/%s/issues/%d' % (repo, issue['number']), '-X', 'PATCH', '-f', 'body=' + text, '-f', 'state=' + state)
-        print('%d findings, in %s' % (len(answer['findings']), issue['html_url']))
-    elif answer['findings']:
-        made = merge.github('repos/%s/issues' % repo, '-f', 'title=' + title, '-f', 'body=' + text, '-f', 'labels[]=' + label)
-        print('%d findings, in %s' % (len(answer['findings']), made['html_url']))
-    else:
-        print('Nothing found.')
+    # also when nothing was found, because the issue says which commit was read
+    issue = issue or merge.github('repos/%s/issues' % repo, '-f', 'title=' + title, '-f', 'body=' + text, '-f', 'labels[]=' + label)
+    merge.github('repos/%s/issues/%d' % (repo, issue['number']), '-X', 'PATCH', '-f', 'body=' + text, '-f', 'state=' + ('open' if answer['findings'] else 'closed'))
+    print('%d findings, in %s' % (len(answer['findings']), issue['html_url']))
     return 0
 
 

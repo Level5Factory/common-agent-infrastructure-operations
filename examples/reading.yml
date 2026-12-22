@@ -5,7 +5,7 @@ on:
   workflow_dispatch: # a button on the repository's Actions page
   schedule:
     - cron: "23 1 * * 1" # each Monday
-    # and on the last five days before a monthly credit renews, here on the 1st, so that none of it expires
+    # and on some days before a monthly credit renews, so that less of it expires: here from the 24th to the 28th, for the 1st
     # - cron: "23 1 24-28 * *"
 
 permissions:
@@ -17,7 +17,7 @@ concurrency:
 jobs:
   read:
     # GitHub bills each minute in a private repository: take this line out to read there too
-    if: ${{ !github.event.repository.private }}
+    if: ${{ github.event.repository.visibility == 'public' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

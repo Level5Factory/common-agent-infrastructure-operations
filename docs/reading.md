@@ -12,8 +12,8 @@ It runs once a week, or when you press the button on the Actions page. In a publ
 ## What it does
 
 - **It has two questions of its own.** `bugs` looks for faults in the code, above all for those that lie between two parts. `docs` compares the documentation with the code. For another question, name a file of the repository under `task`. Its first line is the title.
-- **Each question has one issue.** Each reading brings that issue up to date with the newest commit. What was mended goes, and the issue closes when nothing is left. A commit that was read already is not read again, as long as that issue has it.
-- **Answer in a comment if a finding is wrong.** The next reading gets the answers of people who belong to the repository, and leaves such a finding out, also when the issue was closed.
+- **Each question has one issue for good.** Each reading brings that issue up to date with the newest commit. What was mended goes, the issue closes when nothing is left, and it opens again when something new is found. It also says which commit was read, so the same one is not read twice. That is why there is a closed issue even if nothing was ever found.
+- **Answer in a comment if a finding is wrong.** Each later reading gets the answers of people who belong to the repository, and leaves such a finding out. Closing the issue alone says nothing.
 - **A public issue does not say how to attack.** A finding that an attacker could use only names the place.
 - **A used up credit is no failure.** The run then ends with a warning and reads nothing. Every other error fails.
 

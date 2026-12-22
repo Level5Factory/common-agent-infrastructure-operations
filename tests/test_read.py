@@ -23,7 +23,8 @@ def read(box, monkeypatch, capsys):
         monkeypatch.setenv(name, str(value))
     box.answer(ISSUES, [])
     box.answer(R, {'private': False})
-    box.answer(R + '/issues', {'html_url': 'https://example.com/issues/9'})
+    box.answer(R + '/issues', {'number': 9, 'html_url': 'https://example.com/issues/9'})
+    box.answer(R + '/issues/9', {})
 
     def run(*findings, why=None, status=0):
         def answered(body, limit, used):
@@ -44,7 +45,6 @@ def read(box, monkeypatch, capsys):
         box.answer(ISSUES, [{'number': 9, 'state': state, 'html_url': 'https://example.com/issues/9', 'body': 'It greets twice.\n\n' + rd.MARK % (commit, 'd')},
                             {'number': 8, 'state': 'open', 'html_url': '', 'body': 'Older. ' + rd.MARK % ('b' * 40, 'd')}])
         box.answer(R + '/issues/9/comments?per_page=100&page=1', [{'author_association': who, 'body': text} for who, text in comments])
-        box.answer(R + '/issues/9', {})
     run.box, run.wrote, run.issue = box, wrote, issue
     run.documents = lambda: {d['title']: d['source']['data'] for d in run.asked['messages'][0]['content'] if d['type'] == 'document'}
     return run
@@ -64,8 +64,12 @@ def test_a_long_answer_fits_into_an_issue(read):
     assert len(text) < 65536 and '\n- 5 more' in text and rd.MARK[:20] in text
 
 
-def test_nothing_found_opens_no_issue(read):
-    assert read() == 'Nothing found.\n' and not read.wrote()
+def test_a_clean_repository_is_not_read_twice_either(read):
+    assert '0 findings' in read()
+    assert read.wrote()[0]['labels[]'] == 'reading-bugs' and read.wrote(R + '/issues/9')[0]['state'] == 'closed'
+    read.box.answer(ISSUES, [{'number': 9, 'state': 'closed', 'html_url': 'https://example.com/issues/9', 'body': read.wrote()[0]['body']}])
+    read.box.answer(R + '/issues/9/comments?per_page=100&page=1', [])
+    assert 'read already' in read(FAULT) and read.asked is None
 
 
 @pytest.mark.parametrize('private', [True, False])
@@ -92,10 +96,11 @@ def test_the_issue_closes_when_nothing_is_left(read):
     assert read.wrote(R + '/issues/9')[0]['state'] == 'closed'
 
 
-def test_a_closed_issue_stays_closed_and_what_is_new_gets_one_of_its_own(read):
-    read.issue(state='closed')
-    assert 'It greets twice.' in (read(FAULT) and read.documents()[rd.BEFORE])
-    assert len(read.wrote()) == 1 and not read.wrote(R + '/issues/9')
+def test_something_new_opens_the_same_issue_again_so_that_no_answer_is_lost(read):
+    read.issue(state='closed', comments=[('OWNER', 'That is meant to be.')])
+    read(FAULT)
+    assert 'That is meant to be.' in read.documents()[rd.BEFORE]
+    assert read.wrote(R + '/issues/9')[0]['state'] == 'open' and not read.wrote()
 
 
 def test_the_same_commit_is_not_read_twice(read):
@@ -115,9 +120,17 @@ def test_a_used_up_credit_is_no_failure_and_everything_else_is(read, why, status
 
 def test_a_question_of_your_own_comes_from_a_file(read, monkeypatch):
     monkeypatch.setenv('TASK', 'ask.md')
-    read.box.answer(ISSUES.replace('bugs', 'ask'), [])
+    label = rd.question('ask.md')[2]
+    read.box.answer(ISSUES.replace('reading-bugs', label), [])
     read(FAULT)
-    assert read.asked['system'].startswith('Is each one kind?\n') and read.wrote()[0]['title'] == 'Greetings'
+    assert read.asked['system'].startswith('Is each one kind?\n') and read.limit == 300000
+    assert read.wrote()[0]['title'] == 'Greetings' and read.wrote()[0]['labels[]'] == label
+
+
+def test_every_question_has_a_label_of_its_own_that_github_takes(read):
+    read.box.commit('questions', **{'a/%s.md' % ('long' * 20): 'x', 'b/%s.md' % ('long' * 20): 'x', 'bugs.md': 'x', '\u00e4.md': 'x', '\u00f6.md': 'x'})
+    labels = [rd.question(task)[2] for task in ('a/%s.md' % ('long' * 20), 'b/%s.md' % ('long' * 20), 'bugs.md', 'bugs', '\u00e4.md', '\u00f6.md')]
+    assert len(set(labels)) == 6 and max(map(len, labels)) <= 50
 
 
 def test_a_task_that_is_not_there_stops_it(read, monkeypatch):
