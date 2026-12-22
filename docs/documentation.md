@@ -126,7 +126,9 @@ For a page that is there already, `next` lists the claims to decide on. In `subm
 
 ## What it costs
 
-No key and no bill: the agent that writes the wiki uses its own plan, and what counts is the code that it reads. Checking costs nothing but a minute of GitHub Actions. An update is cheap, because `begin` finds the statements to look at again without a model.
+No key and no bill. The agent that writes the wiki uses its own plan, and most of what it takes is reading the code once. The wiki of this repository took one reading of about 3,000 lines of code, and has six pages. An update takes much less, because `begin` finds the statements to look at again without a model. A check is one short job in GitHub Actions.
+
+In a pull request with a wiki, two lines in three are OpenWiki's own notes, in `openwiki/.claims/` and two more files with a dot. Nobody has to read those.
 
 Do not use the scheduled workflow that OpenWiki offers. It runs a model of its own with an API key, and in a private repository it uses up Actions minutes. `wiki.py` removes it.
 
