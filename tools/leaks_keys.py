@@ -1,0 +1,77 @@
+"""How the keys of many services look, and those that only show in a guide or a test how one looks.  For leaks.py."""
+import re
+
+KEYS = {  # whose, what stands in each of them, so that a text without it costs nothing, and the whole
+    'GitHub': (('gho_', 'ghp_', 'ghr_', 'ghs_', 'ghu_', 'github_pat_'), r'gh[pousr]_[A-Za-z0-9]{36,}|ghs_\d+_eyJ[\w.-]{40,}|github_pat_\w{60,}'),
+    'GitLab': (('gl', 'GR1348941'), r'gl(?:pat|ptt|dt|rt|cbt|soat|ft|oas|imt|agent|ffct)-[\w-]{20,}|GR1348941[\w-]{20}'),
+    'Bitbucket or Atlassian': (('ATATT', 'ATBB', 'ATCTT'), r'AT(?:ATT|BB|CTT)[\w=-]{28,}'),
+    'Anthropic': (('sk-ant-',), r'sk-ant-[\w-]{24,}'),
+    'OpenRouter': (('sk-or-',), r'sk-or-v1-[0-9a-f]{40,}'),
+    'OpenAI': (('sk-',), r'sk-(?!ant-|or-)(?=[\w-]*[A-Z])(?=[\w-]*\d)(?:proj-|svcacct-|admin-)?[\w-]{40,}'),
+    'xAI': (('xai-',), r'xai-[A-Za-z0-9]{60,}'),
+    'Groq': (('gsk_',), r'gsk_[A-Za-z0-9]{40,}'),
+    'Google': (('AIza', 'GOCSPX-', 'ya29.'), r'AIza[\w-]{35}(?![\w-])|GOCSPX-[\w-]{28}|ya29\.[\w-]{60,}'),
+    'Cursor': (('key_',), r'key_[0-9a-f]{64}\b'),
+    'Hugging Face': (('hf_', 'api_org_'), r'(?:hf|api_org)_[A-Za-z]{34,}\b'),
+    'Perplexity': (('pplx-',), r'pplx-[A-Za-z0-9]{40,}'),
+    'Replicate': (('r8_',), r'r8_[A-Za-z0-9]{37}'),
+    'LangSmith': (('lsv2_',), r'lsv2_(?:pt|sk)_[0-9a-f]{32}_[0-9a-f]{10}'),
+    'Tavily': (('tvly-',), r'tvly-[\w-]{32,}'),
+    'AWS': (('AKIA', 'ASIA', 'ABIA', 'ACCA', 'ABSK'), r'(?:AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b|ABSK[A-Za-z0-9+/]{100,}'),
+    'Azure': (('AccountKey=', 'SharedAccessKey=', 'Q~'), r'(?:AccountKey|SharedAccessKey)=[A-Za-z0-9+/]{40,}={0,2}|[\w.~]{3}\dQ~[\w.~-]{31,34}(?![\w.~-])'),
+    'Slack': (('xox', 'xapp-', 'hooks.slack.com'), r'xox[a-eoprs]-[\w%-]{20,}|xapp-\d-[\w-]{20,}|hooks\.slack\.com/(?:services|workflows|triggers)/[\w/]{30,}'),
+    'Discord': (('/api/webhooks/', '.'), r'discord(?:app)?\.com/api/webhooks/\d{15,}/[\w-]{50,}|[MNO][A-Za-z0-9]{23,27}\.[\w-]{6}\.[\w-]{27,40}(?![\w-])'),
+    'Telegram': ((':AA',), r'\d{8,10}:AA[\w-]{33}(?![\w-])'),
+    'npm': (('npm_',), r'npm_[A-Za-z0-9]{36}\b'),
+    'PyPI': (('pypi-AgE',), r'pypi-AgE[\w-]{50,}'),
+    'RubyGems': (('rubygems_',), r'rubygems_[0-9a-f]{48}'),
+    'crates.io': (('cio',), r'cio[A-Za-z0-9]{32}\b'),
+    'NuGet': (('oy2',), r'oy2[a-z0-9]{43}\b'),
+    'Docker': (('dckr_',), r'dckr_(?:pat|oat)_[\w-]{27,}'),
+    'DigitalOcean': (('_v1_',), r'do[opr]_v1_[0-9a-f]{64}'),
+    'Fly.io': (('fm1', 'fm2_', 'fo1_'), r'fo1_[\w-]{43}|fm(?:1[ar]|2)_[A-Za-z0-9+/]{100,}'),
+    'Supabase': (('sbp_', 'sb_secret_'), r'sbp_[0-9a-f]{40}|sb_secret_[\w-]{30,}'),
+    'PlanetScale': (('pscale_',), r'pscale_(?:tkn|pw|oauth)_[\w=.-]{32,}'),
+    'Databricks': (('dapi',), r'dapi[0-9a-f]{32}'),
+    'Airtable': (('pat',), r'pat[A-Za-z0-9]{14}\.[0-9a-f]{64}'),
+    'Terraform': (('.atlasv1.',), r'[A-Za-z0-9]{14}\.atlasv1\.[\w=-]{60,}'),
+    'Pulumi': (('pul-',), r'pul-[0-9a-f]{40}'),
+    'Vault': (('hvs.', 'hvb.', 'hvr.'), r'hv[sbr]\.[\w-]{24,}'),
+    'Doppler': (('dp.',), r'dp\.(?:pt|st|ct|sa|scim|audit)\.[\w.-]{40,}'),
+    '1Password': (('ops_eyJ',), r'ops_eyJ[\w+/=-]{100,}'),
+    'Tailscale': (('tskey-',), r'tskey-[a-z]+-[\w-]{20,}'),
+    'Sentry': (('sntry',), r'sntry[us]_[\w+/=-]{40,}'),
+    'Grafana': (('glsa_', 'glc_'), r'glsa_\w{32}_[0-9A-Fa-f]{8}|glc_[A-Za-z0-9+/]{32,}'),
+    'New Relic': (('NRAK-',), r'NRAK-[A-Z0-9]{27}'),
+    'Postman': (('PMAK-',), r'PMAK-[0-9a-f]{24}-[0-9a-f]{34}'),
+    'Figma': (('figd_',), r'figd_[\w-]{38,}'),
+    'Linear': (('lin_',), r'lin_(?:api|oauth)_[A-Za-z0-9]{32,}'),
+    'Notion': (('ntn_',), r'ntn_[A-Za-z0-9]{40,}'),
+    'Stripe': (('_live_', '_test_', 'whsec_'), r'(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}|whsec_[A-Za-z0-9+/]{30,}'),
+    'Shopify': (('shp',), r'shp(?:at|ca|pa|ss)_[0-9a-fA-F]{32}'),
+    'Twilio': (('SK',), r'SK[0-9a-f]{32}\b'),
+    'SendGrid': (('SG.',), r'SG\.[\w-]{20,}\.[\w-]{40,}'),
+    'Mailgun or Mailchimp': (('key-', '-us'), r'key-[0-9a-f]{32}\b|[0-9a-f]{32}-us\d{1,2}\b'),
+    'Brevo': (('xkeysib-',), r'xkeysib-[0-9a-f]{64}-\w{16}'),
+    'a signed token': (('.eyJ',), r'eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{20,}'),
+    'a private key': (  # its lines may stand in code or in JSON, with their ends written as \\n
+        ('PRIVATE KEY', 'Private-Lines:', 'AGE-SECRET-KEY-1', '"kty"'),
+        r'-----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----(?:(?:\s|\\[nr])*+(?:\w[\w-]*+: (?:(?!\\[nr]).)*+(?:\s|\\[nr])++)*+[A-Za-z0-9+/]{16,}|(?:[\s"\'`#+*>|,;/]|\\[nr\\])*+[A-Za-z0-9+/]{40,})'
+        r'|Private-Lines: \d+\s+[A-Za-z0-9+/=]{16,}|AGE-SECRET-KEY-1[A-Z0-9]{50,}|"kty"\s*:\s*"\w{2,3}"[^{}]{0,4000}"d"\s*:\s*"[\w-]{30,}"|"d"\s*:\s*"[\w-]{30,}"[^{}]{0,4000}"kty"'),
+    'a password in an address': (('://',), r'://[^\s/:@"\'<>{}$]*:[^\s/:@"\'<>{}$*]{6,}@[\w.-]+')}
+SIGNS = [(sign, whose) for whose, (signs, _) in KEYS.items() for sign in signs]
+KEYS = {whose: re.compile(pattern) for whose, (_, pattern) in KEYS.items()}
+FOR_SHOW = re.compile(  # words that say so, the same name for user and password, a variable, the digest of an image, and keys that the guides of their services show
+    r'(?i)example|placeholder|redacted|fake|dummy|not-?a-?real|your[-_]|xxxx|abcdefgh|1234567890|@(?:localhost|host|127\.0\.0\.1)\b'
+    r'|://([^/:@]+):\1@|\[password\]@|%[a-z_]+%@|@sha(?:256|512)\b'
+    r'|://[^/]*:(?=[^@]*(?:pass|secret|s3cr3t|token|changeme|abc|x-oauth))[a-z_.-]*(?:s3cr3t|passw0rd)?\d{0,4}@'
+    r'|SflKxwRJSMeKKF2QT4fwpMeJf36POk6|Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50u|4eC39HqLyjWDarjtT1z|16C7e42F292c6912E77|1B4a2e77838347a7E42')
+
+
+def keys(text):
+    """(start, end, whose) for what looks like a key, unless it only shows how one looks."""
+    for whose in dict.fromkeys([whose for sign, whose in SIGNS if sign in text]):
+        for found in KEYS[whose].finditer(text):
+            inside = found[0][0].isalnum() and re.match('[A-Za-z0-9]', text[max(0, found.start() - 1)]) and found.start()  # of a longer word
+            if not inside and len(set(found[0][-24:])) > 7 and not FOR_SHOW.search(found[0]):
+                yield found.start(), found.end(), whose

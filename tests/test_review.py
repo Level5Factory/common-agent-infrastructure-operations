@@ -768,7 +768,7 @@ NAMES = {**FINE, 'findings': [{**MINOR, 'text': 'It names the blue-heron.'}]}
 
 
 @pytest.mark.parametrize('answer, terms', [
-    (NAMES, '# private\nBlue Heron\n'), ({**NAMES, 'verdict': 'changes'}, 'Blue Heron'), (FINE, 're:('), ({**FINE, 'summary': 'It holds sk-ant-%s.' % ('a1' * 20)}, '')])
+    (NAMES, '# private\nBlue Heron\n'), ({**NAMES, 'verdict': 'changes'}, 'Blue Heron'), (FINE, 're:('), ({**FINE, 'summary': 'It holds sk-ant-%s.' % ('a1B2c3D4e5' * 4)}, '')])
 def test_a_review_that_is_not_fit_for_the_public_is_posted_without_its_reasons(pull, monkeypatch, capsys, answer, terms):
     monkeypatch.setenv('PRIVATE_TERMS', terms)
     rv.terms.cache_clear()

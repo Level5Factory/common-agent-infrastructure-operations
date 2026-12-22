@@ -12,7 +12,7 @@ A review on GitHub is none of the three, because it comes after the push.
 
 - Files and their names, commit messages, authors, and the names of branches and tags.
 - Issues, pull requests, reviews, comments, releases and wikis, with their titles.
-- What a workflow writes by itself, such as a review by a model. Nobody can read that first, so there [the guard alone decides](review-and-merge.md#what-a-review-may-say-in-public).
+- What a workflow writes by itself, such as a review by a model or a weekly report. Nobody can read that first, so there [the guard alone decides](#what-a-workflow-writes-by-itself).
 - What a workflow prints. In a public repository [everybody can see the logs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility). So before you push a workflow, or a script that one runs, ask what it could print.
 
 When in doubt, it is private. What is public already, such as a quote from the same repository, needs no second check.
@@ -28,11 +28,11 @@ keep=$(git rev-parse --git-dir)/going-out && mkdir -p "$keep" &&
 { git branch --show-current &&
   git log -p --no-color --cc --reverse --format='%nauthor %an <%ae>, committer %cn <%ce>%n%B' origin/main..HEAD &&
   cat description.md; } > "$keep/new" &&
-python3 /path/to/leaks.py - < "$keep/new" &&
-id=$(git hash-object "$keep/new") && mv "$keep/new" "$keep/$id.txt" && ls "$keep/$id".*
+python3 /path/to/leaks.py --mark https://github.com/acme/tools "$keep/marked" "$keep/new" &&
+id=$(git hash-object "$keep/new") && mv "$keep/marked" "$keep/$id.txt" && ls "$keep/$id".*
 ```
 
-It names `<hash>.txt`, which the reader gets, and `<hash>.read` if exactly this was read before. If it names no file, a step failed, and nothing may go out. The files lie in `.git`, so they never go out themselves. After the first push, `origin/<your branch>..HEAD` is enough. A tag with a message needs a read of its own, `git cat-file -p <tag>`. Look at pictures and other files that aren't text yourself.
+It names `<hash>.txt`, which the reader gets, and `<hash>.read` if exactly this was read before. In that file, `= ` stands before each line that is public already, because the same line stands in the main branch at the address that you give, here `https://github.com/acme/tools`. The reader passes over those. The guard still searches them, because a private term that is public already is a leak too. If it names no file, a step failed, and nothing may go out. The files lie in `.git`, so they never go out themselves. After the first push, `origin/<your branch>..HEAD` is enough. A tag with a message needs a read of its own, `git cat-file -p <tag>`. Look at pictures and other files that aren't text yourself.
 
 **The reader is small.** [`examples/leak-reader.md`](../examples/leak-reader.md) says what to look for. Write your own list of what is private into it. In Claude Code, put it into `~/.claude/agents/` before the session starts: it then runs on a small model, with one tool and [without your project's instructions](https://code.claude.com/docs/en/sub-agents). Everywhere else, start a new agent on a small model with the same text first and the path of the file last, so that the part that never changes can be cached.
 
@@ -47,6 +47,15 @@ echo "nothing found, up to commit $(git rev-parse HEAD)" > .git/going-out/<hash>
 So the same content is never read twice. After a change, have only the new part read, `diff -u` between the old file and the new one, and add `after <old hash>` to the note. A program can follow these notes. Where there is none for exactly what goes out, nothing goes out.
 
 If a check finds something, take it out of every commit that would go out, not only out of the last one, because git sends them all. If the reader is only unsure, look for yourself: a place may stay if the same is public already, or if it is advice that anybody could give.
+
+## What a workflow writes by itself
+
+For text that a program posts without anybody in between, such as a review, a reading or a weekly report, the guard is the only check, and it decides alone. Two things make that good enough:
+
+- The program that posts it runs the guard first. If the guard finds something, fails or can't read its list, only the bare result goes out, such as `approve`, and never the reason.
+- What the model was given to read holds nothing private that it could repeat.
+
+**What an agent writes or pushes itself keeps all three checks**, also a change to a wiki or a guide, and an answer to a review. There somebody can read first.
 
 ## Leave it to a verifier
 
@@ -75,9 +84,11 @@ Then name this script in `leaks.check`:
 
 ```sh
 #!/bin/sh
+lists=${LEAKS_LISTS:-$(git config --type=path --get-all leaks.list | paste -s -d : -)}
+(IFS=:; cat -- ${lists:-/nowhere}) > /dev/null || { echo "A list of private terms is missing." >&2; exit 2; }
 sent=$(cat)
 [ -n "$sent" ] || exit 0  # nothing to push, where the verifier says that nothing was checked
-export AGENT_VERIFIER_DISCLOSURE="$(git config --path --get-all leaks.list | paste -s -d : -)"
+export AGENT_VERIFIER_DISCLOSURE="$lists"
 printf '%s\n' "$sent" | verify --config /path/to/that/folder run going-out --quiet "$@"
 ```
 
@@ -87,7 +98,7 @@ The notes take the place of the `.read` files. Git keeps them in your clone, one
 git notes --ref=leaks/reader add -m "nothing found, my-branch too" HEAD
 ```
 
-`leaks/author` is for the author's own reading. A note with any other words holds the push. A note proves that somebody wrote it, not that they read. For another text, put the note on `git hash-object -w FILE`, and run `verify run going-out --message FILE`. In that version, leave out the colours of a terminal, because it doesn't find a term right behind one.
+`leaks/author` is for the author's own reading. A note with any other words holds the push. A note proves that somebody wrote it, not that they read. For another text, put the note on `git hash-object -w FILE`, and run `verify run going-out --message FILE`. [`leaks_try.py`](leaks.md#try-to-get-past-it) shows what your version of a verifier lets through.
 
 ## If something may be out already
 

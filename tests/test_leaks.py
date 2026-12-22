@@ -1,14 +1,16 @@
+import gzip
 import io
 import os
 import shutil
 import stat
 import subprocess
 import sys
+import time
 
 import pytest
 from conftest import ROOT, load
 
-leaks = load('tools/leaks.py')
+leaks, attempts = load('tools/leaks.py'), load('tools/leaks_try.py')
 
 
 @pytest.fixture
@@ -51,8 +53,8 @@ def test_the_term_is_never_shown_and_the_place_is(box, private, said):
     box.write('notes.md', 'one\ntwo\na heron\n')
     box.write('heron/x.md', 'heron')
     code, out, err = said('.')
-    assert code == 1 and 'notes.md:3: list 1, line 2' in out and 'the name of a file: list 1, line 2' in out
-    assert '(a file with such a name):1: list 1, line 2' in out and 'heron' not in ' '.join(out) + err
+    assert code == 1 and 'notes.md:3: list 1, line 2' in out and '***/x.md, its name: list 1, line 2' in out
+    assert '***/x.md:1: list 1, line 2' in out and 'heron' not in ' '.join(out) + err
 
 
 def test_what_git_ignores_is_left_out_of_a_folder(box, private, said):
@@ -87,7 +89,7 @@ def test_no_setting_of_the_user_hides_anything(box, private, said, settings):
     second = box.commit('more', **{'a.txt': 'a heron\n\n3\n', 'b.txt': 'fine\n'})
     merge = merged(box, **{'a.txt': 'one\nthe heron\n'})
     code, out, _ = said('--history')
-    assert code == 1 and sorted(out) == sorted('%s in commit %s: list 1, line 2' % (place, commit[:12]) for place, commit in [
+    assert code == 1 and sorted(one for one in out if 'cannot be read' not in one) == sorted('%s in commit %s: list 1, line 2' % (place, commit[:12]) for place, commit in [
         ('a b/\u00e9 "c".txt:1', first), ('data.bin:1', first), ('a.txt:1', second), ('a.txt:2', merge)])
 
 
@@ -97,7 +99,7 @@ def test_a_name_is_found_however_it_is_written(box, private, said, name):
     path = os.path.join(os.fsencode(box.clone), name)
     with open(path, 'wb') as f:
         f.write(name)
-    said_first = ['the name of a file: list 1, line 2', '(a file with such a name):1: list 1, line 2']
+    said_first = ['***, its name: list 1, line 2', '***:1: list 1, line 2']
     assert said('.')[:2] == (1, said_first) == said(os.path.relpath(os.fsdecode(path)))[:2]
     os.remove(path)
     commit = box.commit('fine')
@@ -185,7 +187,7 @@ def test_the_folders_of_this_computer_do_not_count(box, private, said, monkeypat
     box.write('a.md', 'a blue heron')
     box.clone.rename(home)
     monkeypatch.chdir(box.tmp)
-    named = 'the name of a file: list 1, line 2'
+    named = '(a file with such a name), its name: list 1, line 2'
     assert said(str(home))[1] == said('blue-heron')[1] == ['a.md:1: list 1, line 2', named]
     assert said('blue-heron/a.md')[1] == ['a.md:1: list 1, line 2']
     monkeypatch.chdir(box.remote)
@@ -210,7 +212,7 @@ def test_a_name_is_not_shown_because_of_the_folders_before_it(box, private, said
     private('re:^hx')
     box.write('hx-1.md', 'x\nhx')
     box.write('..a/b.md', 'hx')
-    assert said(str(box.clone / 'hx-1.md'))[1] == ['the name of a file: list 1, line 2', '(a file with such a name):2: list 1, line 2']
+    assert said(str(box.clone / 'hx-1.md'))[1] == ['***, its name: list 1, line 2', '***:2: list 1, line 2']
     assert said('..a/b.md')[1] == ['..a/b.md:1: list 1, line 2']
 
 
@@ -236,26 +238,26 @@ def test_many_places_in_one_long_line_are_one_finding(private):
 
 
 @pytest.mark.parametrize('text, found', [
-    ('see Blue\u200b Heron', 'list 1, line 2'), ('nothing at all, about desk-something-very-long-indeed', ''), ('-----BEGIN RSA PRIVATE KEY-----', 'keys and tokens, line 2'),
-    ('github_pat_' + 'a1' * 30, 'keys and tokens, line 3'), ('sk-ant-api03-' + 'a1' * 20, 'keys and tokens, line 4'), ('AKIA' + 'A1' * 8, 'keys and tokens, line 5'),
-    ('AIza' + 'a1' * 18, 'keys and tokens, line 6'), ('xoxb-' + '1' * 12, 'keys and tokens, line 7'), ('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.x', 'keys and tokens, line 8'),
-    ('https://ann:correcthorse@db.example/x', 'keys and tokens, line 9'), ('https://ann@db.example/x and ann:b@c', '')])
+    ('see Blue\u200b Heron', 'list 1, line 2'), ('nothing at all, about desk-something-very-long-indeed', ''), ('ghp_' + 'a1B2c3D4e5' * 4, 'what looks like a key, GitHub'),
+    ('https://ann:%s@db.internal/x' % 'correct4horse', 'what looks like a key, a password in an address'), ('https://ann@db.internal/x and ann:b@c', '')])
 def test_a_text_that_is_about_to_be_published(private, text, found):
     assert leaks.unfit('It says\n' + text, [leaks.List(1, private('Blue Heron'))]) == (['the text:2: ' + found] if found else [])
+    assert leaks.unfit('It says\n' + text, []) == (['the text:2: ' + found] if 'key' in found else [])
 
 
 def test_the_example_in_the_guide_is_a_list(private):
     with open(ROOT + '/docs/leaks.md', encoding='utf-8') as f:
         example = f.read().partition('```text\n')[2].partition('```')[0]
     ls = leaks.List(1, private(*(line.strip() for line in example.splitlines())))
-    assert (len(ls.terms), ls.zones, len(ls.authors), ls.homes) == (3, ['+0000'], 1, [['acme', 'shared-internal']])
+    assert (len(ls.terms), ls.zones, len(ls.authors), ls.homes) == (4, ['+0000'], 1, [['acme', 'shared-internal']])
+    assert (ls.owners, ls.public) == ([(9, 'acme')], ['acme/tools'])
     assert ls.authors[0].fullmatch('Ann <1+ann@users.noreply.github.com>') and not ls.authors[0].fullmatch('Ann <ann@home.example>')
 
 
 def test_a_merge_counts_where_a_file_is_no_text(box, private, said):
     private('heron')
     merge = merged(box, **{'a.bin': 'x\0\nblue\n', 'new-heron': ''})[:12]
-    assert said('--history')[1] == ['the name of a file in commit %s: list 1, line 2' % merge]
+    assert said('--history')[1][:1] == ['***, its name in commit %s: list 1, line 2' % merge]
     private('blue', name='second.txt')
     assert 'a.bin:2 in commit %s: list 2, line 2' % merge in said('--history')[1]
 
@@ -303,7 +305,7 @@ def test_the_hook_in_the_guide_runs_the_command_that_the_repository_names(box, p
 
 def test_the_guide_puts_all_that_goes_out_into_one_file_or_none(box, private):
     with open(ROOT + '/docs/going-public.md', encoding='utf-8') as f:
-        steps = f.read().split('```sh\n')[1].partition('```')[0].replace('/path/to/leaks.py', ROOT + '/tools/leaks.py')
+        steps = f.read().split('```sh\n')[1].partition('```')[0].replace('/path/to/leaks.py', ROOT + '/tools/leaks.py').replace('https://github.com/acme/tools', str(box.remote))
 
     def collect():
         r = subprocess.run(['sh', '-c', steps], cwd=box.clone, capture_output=True, text=True)
@@ -311,7 +313,7 @@ def test_the_guide_puts_all_that_goes_out_into_one_file_or_none(box, private):
 
     private('heron')
     box.sh('git', 'config', 'color.ui', 'always')
-    box.commit('start')
+    box.commit('start', **{'b.md': 'why\n'})
     box.sh('git', 'checkout', '-q', '-b', 'topic')
     box.commit('came', **{'a.txt': 'and went\n'})
     box.sh('git', 'commit', '-q', '--allow-empty', '-m', 'by two', GIT_COMMITTER_NAME='Bo', GIT_COMMITTER_EMAIL='bo@home.example')
@@ -322,7 +324,7 @@ def test_the_guide_puts_all_that_goes_out_into_one_file_or_none(box, private):
     box.push('main')
     first, = collect()
     text = first.read_text()
-    assert all(part in text for part in ('topic\n', 'came\n', '+and went\n', 'committer Bo <bo@home.example>', 'gone\n', 'why\n')) and 'start' not in text
+    assert all(part in text for part in ('  topic\n', '  came\n', '  +and went\n', 'committer Bo <bo@home.example>', '  gone\n', '= why\n')) and 'start' not in text
     first.with_suffix('.read').write_text('nothing found')
     assert {f.suffix for f in collect()} == {'.txt', '.read'}
     box.write('../description', 'why not\n')
@@ -369,7 +371,7 @@ def test_a_list_that_does_not_hold_there_is_still_not_shown(box, private, said):
     private('teal', name='second.txt')
     refs = 'HEAD^{/heron or so} %s refs/heads/main %s' % (box.commit('x', **{'heron.md': 'a teal'}), '0' * 40)
     code, out, err = said('--push', 'origin', str(box.remote), given=refs)
-    assert (code, len(out)) == (1, 1) and out[0].startswith('(a file with such a name):1 in commit ') and 'heron' not in err
+    assert (code, len(out)) == (1, 1) and out[0].startswith('***:1 in commit ') and 'heron' not in err
 
 
 def test_a_clone_without_its_older_commits_is_not_the_whole_history(box, private, said, monkeypatch):
@@ -386,7 +388,7 @@ def test_a_clone_without_its_older_commits_is_not_the_whole_history(box, private
 def test_a_list_does_not_hold_for_its_own_private_repositories(box, private, said, monkeypatch):
     private('heron', 'private: acme/tools-internal', 'Private:git.example/acme/app')
     refs = 'refs/heads/main %s refs/heads/main %s' % (box.commit('heron'), '0' * 40)
-    monkeypatch.setattr(leaks, 'git', lambda *a, ask=leaks.git, **k: b'' if a[0] == 'ls-remote' else ask(*a, **k))
+    monkeypatch.setattr(leaks, 'branches_of', lambda url: [])
     for url, code in [('https://github.com/acme/tools-internal.git', 0), ('git@github.com:Acme/tools-internal', 0),
                       ('ssh://git@git.example/acme/app', 0), ('git@git.example:acme/app.git', 0), ('https://github.com/acme/app', 1),
                       ('https://github.com/acme/tools', 1), ('https://github.com/other/tools-internal', 1), ('', 1),
@@ -400,11 +402,43 @@ def test_a_list_does_not_hold_for_its_own_private_repositories(box, private, sai
 
 
 @pytest.mark.parametrize('lines, why', [((), 'asks for nothing'), (('re:(',), 'not a regular expression'), (('zone:',), 'is empty'),
-                                        (('heron', 'private: tools'), 'needs an owner and a name'), (('heron # a bird',), 'has a comment'), (('re:hx # a ticket',), 'has a comment')])
+                                        (('heron', 'private: tools'), 'needs an owner and a name'), (('heron # a bird',), 'has a comment'), (('re:hx # a ticket',), 'has a comment'),
+                                        *[((line,), 'line 2 looks like more than a term') for line in (
+                                            '- Kestrel', '"Kestrel"', '\u201cKestrel\u201d', 'Kestrel,', 'Kestrel, Blue Heron', 'Kestrel (old name)', 'Kestrel // our bird', 'Kestrel.*', 'terms: Kestrel',
+                                            'hx-\\d+', 'acme/*', '404: Not Found', '1. Kestrel')],
+                                        *[((line,), 'only the name of an owner') for line in ('owner:@acme', 'owner:acme/', 'owner:git.example/acme')],
+                                        (('<!DOCTYPE html>',), 'looks like more'), (('heron', '\u200b\u2060'), 'nothing that can be seen')])
 def test_a_list_that_is_wrong_lets_nothing_pass(private, said, lines, why):
     private(*lines)
     code, out, err = said('-', given='fine')
     assert (code, out) == (2, []) and why in err
+
+
+@pytest.mark.parametrize('line', ["O'Brien", 'AT&T Bird', '.NET Falcon', 'C++ Falcon', 'https://chat.example/c/', 'git@git.example:acme/tools', 'term:Kestrel (old)', 'Re : hx-\\d+', 'B.H.A.', '10.0.0.7'])
+def test_what_a_term_may_look_like(private, said, line):
+    private(line)
+    text = {'term:Kestrel (old)': 'a kestrel_(OLD)', 'Re : hx-\\d+': 'hx-12'}.get(line, line)
+    assert said('-', given='It says %s here' % text)[1] == ['the text:1: list 1, line 2'] and said('-', given='It says nothing')[0] == 0
+
+
+@pytest.mark.parametrize('data', [b'version https://git-lfs.github.com/spec/v1\noid sha256:' + b'ab' * 32 + b'\nsize 9\n', b'<!DOCTYPE html>\n<p>Sign in\n', b'{"message": "Not Found"}', b'404 Not Found\n'])
+def test_what_a_server_gave_in_place_of_the_list_is_no_list(box, private, said, data):
+    private('heron').write_bytes(data)
+    code, _, err = said('-', given='fine')
+    assert code == 2 and 'is no list' in err
+
+
+def test_a_repository_that_git_cannot_read_does_not_pass(box, private, said):
+    private('heron')
+    box.write('a.md', 'fine')
+    assert said('a.md')[0] == 0
+    box.write('.git/config', '[')
+    assert said('a.md')[0] == 2
+
+
+def test_the_number_of_a_line_is_the_one_that_an_editor_shows(private, said):
+    private('Kestrel\u2028Bird', 'heron')
+    assert said('-', given='heron')[1] == ['the text:1: list 1, line 3']
 
 
 def test_a_list_from_another_editor(box, private, said):
@@ -453,7 +487,7 @@ def test_the_list_that_is_named_closest_counts(box, private, said, monkeypatch):
     assert said('--list', 'nowhere', '-')[0] == 2
 
 
-def test_the_script_in_the_guide_hands_a_push_to_a_verifier(box, private):
+def test_the_script_in_the_guide_hands_a_push_to_a_verifier(box, monkeypatch):
     with open(ROOT + '/docs/going-public.md', encoding='utf-8') as f:
         script = next(part.partition('```')[0] for part in f.read().split('```sh\n') if part.startswith('#!/bin/sh'))
     checker, verify, said = box.tmp / 'checker', box.tmp / 'bin' / 'verify', box.tmp / 'said'
@@ -461,16 +495,49 @@ def test_the_script_in_the_guide_hands_a_push_to_a_verifier(box, private):
     verify.write_text('#!/bin/sh\n{ echo "$AGENT_VERIFIER_DISCLOSURE"; echo "$@"; cat; } > "%s"\n! grep -q refs/heads/no "%s"\n' % (said, said))
     for file in (checker, verify):
         file.chmod(0o755)
-    for path in ('/one', '/two'):
-        box.sh('git', 'config', '--add', 'leaks.list', path)
     push = hook(box, '#!/bin/sh\nexec "%s" --push "$@"\n' % checker)
     commit = box.commit('start')
+    refused = push('main')
+    assert refused.returncode != 0 and 'A list of private terms is missing' in refused.stderr and not said.exists()
+    one, two, three = (str(box.tmp / name) for name in ('one', 'two', 'three'))
+    for path in (one, two):
+        box.sh('git', 'config', '--add', 'leaks.list', path)
+        assert push('main').returncode != 0 and not said.exists()  # one that is named and not there
+        box.write(path, 'heron\n')
     assert push('main').returncode == 0
     assert said.read_text().splitlines() == [
-        '/one:/two', '--config /path/to/that/folder run going-out --quiet --push origin %s' % box.remote, 'refs/heads/main %s refs/heads/main %s' % (commit, '0' * 40)]
+        one + ':' + two, '--config /path/to/that/folder run going-out --quiet --push origin %s' % box.remote, 'refs/heads/main %s refs/heads/main %s' % (commit, '0' * 40)]
     said.unlink()
     assert push('main').returncode == 0 and not said.exists()  # it is there already
     assert push('main:refs/heads/no').returncode != 0
+    box.write(three, 'heron\n')
+    monkeypatch.setenv('LEAKS_LISTS', three)
+    assert push('main:refs/heads/yes').returncode == 0 and said.read_text().startswith(three + '\n')
+    assert 'No guard here' not in probe(box)
+
+
+def probe(box):
+    """What the guide's question says, whether git asks a guard here."""
+    with open(ROOT + '/docs/leaks.md', encoding='utf-8') as f:
+        lines = next(part.partition('```')[0] for part in f.read().split('```sh\n') if part.startswith('LEAKS_LISTS='))
+    return subprocess.run(['sh', '-c', lines], cwd=box.clone, capture_output=True, text=True).stdout
+
+
+def test_the_guide_shares_the_hook_and_asks_whether_there_is_one(box, private, monkeypatch):
+    with open(ROOT + '/docs/leaks.md', encoding='utf-8') as f:
+        script = next(part.partition('```')[0] for part in f.read().split('```sh\n') if 'git lfs' in part)
+    assert probe(box) == 'No guard here.\n'
+    push = hook(box, script.replace('/path/to/leaks.py', ROOT + '/tools/leaks.py').replace('git lfs pre-push "$@"', 'cat > ../second'))
+    assert probe(box) == ''
+    (box.clone / '.git/hooks/pre-push').chmod(0o644)
+    assert probe(box) == 'No guard here.\n'
+    (box.clone / '.git/hooks/pre-push').chmod(0o755)
+    monkeypatch.setenv('LEAKS_LISTS', str(private('heron')))
+    commit = box.commit('start')
+    assert push('main').returncode == 0
+    assert (box.tmp / 'second').read_text() == 'refs/heads/main %s refs/heads/main %s\n' % (commit, '0' * 40)
+    box.commit('a heron')
+    assert push('main').returncode == 1 and commit in (box.tmp / 'second').read_text()
 
 
 def test_what_is_not_there_does_not_pass(box, private, said):
@@ -482,11 +549,22 @@ def test_what_is_not_there_does_not_pass(box, private, said):
 
 def test_the_colours_of_a_terminal_hide_nothing(box, private, said):
     private('Red Apple')
-    box.commit('start', **{'a.txt': 'one\n'})
-    box.write('a.txt', 'one\nRed Apple\n')
-    shown = box.sh('git', '-c', 'color.ui=always', 'diff')
-    assert '\x1b[32mRed Apple' in shown
-    assert said('-', given=shown)[0] == said('-', given='Red \x1b[1;31m\x1b[KApple\x1b[m')[0] == 1
+    box.commit('start', **{'a.txt': 'a green pear\n'})
+    box.write('a.txt', 'a Red Apple\n')
+    lines, words = (box.sh('git', '-c', 'color.ui=always', 'diff', *args) for args in ((), ('--color-words',)))
+    assert '\x1b[32ma Red Apple' in lines and 'pear\x1b[m\x1b[32mRed Apple' in words
+    for text in (lines, words, 'Red \x1b[1;31m\x1b[KApple\x1b[m', 'R\x1b[1med Apple', 'Red Apple\x1b[mpie', 'pie\x1b[31mRed Apple'):
+        assert said('-', given='one\n' + text)[0] == 1
+    assert said('-', given='one\n\x1b[31mRed Apple\x1b[m and Red Apple\n')[1] == ['the text:2: list 1, line 2']
+    assert said('-', given='\x1b[31mRed Apples\x1b[m')[0] == 0
+
+
+def test_a_coloured_line_that_was_there_before_does_not_count_again(box, private, said):
+    private('apple')
+    box.commit('start', **{'a.txt': 'an \x1b[31mapple\x1b[m\n'})
+    box.push()
+    box.commit('more', **{'a.txt': 'an \x1b[31mapple\x1b[m\nand a pear\n'})
+    assert said('--push', 'origin', str(box.remote), given='refs/heads/main %s refs/heads/main %s' % (box.sh('git', 'rev-parse', 'HEAD'), '0' * 40))[0] == 0
 
 
 def test_a_history_counts_only_if_git_can_say_where_the_clone_stands(box, private, said):
@@ -501,3 +579,242 @@ def test_a_history_counts_only_if_git_can_say_where_the_clone_stands(box, privat
     broken.chmod(0o755)
     code, out, err = said('--history')
     assert (code, out) == (2, []) and 'broken' in err
+
+
+# ---- ways past it -----------------------------------------------------------------------------------------------------
+def test_no_attempt_gets_past_it_and_nothing_harmless_is_stopped(capsys):
+    code, out = attempts.main(['--show']), capsys.readouterr().out
+    assert code == 0, out
+    failed = [line for line in out.splitlines() if 'not checked' in line]  # a guard that only breaks down stops everything too
+    assert len(failed) == 1 and 'in letters that cannot be read' in failed[0], failed
+
+
+def test_the_attempts_see_a_check_that_lets_all_pass_or_nothing(capsys):
+    assert attempts.main(['--only', 'split', '--', 'true']) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert 'gets through: split, two lines' in out and out[-1] == '%d tried, %d wrong' % (len(out) - 1, len(out) - 1)
+    assert attempts.main(['--only', 'harmless', '--', 'false']) == 1 and 'stopped for nothing: harmless, German' in capsys.readouterr().out
+
+
+def test_the_attempts_say_what_they_could_not_try(capsys, monkeypatch):
+    monkeypatch.setitem(attempts.PLACES, 'the message', lambda box: box.git('no-such-command'))
+    assert attempts.main(['--only', 'place', '--', 'false']) == 2
+    assert 'could not try place, the message: git no-such-command' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('text, found', [
+    ('https://git.example/Acme/hidden', True), ('git@git.example:acme/hidden.git', True), ('acme/tools and acme/tools.git, acme/Site/issues/1 and acme/tools.', False),
+    ('acme/tools-internal', True), ('acme/tools.internal', True), ('acme/ and my-acme/x', False), ('mail@acme/x', False)])
+def test_all_repositories_of_an_owner_are_private_but_those_that_are_named(private, said, text, found):
+    private('owner:acme', 'public:acme/tools', 'public:ACME/site')
+    assert said('-', given=text)[1] == (['the text:1: list 1, line 2'] if found else [])
+
+
+@pytest.mark.parametrize('term, text, found', [
+    ('acme-tools', 'AcmeTools, acme tools', True), ('k-', 'a k', False), ('--dry', '--dry', True), ('ab', 'runAbNow ab2', False), ('ab', 'run ab now', True), ('heron', 'theherons heronry', False), ('heron', 'HERON_2', True),
+    ('zorb', 'com/zorb/a/b2/C.java', True), ('zorb', '9cW+8QzXk1uVb7tYp0sR3wEq5aZ/zorb+9cW8QzXk1uVb7tYp0sR3wEq5aZ', False), ('hxt', 'src/hxt/x', True), ('defa', 'the commit d3fa', False), ('kestrel2', 'Kestrel 2', True),
+    ('BlueHeron', 'blue heron', True), ('blue heron', 'It is blue.\n\nHeron', False), ('blue heron', '| blue%s |\n| heron' % (' ' * 60), True), ('acme.example', 'acme-example', True), ('acme.example', 'acme. Example', False),
+    ('acme/tools', '"owner": "acme",\n"repo": "tools"', True), ('acme/tools', 'the acme name tools', False), ('+++', 'a +++ b', True), ('c++', 'some C++ here', True), ('teal', 'sha512-9cW+8QzTealXk1uVb7tYp0sR3wEq5aZ', False), ('teal', 'src/base64/loadTealThings2.py', True), ('teal', '9cW+8QzXk1uVb7tYp0sR3wEq5aZ\nteal', True)])
+def test_where_a_word_ends(private, said, term, text, found):
+    private(term)
+    assert bool(said('-', given=text)[1]) == found
+
+
+def test_what_cannot_be_read_holds_the_push_until_somebody_has_looked(box, private):
+    private('heron')
+    push = hook(box)
+    box.commit('start', **{'a.txt': 'one\n'})
+    assert push('main').returncode == 0
+    box.commit('more', **{'b.dat': '\1\2\3\4' * 9})
+    held, name = push('main'), box.sh('git', 'rev-parse', 'HEAD:b.dat').strip()
+    assert held.returncode == 1 and 'b.dat in commit' in held.stdout and 'cannot be read, no text (%s)' % name in held.stdout and 'leaks.seen' in held.stderr
+    box.sh('git', 'config', 'leaks.unread', 'name')
+    named = push('main', '--dry-run')
+    assert named.returncode == 0 and name in named.stdout
+    box.sh('git', 'config', '--unset', 'leaks.unread')
+    assert push('main').returncode == 1
+    box.sh('git', 'config', '--add', 'leaks.seen', name)
+    assert (push('main').returncode, push('main').stdout) == (0, '')
+
+
+def test_a_key_that_is_only_for_show_passes_once_somebody_has_looked(box, private, said):
+    private('heron')
+    box.write('test.pem', '-----BEGIN PRIVATE KEY-----\n%s\nheron\n' % ('MIIEvQ1BADa9' * 5))
+    term, key = said('test.pem')[1]
+    name = box.sh('git', 'hash-object', 'test.pem').strip()
+    assert key == 'test.pem:1: what looks like a key, a private key (%s)' % name and term == 'test.pem:3: list 1, line 2'
+    box.sh('git', 'config', '--add', 'leaks.seen', name)
+    assert said('test.pem')[1] == [term]  # a term still counts
+
+
+def test_a_picture_in_a_text_goes_by_its_own_name(box, private, said):
+    """So that somebody has to look at it once, and not after each change of the text around it."""
+    private('heron')
+    picture = attempts.png()
+    for text in ('one', 'two'):
+        box.write('a.svg', '<svg id="%s"><image href="data:image/png;base64,%s"/></svg>' % (text, attempts.base64_of(picture)))
+        name = subprocess.run(['git', 'hash-object', '--stdin'], input=picture, capture_output=True).stdout.decode().strip()
+        assert said('a.svg')[:2] == ((2, ['a.svg, in what is packed there: cannot be read, a picture (%s)' % name]) if text == 'one' else (0, []))
+        box.sh('git', 'config', '--add', 'leaks.seen', name)
+
+
+def test_a_short_code_does_not_count_among_bytes(box, private, said):
+    """There it comes up by chance, and nobody could take it out."""
+    private('hxt', 'heron')
+    (box.clone / 'a.woff2').write_bytes(b'wOF2' + attempts.MESS + b'\0(HXT) $\0' + attempts.MESS)
+    assert [line[:28] for line in said('a.woff2')[1]] == ['a.woff2: cannot be read, no ']
+    (box.clone / 'a.woff2').write_bytes(b'wOF2' + attempts.MESS + b'\0heron and hxt\0' + attempts.MESS)
+    assert said('a.woff2')[1][0].endswith(': list 1, line 3')
+
+
+def test_what_to_do_is_said_with_what_was_found(box, private, said):
+    private('heron')
+    box.commit('start', **{'a.md': 'a heron\n' * 9, 'b/new-heron.md': '', 'c.txt': 'ghp_' + attempts.chance(36)})
+    code, out, err = said('--history')
+    assert code == 1 and [line.partition(' in commit')[0] for line in out[:7]] == ['a.md:%d' % n for n in range(1, 6)] + ['  and 4 more lines like the last one', 'b/***, its name']
+    assert 'git commit --amend' in err and 'have it replaced if it was real' in err and 'leaks.seen' in err and '11 found.  The number after a list is the line in it' in err
+    _, _, err = said('c.txt')
+    assert 'line in it' not in err and '--amend' not in err
+
+
+def test_a_key_in_a_message_passes_once_somebody_has_looked(box, private, said):
+    private('heron')
+    commit = box.commit('start ghp_' + attempts.chance(36), **{'a.md': ''})
+    assert said('--history')[1] == ['commit %s, its message or who made it: what looks like a key, GitHub (%s)' % (commit[:12], commit)]
+    box.sh('git', 'config', '--add', 'leaks.seen', commit)
+    assert said('--history')[0] == 0
+
+
+def test_a_fault_of_the_guard_itself_does_not_pass(box, private, said, monkeypatch):
+    private('heron')
+    monkeypatch.setattr(leaks, 'opened', lambda data: 1 / 0)
+    code, out, err = said('-', given='fine')
+    assert (code, out) == (2, []) and 'not checked: ZeroDivisionError in line' in err
+
+
+def test_whoever_reads_only_the_first_line_or_knows_few_letters_gets_an_answer(box, private):
+    path = private('heron')
+    box.write('\u2192.md', 'a heron\n' * 9)
+    for i in range(99):
+        box.write('heron%d.md' % i, 'heron')
+    command = '"%s" "%s/tools/leaks.py" --list "%s" . ; echo "code $?" >&2' % (sys.executable, ROOT, path)
+    got = subprocess.run(['bash', '-c', '{ %s; } | head -1' % command], cwd=box.clone, capture_output=True, text=True, env={**os.environ, 'PYTHONUNBUFFERED': '1'})
+    assert 'code 1' in got.stderr and 'Traceback' not in got.stderr and got.stdout.count('\n') == 1
+    got = subprocess.run(['bash', '-c', command], cwd=box.clone, capture_output=True, text=True, env={**os.environ, 'PYTHONIOENCODING': 'ascii'})
+    assert 'code 1' in got.stderr and '\\u2192.md:1: list 1, line 2' in got.stdout
+
+
+def test_a_push_with_nothing_new_looks_at_what_is_only_here(box, private, said):
+    """Another program in the hook may have taken the lines that git wrote."""
+    private('heron')
+    box.commit('start', **{'a.md': 'one'})
+    box.sh('git', 'push', '-q', 'origin', 'main')
+    box.sh('git', 'tag', 'here', 'HEAD:a.md')
+    box.sh('git', 'push', '-q', 'origin', 'here')
+    assert said('--push', 'origin', str(box.remote)) == (0, [], '')
+    box.commit('more', **{'a.md': 'heron'})
+    code, out, err = said('--push', 'origin', str(box.remote))
+    assert code == 1 and out[0].startswith('a.md:1 in commit') and 'git named nothing that it sends' in err
+    assert said('--push', 'origin', str(box.remote), given='(delete) %s refs/heads/x %s' % ('0' * 40, '1' * 40))[0] == 0
+
+
+def test_the_destination_is_asked_and_no_mirror_of_it(box, private):
+    commit = box.commit('start', **{'a.md': 'one'})
+    box.sh('git', 'push', '-q', 'origin', 'main')
+    box.sh('git', 'config', 'url.%s/nowhere/.insteadOf' % box.tmp, '%s/' % box.tmp)
+    assert leaks.branches_of(str(box.remote))[-1] == [commit.encode(), b'refs/heads/main']
+
+
+def test_the_history_says_which_branches_are_not_here(box, private, said):
+    private('heron')
+    box.commit('start', **{'a.md': 'one'})
+    box.sh('git', 'push', '-q', 'origin', 'main')
+    assert said('--history') == (0, [], '')
+    other = box.tmp / 'other'
+    box.sh('git', 'clone', '-q', str(box.remote), str(other))
+    box.sh('git', '-C', str(other), 'commit', '-q', '--allow-empty', '-m', 'theirs')
+    box.sh('git', '-C', str(other), 'push', '-q', 'origin', 'HEAD:side')
+    code, _, err = said('--history')
+    assert code == 0 and '1 branches or others of origin are not here' in err
+    box.remote.rename(box.tmp / 'away')
+    code, _, err = said('--history')
+    assert code == 0 and 'nobody knows how many branches' in err
+
+
+@pytest.mark.parametrize('text', [
+    ("'q'" + ' ' * 900 + '|\n') * 40, '+' * 40000 + '.', '-----BEGIN ' + 'PRIVATE KEY-----\n' + 'level: error msg: no key\n' * 400, '\\' * 40000, '"kty" "d":' * 4000, '<!-- ' * 8000, 'blue ' * 8000, '=?' * 20000,
+    '"kty": "RSA", ' * 3000, 'a://b:cccccccc' * 3000, '1, 2,\n' * 6000])
+def test_no_text_keeps_it_busy(private, text):
+    began = time.monotonic()
+    leaks.unfit(text, [leaks.List(1, private('Blue Heron', 'owner:acme'))])
+    assert time.monotonic() - began < 4
+
+
+def test_it_says_that_it_still_works(box, private, said, monkeypatch):
+    private('heron')
+    box.write('a.md', 'x')
+    clock = iter(range(0, 9999, 15))
+    monkeypatch.setattr(leaks.time, 'monotonic', lambda: next(clock))
+    code, _, err = said('.')
+    assert code == 0 and 'still reading, 0 of ' in err
+
+
+def test_a_message_in_letters_that_nobody_knows_does_not_pass(box, private, said):
+    private('heron')
+    box.commit('start', **{'a.txt': 'one'})
+    raw = box.sh('git', 'cat-file', 'commit', 'HEAD').replace('\n\n', '\nencoding klingon-1\n\n', 1)
+    box.sh('git', 'update-ref', 'refs/heads/odd', subprocess.run(['git', 'hash-object', '-t', 'commit', '-w', '--stdin'], cwd=box.clone, input=raw, capture_output=True, text=True, check=True).stdout.strip())
+    code, _, err = said('--history')
+    assert code == 2 and 'in letters that cannot be read' in err
+
+
+def test_what_grows_without_end_is_not_read_and_does_not_pass(box, private, said, monkeypatch):
+    private('heron')
+    monkeypatch.setattr(sys.modules['leaks_forms'], 'LARGEST', 5000)
+    (box.clone / 'a.gz').write_bytes(gzip.compress(b'x' * 6000))
+    (box.clone / 'b.gz').write_bytes(gzip.compress(b'a heron'))
+    code, out, _ = said('a.gz', 'b.gz')
+    assert code == 1 and out[0] == 'b.gz, in what is packed there:1: list 1, line 2' and out[1].startswith('a.gz: cannot be read, it holds too much (')
+
+
+def test_a_pattern_that_fits_everything_is_refused(private, said):
+    private('re:(heron|)')
+    assert said('-', given='x')[0] == 2
+
+
+def test_the_second_reader_sees_which_lines_are_public_already(box, private, said):
+    private('heron', 'private:%s' % (box.tmp / 'team' / 'hidden'))
+    box.commit('start', **{'a.md': 'one line\n\n- an item\n', 'b/c.txt': '  two\n'})
+    box.sh('git', 'push', '-q', 'origin', 'main')
+    out = box.tmp / 'marked.txt'
+    text = 'one line\n\n+  two\n+one line more\n- an item\n= mine\none lin'
+    assert said('--mark', str(box.remote), str(out), '-', given=text) == (0, [], '')
+    assert out.read_text() == '= one line\n  \n= +  two\n  +one line more\n= - an item\n  = mine\n  one lin\n'
+    out.unlink()
+    box.commit('more', **{'a.md': 'one line\nheron\n'})
+    box.sh('git', 'push', '-q', 'origin', 'main')
+    assert said('--mark', str(box.remote), str(out), '-', given='heron')[0] == 1 and not out.exists()  # public already, but still a finding
+    for url in ('git@git.example:acme/tools', str(box.tmp / 'team' / 'hidden'), str(box.tmp / 'nothing')):
+        assert said('--mark', url, str(out), '-', given=text)[0] == 2 and not out.exists()
+    box.sh('git', 'clone', '-q', str(box.remote), str(box.tmp / 'other'))
+    box.sh('git', '-C', str(box.tmp / 'other'), 'commit', '-q', '--allow-empty', '-m', 'theirs')
+    box.sh('git', '-C', str(box.tmp / 'other'), 'push', '-q', 'origin', 'HEAD:main')
+    code, _, err = said('--mark', str(box.remote), str(out), '-', given=text)
+    assert code == 2 and 'git fetch' in err
+
+
+def test_each_failed_question_to_git_holds_a_push(box, private, said, monkeypatch):
+    private('heron')
+    refs = 'refs/heads/main %s refs/heads/main %s' % (box.commit('start'), '0' * 40)
+    asked, real = [], leaks.run
+
+    def run(*args, **more):
+        asked.append(args)
+        return subprocess.CompletedProcess(args, 128, b'', b'broken') if len(asked) == broken else real(*args, **more)
+
+    monkeypatch.setattr(leaks, 'run', run)
+    broken = 0
+    assert said('--push', 'origin', str(box.remote), given=refs)[0] == 0
+    for broken in range(1, len(asked) + 1):
+        asked.clear()
+        assert said('--push', 'origin', str(box.remote), given=refs)[0] == 2, asked[broken - 1]
