@@ -1,6 +1,10 @@
+import hashlib
 import json
+import platform
+import shutil
 import subprocess
 import sys
+import tarfile
 
 import pytest
 from conftest import load
@@ -104,11 +108,37 @@ def test_secrets_are_looked_for_in_the_whole_history_or_not_at_all(box, monkeypa
     box.commit()
     box.commit()
     box.push()
-    assert [c[1] for c in ck.secrets([])[1:]] == ['git', 'dir']
+    monkeypatch.setattr(ck, 'gitleaks', lambda folder: None)
+    assert [c[1] for c in ck.secrets([])] == ['git', 'dir']
     box.sh('git', 'clone', '-q', '--depth', '1', 'file://%s' % box.remote, str(box.tmp / 'shallow'))
     monkeypatch.chdir(box.tmp / 'shallow')
     with pytest.raises(SystemExit, match='fetch-depth: 0'):
         ck.secrets([])
+
+
+def test_a_scanner_that_is_not_the_expected_file_does_not_run(tmp_path, monkeypatch):
+    (tmp_path / 'gitleaks').write_text('the scanner')
+    with tarfile.open(tmp_path / 'released', 'w:gz') as t:
+        t.add(tmp_path / 'gitleaks', 'gitleaks')
+    digest = hashlib.sha256((tmp_path / 'released').read_bytes()).hexdigest()
+    monkeypatch.setattr(ck.subprocess, 'run', lambda command, check: shutil.copy(tmp_path / 'released', command[command.index('-o') + 1]))
+    here, folder = (platform.system(), platform.machine()), tmp_path / 'folder'
+    folder.mkdir()
+    monkeypatch.setattr(ck, 'GITLEAKS_FILES', {here: ('name', '0' * 64)})
+    with pytest.raises(SystemExit, match='not the file that is expected'):
+        ck.gitleaks(str(folder))
+    assert not (folder / 'gitleaks').exists()
+    monkeypatch.setattr(ck, 'GITLEAKS_FILES', {here: ('name', digest)})
+    ck.gitleaks(str(folder))
+    assert (folder / 'gitleaks').read_text() == 'the scanner'
+
+
+def test_a_machine_without_a_file_builds_the_scanner(monkeypatch):
+    ran = []
+    monkeypatch.setattr(ck, 'GITLEAKS_FILES', {})
+    monkeypatch.setattr(ck.subprocess, 'run', lambda command, check: ran.append(command))
+    ck.gitleaks('here')
+    assert [c[:4] for c in ran] == [['env', 'GOBIN=here', 'go', 'install']]
 
 
 def test_one_failure_is_enough_and_the_rest_still_runs(check, monkeypatch):
