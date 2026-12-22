@@ -35,4 +35,4 @@ It changes no file. Check a finding against the code before you mend it, because
 
 A repository of 100,000 tokens, which is about 10,000 lines, costs 50 cents to one dollar for the first question with the usual model (prices of December 2026). A larger model finds more. `claude-fable-5-2` costs twice as much.
 
-Each further question in the same step costs about 40 cents less, because it finds the files in [Claude's cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), where they cost a twentieth. For that, the first question goes alone, and the others follow as soon as its answer begins. With one question alone nothing is put there, because that costs a quarter more and nothing would read it again.
+Each further question in the same step costs about 40 cents less, because it finds the files in [Claude's cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), where they cost a twentieth with the usual model. For that, the first question goes alone, and the others follow as soon as its answer begins. With one question alone nothing is put there, because that costs a quarter more and nothing would read it again.

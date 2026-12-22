@@ -143,16 +143,29 @@ def test_several_questions_share_the_files_in_the_cache(read, monkeypatch):
         'model': rd.review.MODEL, 'paid_by': 'api', 'output_tokens': 200, 'input_tokens': 2000, 'cost_usd': 0.012}
 
 
-def test_one_that_fails_holds_up_no_other(read, monkeypatch):
+@pytest.mark.parametrize('why', [rd.review.NoAnswer('down (500)'), ValueError('a line of the answer is cut')])
+def test_one_that_fails_holds_up_no_other(read, monkeypatch, why):
     monkeypatch.setenv('TASK', 'bugs\ndocs')
     read.box.answer(ISSUES.replace('bugs', 'docs'), [])
 
     def answered(body, limit, used, begun):
         if body['messages'][0]['content'][-1]['text'] == rd.TASKS['bugs'][1]:
-            raise rd.review.NoAnswer('down (500)')
+            raise why
         return {'summary': 'So so.', 'findings': []}
     monkeypatch.setattr(rd.review, 'answered', answered)
     assert rd.main() == 1 and [made['title'] for made in read.wrote()] == [rd.TASKS['docs'][0]]
+
+
+def test_an_issue_that_cannot_be_written_costs_no_other_answer(read, monkeypatch, capsys):
+    monkeypatch.setenv('TASK', 'bugs\ndocs')
+    read.issue()
+    read.box.answer(ISSUES.replace('bugs', 'docs'), [])
+    read.box.answer(R + '/issues', {'number': 10, 'html_url': 'https://example.com/issues/10'})
+    read.box.answer(R + '/issues/9', 'down')
+    read.box.answer(R + '/issues/10', {})
+    said = read(FAULT, status=1)
+    assert '::error title=Not read::Faults in the code: GitHub did not answer' in said and '1 findings, in https://example.com/issues/10' in said
+    assert json.loads((read.box.tmp / 'output').read_text().split('usage=')[1])['input_tokens'] == 2000
 
 
 def test_an_answer_has_the_same_commit_read_again(read):

@@ -114,17 +114,22 @@ def test_in_files_that_a_tool_writes_the_reviewer_gets_no_long_runs(box, monkeyp
     assert '\n-[100 characters, ' in seen['changes.diff'] and '\n+%s\n' % ('-' * 99) in seen['changes.diff'] and 'one two one' in seen['changes.diff']
 
 
+def change(pull, **files):
+    """Put another change in the place of the one in the pull request."""
+    pull.sh('git', 'checkout', '-q', '-B', 'topic', 'main^1')
+    head = pull.commit('another', **files)
+    pull.sh('git', 'checkout', '-q', '-B', 'trial', 'main^1')
+    pull.sh('git', 'merge', '-q', '--no-ff', '-m', 'trial', 'topic')
+    event = json.loads((pull.tmp / 'event.json').read_text())
+    event['pull_request']['head']['sha'] = head
+    (pull.tmp / 'event.json').write_text(json.dumps(event))
+
+
 def test_what_is_left_out_still_makes_it_another_change(pull, monkeypatch):
     monkeypatch.setenv('GENERATED', '*')
     found = set()
     for run in 'x1' * 41, 'y1' * 41:
-        pull.sh('git', 'checkout', '-q', '-B', 'topic', 'main^1')
-        head = pull.commit('notes', **{'notes.json': run + '\n'})
-        pull.sh('git', 'checkout', '-q', '-B', 'trial', 'main^1')
-        pull.sh('git', 'merge', '-q', '--no-ff', '-m', 'trial', 'topic')
-        event = json.loads((pull.tmp / 'event.json').read_text())
-        event['pull_request']['head']['sha'] = head
-        (pull.tmp / 'event.json').write_text(json.dumps(event))
+        change(pull, **{'notes.json': run + '\n'})
         rv.prepare()
         assert '\n+[82 characters, ' in (pull.clone / '.review/changes.diff').read_text() and (pull.clone / '.review/shortened.md').exists()
         found.add(pull.output().rsplit('digest=')[-1].split('\n')[0])
@@ -140,9 +145,10 @@ def test_material_that_is_left_out_differently_is_reviewed_again(pull, digest, m
 
 
 def test_a_carriage_return_does_not_forge_a_line(pull):
-    text = 'one\rdiff --git a/x b/x\r+two\n'
-    (pull.clone / '.review/odd').write_bytes(text.encode())
-    assert text in [part['source']['data'] for part in rv.attached()]
+    change(pull, **{'odd.txt': 'one\rdiff --git a/x b/x\r+two\n'})
+    rv.prepare()
+    (diff,) = [part['source']['data'] for part in rv.attached() if part['title'] == 'changes.diff']
+    assert '\n+one\rdiff --git a/x b/x\r+two\n' in diff and diff.count('\ndiff --git') == 0
 
 
 def test_the_spec_is_the_issues_it_closes_and_the_files_named(pull, monkeypatch):

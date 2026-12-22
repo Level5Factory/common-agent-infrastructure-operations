@@ -136,9 +136,9 @@ def prepared(repo, task, parts, commit):
 
 
 def ask_all(jobs, limit):
-    """What Claude answers to each question, or why it does not.
+    """What Claude answers to each question, or the exception that says why it does not.
 
-    The first one goes alone.  Once its answer begins, the others can take the files from the cache, at a twentieth of the price or less."""
+    The first one goes alone.  Once its answer begins, the others can take the files from the cache, for next to nothing."""
     if len(jobs) > 1:
         for job in jobs:
             job['body']['messages'][0]['content'][job['files'] - 1].update(review.CACHED)
@@ -149,7 +149,7 @@ def ask_all(jobs, limit):
             begun.wait()
         try:
             return review.answered(job['body'], limit, job['used'], begun.set)
-        except review.NoAnswer as e:
+        except Exception as e:  # whatever it is, the other answers are paid for
             return e
         finally:
             begun.set()  # also if there was no answer: then each of the others pays for itself
@@ -186,17 +186,21 @@ def main():
         print('There is nothing new to read.')
         return 0
     private, status = merge.github('repos/' + repo)['private'], 0
-    for job, answer in zip(jobs, ask_all(jobs, int(os.environ['MAX_TOKENS']))):
-        if isinstance(answer, review.NoAnswer):
-            spent = SPENT in str(answer)  # which is no fault
-            print('::%s title=Not read::%s: %s' % ('warning' if spent else 'error', job['title'], quiet(str(answer))))
-            status = status or int(not spent)
-        else:
-            keep(repo, job, answer, commit, private)
+    said = ask_all(jobs, int(os.environ['MAX_TOKENS']))
     used = total([job['used'] for job in jobs])
     output('usage', json.dumps(used))
     if os.environ['SHOW_USAGE'] == 'always' or os.environ['SHOW_USAGE'] == 'private' and private:
         print(review.bill(used))
+    for job, answer in zip(jobs, said):
+        try:
+            if isinstance(answer, Exception):
+                raise answer
+            keep(repo, job, answer, commit, private)
+        except Exception as e:  # the next answer has an issue of its own
+            spent = isinstance(e, review.NoAnswer) and SPENT in str(e)  # which is no fault
+            why = str(e) if isinstance(e, (review.NoAnswer, merge.Leave)) else repr(e)
+            print('::%s title=Not read::%s: %s' % ('warning' if spent else 'error', job['title'], quiet(why)))
+            status = status or int(not spent)
     return status
 
 
