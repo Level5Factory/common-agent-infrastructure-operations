@@ -103,7 +103,9 @@ def test_the_trial_writes_two_pages_then_changes_them_and_checks_them(monkeypatc
         if asked[-1] == 'due':
             answer = due.pop() + ('' if wrong and 'rest' in wrong else '+    return "Hello, " + name + "!"\n')
         if asked[-1] == 'proof':
-            answer = '[greet.py#L1-L2]' * 3 + ('' if wrong == 'a correction' else 'greet is loud. That is all.')
+            answer = '[greet.py#L1-L2]' * 3 + 'greet is loud.'
+        if asked[-1] == 'update':
+            answer = '{"status": "%s"}' % ('noop' if wrong == 'a correction' and asked.count('update') == 3 else 'complete')
         if asked[-1] == 'update' and asked.count('update') == 1:
             assert json.loads(input)['confirmed'] == ['c1'] and json.loads(input)['claims'][0]['id'] == 'c2'
             assert sorted(os.listdir(cwd + '/openwiki/parts')) == ['farewell.md', 'greeting.md']
@@ -115,7 +117,7 @@ def test_the_trial_writes_two_pages_then_changes_them_and_checks_them(monkeypatc
         with pytest.raises(SystemExit, match=wrong):
             fm.main(['try'])
     steps = ['begin', 'plan', 'next', 'submit', 'next', 'submit', 'next', 'finish', 'due', 'update', 'due', 'proof',
-             'update', 'update', 'proof', 'proof', 'check.py docs']
+             'update', 'update', 'proof', 'check.py docs']
     done = [a for a in asked if a in steps]
     assert done == steps[:len(done)]
-    assert len(done) == {'which statements rest on code': 9, 'that it has just updated': 11, 'a correction': 15}.get(wrong, 17)
+    assert len(done) == {'which statements rest on code': 9, 'that it has just updated': 11, 'a correction': 14}.get(wrong, 16)

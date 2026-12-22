@@ -348,7 +348,7 @@ def test_an_update_waits_until_it_is_worth_it_and_then_shows_what_changed_and_no
     assert said.split('\n\n')[1:5] == [
         'openwiki/orders.md\n- ca2a2a2a: An order can be cancelled.\n  shop.py#L4-L5 (now L5-L8)',
         'openwiki/parts/stock.md\n- cb2b2b2b: x is one.\n  old.py#L1-L1 (gone)',
-        'old.py, for cb2b2b2b\nThese lines are gone, or can be in several places. Look for yourself.',
+        'old.py, for cb2b2b2b\nWhat was there is not known, or the file is gone. Look for yourself.',
         'shop.py, for ca2a2a2a\n def cancel(order):\n+    if order.paid:\n+        return\n     order.gone = True']
     assert 'New files, with their number of lines: .openwikiignore (1), new/a\tb.py (1), new/tool.py (2), sub/README.md (1)\n' in said
 
@@ -360,7 +360,7 @@ def test_a_larger_change_does_not_wait_and_an_unknown_commit_is_no_reason_to_be_
     assert wiki('due').startswith('Due: 1 of 4')
     last = json.loads((wiki.box.clone / 'openwiki/.last-update.json').read_text())
     wiki.box.write('openwiki/.last-update.json', json.dumps({**last, 'gitHead': '1' * 40}))
-    with pytest.raises(SystemExit, match='--unshallow'):
+    with pytest.raises(SystemExit, match='git fetch origin 1111'):
         wiki('due')
     with pytest.raises(SystemExit, match='a number of days, not soon'):
         wiki('due', 'soon')
@@ -387,6 +387,26 @@ def test_lines_that_openwiki_remembers_in_another_way_are_compared_with_the_comm
     assert handed(wiki, 'submit_page')[1]['claims'][0]['evidence'] == [{'resource': 'repo://old.py#L2'}]
     os.remove('old.py')
     assert 'cf: The whole.\n  old.py (gone)' in wiki('due', '0')
+
+
+@pytest.mark.parametrize('old, new, changed, now', [
+    ('abXcdXe', 'abcdXe', True, 'gone'), ('abXcdXe', 'yabXcdXe', False, 'now L4-L4'), ('abXcde', 'cdeabX', False, 'now L6-L6'),
+    ('abXcde', 'abXcXde', False, 'now L3-L3'), ('abXcde', 'yabXcXde', False, 'now L4-L4'), ('abXcde', '', True, 'gone'), ('abXcde', 'abcde', True, 'gone')])
+def test_another_copy_of_deleted_lines_does_not_stand_in_for_them(wiki, old, new, changed, now):
+    wiki.box.commit(code=''.join(c + '\n' for c in old))
+    head, noted = wk.commit_of('HEAD'), version('code', 3, 3)
+    wiki.box.write('code', ''.join(c + '\n' for c in new))
+    for evidence in ({'version': noted}, {'version': 'v2:1'}, {}):
+        found = wk.Cited({'resource': 'repo://code#L3', **evidence}, [None, head])
+        assert (found.changed, found.where()) == (changed, now)
+
+
+def test_old_code_is_read_only_where_the_sums_differ_and_signs_that_are_no_utf_8_are_no_change(wiki, monkeypatch):
+    with open('code', 'wb') as f:
+        f.write(b'a\ncaf\xe9\n')
+    noted = 'repo-lines-v1:sha256:%s:e30' % hashlib.sha256('caf\ufffd\n'.encode()).hexdigest()
+    monkeypatch.setattr(wk, 'at', None)
+    assert not wk.Cited({'resource': 'repo://code#L2', 'version': noted}, ['1' * 40]).changed
 
 
 @pytest.mark.parametrize('new, first, last, where, said', [
@@ -447,6 +467,23 @@ def test_an_update_that_fails_changes_nothing_and_a_deleted_page_needs_no_decisi
         wiki('update', '-', given=good)
 
 
+def test_what_somebody_writes_while_an_update_fails_stays(wiki, capsys):
+    written(wiki)
+    files = {'AGENTS.md': 'Rules.\n', 'openwiki/index.md': 'old', **{'openwiki/%s.md' % name: '---\na: 1\n---\nOld.\n' for name in ('mine', 'theirs', 'gone')}}
+    for path, text in files.items():
+        wiki.box.write(path, text)
+    before = {path: wk.content(path) for path in [*wk.files_in('openwiki'), 'AGENTS.md', 'CLAUDE.md']}
+    ours = {'openwiki/index.md': 'new', 'openwiki/.run.json': '{}', 'openwiki/sub/index.md': 'new', 'openwiki/theirs.md': '---\na: 2\n---\nOld.\n',
+            'CLAUDE.md': '<!-- OPENWIKI:START -->\nSee\n<!-- OPENWIKI:END -->\n'}
+    meanwhile = {'openwiki/mine.md': '---\na: 2\n---\nNew.\n', 'openwiki/more.md': 'New.\n', 'AGENTS.md': 'Rules.\nOne more.\n'}
+    for path, text in {**ours, **meanwhile}.items():
+        wiki.box.write(path, text)
+    os.remove('openwiki/gone.md')
+    wk.undo('openwiki', before)
+    assert {path: wk.content(path) for path in {*before, *ours, *meanwhile}} == {**dict.fromkeys(ours), **before, **meanwhile}
+    assert sorted(line.split()[1] for line in capsys.readouterr().err.splitlines()) == sorted(meanwhile)
+
+
 def test_a_correction_is_taken_in_while_the_code_is_as_it_was(wiki):
     written(wiki)
     with open('.git/info/exclude', 'a') as f:  # tells the stand-in that it finds nothing to do
@@ -462,6 +499,8 @@ def test_a_correction_is_taken_in_while_the_code_is_as_it_was(wiki):
 def test_a_reader_gets_what_is_new_with_its_code_and_nothing_else(wiki):
     written(wiki)
     assert wiki('proof') == 'Nothing in the wiki is new since HEAD.\n'
+    with pytest.raises(SystemExit, match='no commit HAED'):
+        wiki('proof', 'HAED')
     wiki.box.write(ORDERS, (wiki.box.clone / ORDERS).read_text().replace('Old.', 'New.') + 'It can be paid.\n')
     path = 'openwiki/.claims/orders.json'
     claims = json.loads((wiki.box.clone / path).read_text())

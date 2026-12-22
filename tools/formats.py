@@ -133,13 +133,13 @@ def attempt():
         if 'Not due: 0 of 3' not in wiki('due') or wiki('proof').count('[greet.py#L') != 3:
             raise Failed('It does not know the wiki that it has just updated.')
         run('git', 'commit', '-qm', 'Update')
-        wiki('update', '-', given={'claims': [{'id': ids[1], 'statement': 'greet is loud.'}]})  # neither the code nor a page has changed
+        answers = [wiki('update', '-', given={'claims': [{'id': ids[1], 'statement': 'greet is loud.'}]})]  # neither the code nor a page has changed
         run('git', 'commit', '-qam', 'Correct a statement')
         with open(os.path.join(box, 'openwiki/quickstart.md'), 'a', encoding='utf-8') as f:
             f.write('\nThat is all.\n')
-        wiki('update', '-', given={})
+        answers.append(wiki('update', '-', given={}))
         run('git', 'add', '-A')
-        if 'greet is loud.' not in wiki('proof', 'HEAD~1') or 'That is all.' not in wiki('proof'):
+        if any('"complete"' not in answer for answer in answers) or 'greet is loud.' not in wiki('proof', 'HEAD~1'):
             raise Failed('It does not take in a correction while the code is as it was.')
         return run(sys.executable, os.path.join(HERE, '../actions/check/check.py'), 'docs')
 
