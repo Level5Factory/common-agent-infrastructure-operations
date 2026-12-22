@@ -238,9 +238,13 @@ def gather(number, old, new, base):
 
 
 def name_of(parts):
-    """A name for what a change does and how it is described, which stays the same when the branch that it goes into moves on."""
+    """A name for what a change does and how it is described.  It stays the same when the branch that it goes into moves on elsewhere.
+
+    The three lines on each side of a changed one belong to it, because they say where it is."""
     diff = re.sub(r'^index .*\n(?!Binary )', '', parts['changes.diff'], flags=re.M)  # for a binary file, only that line tells versions apart
-    lines = [line for line in diff.split('\n') if not line.startswith((' ', '@@'))]
+    lines = [line for line in diff.split('\n') if not line.startswith('@@')]
+    near = {j for i, line in enumerate(lines) if re.match(r'[+-](?!\+\+ |-- )', line) for j in range(i - 3, i + 4)}
+    lines = [line for i, line in enumerate(lines) if i in near or not line.startswith(' ')]
     return hashlib.sha256(json.dumps([parts['pull-request.md'], lines]).encode()).hexdigest()[:16]
 
 

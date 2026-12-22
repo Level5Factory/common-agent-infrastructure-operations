@@ -16,7 +16,7 @@ Run it in a clone of the repository that the pull request belongs to. It needs P
 3. **Give that task to an agent with a fresh context.** In Claude Code this is a subagent, elsewhere a new session. Say nothing else about the work, or it starts to see it as you do. It only has to read one file and write one. The fewer other tools it gets, the less the review costs.
 4. **`finish` posts the answer** on the pull request and merges. The merge names the commit that was reviewed, so nothing newer can slip in. `--message FILE` gives the commit message, title first.
 
-If the review asks for changes, mend them, push once, and begin again. One commit with one description is only reviewed once. If a finding is wrong, show why in the description: that counts as something new to review. So a review no longer counts either once the description, an issue that it closes, the rules or the branch that it goes into have changed. A newer commit on that branch does not matter, unless you set `level`.
+If the review asks for changes, mend them, push once, and begin again. One commit with one description is only reviewed once. If a finding is wrong, show why in the description: that counts as something new to review. An approval no longer counts once the description, an issue that it closes, the rules or the branch that it goes into have changed. A newer commit on that branch does not matter, unless you set `level`. A refusal stands until the change itself or its description is another one.
 
 ## Beside the workflow
 

@@ -251,6 +251,14 @@ def test_another_change_or_description_gets_a_new_review(repo, change):
     assert 'Merged' in repo('finish', repo.review(FINE))
 
 
+def test_a_line_that_moves_to_the_right_place_is_another_change(repo):
+    repo.push([('a.txt', 'one\ntwo\nthree\n')])
+    by_workflow(repo, 'changes')
+    assert 'refused exactly this' in repo('start', fails=True)
+    repo.push([('a.txt', 'two\none\nthree\n')])
+    assert repo('start')
+
+
 def test_a_refusal_in_a_session_stands_under_another_commit_too(repo):
     assert 'asked for changes' in repo('finish', repo.review({**FINE, 'findings': [HARM]}), fails=True)
     repo.push([])

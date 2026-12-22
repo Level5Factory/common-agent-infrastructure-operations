@@ -245,10 +245,11 @@ def test_changes_that_were_asked_for_are_still_needed_and_not_reviewed_twice(pul
 def test_a_change_keeps_its_name_when_only_the_branch_that_it_goes_into_moves_on():
     def name(text, about='# Greet'):
         return rv.name_of({'pull-request.md': about, 'changes.diff': text})
-    change = 'diff --git a/a b/a\nindex 1..2 100644\n@@ -1,2 +1,2 @@\n one\n-two\n+three\n'
-    assert name(change) == name(change.replace('1..2', '3..4').replace('-1,2 +1,2', '-9,2 +9,2').replace(' one', ' zero'))
+    change = 'diff --git a/a b/a\n--- a/a\n+++ b/a\nindex 1..2 100644\n@@ -1,6 +1,6 @@\n far\n 1\n 2\n 3\n-two\n+three\n 4\n 5\n'
+    assert name(change) == name(change.replace('1..2', '3..4').replace('-1,6 +1,6', '-9,6 +9,6').replace(' far', ' away'))
     picture = 'diff --git a/p b/p\nindex 1..2 100644\nBinary files a/p and b/p differ\n'
     assert name(picture) != name(picture.replace('1..2', '1..3')) and name('old mode 100644\nnew mode 100755\n') != name('')
+    assert name(change) != name(change.replace('+three\n 4\n', ' 4\n+three\n'))  # the same line in another place
     assert len({name(change), name(change.replace('+three', '+four')), name(change.replace('b/a', 'b/c')), name(change, '# Wave')}) == 4
 
 

@@ -1,7 +1,7 @@
 # Copy to .github/land.toml, or to one file for your organization that you pass with --settings.  Leave out what you do not need.
 method = "squash"                           # or merge, or rebase
 max_lines = 300                             # unless set: no limit
-person = [".github/workflows/*", "*.lock"]  # unless set: what runs checks, pins packages or tells agents how to work
+person = [".github/*", "AGENTS.md", "*.lock"] # unless set: what runs checks, pins packages or tells agents how to work
 reverts = 2                                 # 0: no limit
 revert_days = 90
 checks = ["build", "tests", "status:scan"]  # unless set: any check
