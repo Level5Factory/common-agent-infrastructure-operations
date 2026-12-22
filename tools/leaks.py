@@ -41,8 +41,17 @@ def git(*args, given=None):
 
 
 def text_of(data):
+    """The text in one form, whatever editor wrote it: no mark at the start, plain line ends, and each letter as one sign."""
     text = data.decode('utf-16', 'replace') if data[:2] in (b'\xff\xfe', b'\xfe\xff') else data.decode('utf-8', 'or-latin-1')
-    return unicodedata.normalize('NFC', text)
+    return unicodedata.normalize('NFC', re.sub('\r\n?', '\n', text.removeprefix('\ufeff')))
+
+
+def inside_of(folder):
+    """The way from the root of the repository to this folder, with a `/` at its end; nothing where there is no repository."""
+    r = subprocess.run([*GIT, '-C', folder, 'rev-parse', '--show-prefix'], capture_output=True, env={**os.environ, 'LC_ALL': 'C'})
+    if r.returncode and b'not a git repository' not in r.stderr:
+        raise Unchecked('git rev-parse: %s' % text_of(r.stderr).strip())
+    return os.fsdecode(r.stdout).removesuffix('\n')
 
 
 def content(path):
@@ -124,18 +133,24 @@ class Search:
         self.all = known  # none of their terms is shown, also where a list does not hold
         self.rules = [ls for ls in known if not (url and ls.keeps(url))]
         self.found, self.objects, self.seen = {}, None, {}  # a dict keeps the order, and each finding once
+        self.behind = False  # whether the destination has branches whose commits are missing here
 
     def note(self, what):
         self.found[what] = True
 
     def hits(self, text, rules=None):
-        """(line, which term, the whole line or lines) for each place where a private term stands."""
+        """(line, which term, the whole line or lines) for each place where a private term stands; once for each line."""
         text = unicodedata.normalize('NFC', text)  # whoever calls, an o with two dots is one sign, as in the lists
         for ls in self.rules if rules is None else rules:
             for n, term in ls.terms:
+                line, at, done = 1, 0, -1
                 for m in term.finditer(text):
+                    if m.end() <= done:  # the same line again
+                        continue
                     first, last = text.rfind('\n', 0, m.start()) + 1, text.find('\n', m.end())
-                    yield text.count('\n', 0, first) + 1, '%s, line %d' % (ls.name, n), text[first:last if last >= 0 else None]
+                    last = last if last >= 0 else len(text)
+                    line, at, done = line + text.count('\n', at, first), first, -1 if '\n' in m[0] else last
+                    yield line, '%s, line %d' % (ls.name, n), text[first:last]
 
     def read(self, name):
         """The kind and the content of a git object."""
@@ -170,7 +185,8 @@ class Search:
         text = text_of(data)
         for _, term, _ in self.hits(text):
             self.note('%s, its message or who made it: %s' % (where, term))
-        for who, zone in re.findall(r'(?m)^(?:author|committer|tagger) (.*) -?\d+ ([+-]\d+)$', text.partition('\n\n')[0]):
+        # the merge of a signed tag keeps that tag too, with a space before each line
+        for who, zone in re.findall(r'(?m)^(?:author|committer| ?tagger) (.*?)(?: -?\d+ ([+-]\d+))?$', text.partition('\n\n')[0]):
             for ls in self.rules:
                 if ls.zones and zone not in ls.zones:
                     self.note('%s: a time zone that %s does not allow' % (where, ls.name))
@@ -183,8 +199,9 @@ class Search:
                 self.text(text_of(sys.stdin.buffer.read()), 'the text')
                 continue
             if not os.path.isdir(path):
-                self.text(text_of(content(path)), self.name(text_of(os.fsencode(os.path.normpath(path))), ''))
+                self.file(content(path), path, inside_of(os.path.dirname(path) or '.') + os.path.basename(path))
                 continue
+            above = inside_of(path)
             for name in git('-C', path, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').split(b'\0'):
                 inside = os.path.join(path, os.fsdecode(name))
                 if os.path.islink(inside):  # git keeps where it leads, and not what is there
@@ -193,7 +210,13 @@ class Search:
                     data = content(inside)
                 else:  # a submodule, or deleted and not committed yet
                     continue
-                self.text(text_of(data), self.name(text_of(os.fsencode(os.path.normpath(inside))), ''))
+                self.file(data, inside, above + os.fsdecode(name))
+
+    def file(self, data, path, name):
+        """The name is what may leave; the path may lead there through folders of this computer."""
+        name = text_of(os.fsencode(name))
+        shown = self.name(name, '')
+        self.text(text_of(data), self.shown(text_of(os.fsencode(os.path.normpath(path))), name) if shown == name else shown)
 
     def commits(self, revisions):
         """The commits that `git rev-list` gives for the revisions, each by itself, so that what came and went counts too."""
@@ -255,8 +278,10 @@ class Search:
         sent = [row.rsplit(' ', 3) for row in rows if row]  # the first may be `HEAD^{/some words}`, as it was typed
         wanted = [self.reference(name, ours) for _, ours, name, _ in sent if ours.strip('0')]  # all zeros: it deletes a branch
         if wanted:
-            there = b'\n'.join({row.split()[0] for row in git('ls-remote', '--', url).splitlines()})
-            here = re.findall(rb'(?m)^(\w+) (?:commit|tag) ', git('cat-file', '--batch-check', given=there + b'\n'))
+            there = [row.split(None, 1) for row in git('ls-remote', '--', url).splitlines()]
+            asked = b'\n'.join({thing for thing, _ in there}) + b'\n'
+            here = set(re.findall(rb'(?m)^(\w+) (?:commit|tag) ', git('cat-file', '--batch-check', given=asked)))
+            self.behind = any(thing not in here for thing, name in there if name.startswith(b'refs/heads/'))
             self.commits(wanted + ['^' + commit.decode() for commit in here])
 
 
@@ -285,6 +310,8 @@ def main(argv=None):
         search.close()
     for what in search.found:
         print(what)
+    if search.found and search.behind:
+        print('leaks: the destination has newer commits than this clone knows.  After `git fetch` only yours count.', file=sys.stderr)
     if search.found:
         print('leaks: %d found.  The number is the line in the private list.' % len(search.found), file=sys.stderr)
     return 1 if search.found else 0
