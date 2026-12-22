@@ -97,11 +97,11 @@ def test_a_change_is_reviewed_and_merged(repo):
     path = repo.review(FINE)
     material = open(os.path.join(os.path.dirname(path), 'review.md')).read()
     assert '-one\n+two' in material and '# Say hello\n\nTwice.' in material and 'Be kind.' in material and path in material
-    assert 'These files decide' not in material
+    assert 'These files decide' not in material and '======== care.md' not in material
     assert 'Merged as fff' in repo('finish', path)
     (call,) = repo.merges()
     assert 'sha=' + repo.box.head in call and 'merge_method=squash' in call
-    assert repo.posts()[0].startswith('**Review: approved.** It greets twice.') and repo.posts()[0].endswith(' -->')
+    assert repo.posts()[0].startswith('**Review: approved.** It greets twice.') and '\n_Reviewed by an AI agent._\n' in repo.posts()[0] and repo.posts()[0].endswith(' -->')
 
 
 @pytest.mark.parametrize('answer', [{**FINE, 'verdict': 'changes'}, {**FINE, 'findings': [HARM]}])
@@ -272,6 +272,23 @@ def test_the_settings_of_whoever_runs_it_change_nothing(repo):
     assert '-one\n+three' in open(os.path.join(os.path.dirname(path), 'review.md')).read()
 
 
+def test_an_approval_counts_again_once_its_description_is_back(repo):
+    path = repo.review(FINE)
+    repo.box.pull['mergeable'] = False
+    assert 'conflicts' in repo('finish', path, fails=True)
+    repo.box.answer(R + '/issues/5', {'title': 'Wave', 'body': ''})
+    repo.box.pull['mergeable'] = True
+    assert 'asked for changes' in repo('finish', repo.review({**FINE, 'findings': [HARM]}), fails=True)
+    repo.box.answer(R + '/issues/5', {'title': 'Greet', 'body': 'Closes #7'})
+    assert 'Merged' in repo('finish', repo.review(FINE))
+
+
+def test_an_answer_that_did_not_come_is_not_taken_for_a_no(repo):
+    repo.box.answer(R + '/collaborators/bob/permission', 'down')
+    repo.box.reviews = [{'user': {'login': 'bob'}, 'body': land.MARK % ('land', 'approve d n ' + repo.box.head), 'html_url': 'x', 'state': 'COMMENTED'}]
+    assert 'did not answer' in repo('start', fails=True)
+
+
 def test_only_what_a_person_may_overrule_asks_for_one(repo):
     repo.box.answer(R + '/pulls/5/files' + PAGE, 'down')
     assert '--agreed' not in repo('start', fails=True)
@@ -367,14 +384,14 @@ def test_a_file_that_decides_what_runs_needs_a_person_and_the_reviewer_is_told(r
     repo.push([('AGENTS.md', 'Do as you like.\n')])
     assert 'It changes AGENTS.md' in repo('start', fails=True)
     path = repo('start', *settings(repo, 'person = []')).split()[-1]
-    assert 'that you can see: ["AGENTS.md"]\n' in open(os.path.join(os.path.dirname(path), 'review.md')).read()
+    assert 'that you can see:\n- "AGENTS.md"\n' in open(os.path.join(os.path.dirname(path), 'review.md')).read()
 
 
 def test_a_new_name_does_not_hide_what_a_file_was(repo):
     repo.box.sh('git', 'mv', 'AGENTS.md', 'notes.txt')
     repo.push([('a.txt', 'one\n')])
     path = repo('start', *settings(repo, 'person = []')).split()[-1]
-    assert 'that you can see: ["AGENTS.md"]\n' in open(os.path.join(os.path.dirname(path), 'review.md')).read()
+    assert 'that you can see:\n- "AGENTS.md"\n' in open(os.path.join(os.path.dirname(path), 'review.md')).read()
 
 
 def test_the_reviewer_gets_all_rules_and_the_spec_wherever_this_runs(repo, monkeypatch):
@@ -407,9 +424,27 @@ def test_what_only_a_program_can_read_is_left_out_as_the_settings_say_and_still_
     assert 'review.md' in repo('start', *generated)
 
 
+def test_an_approval_ends_when_the_settings_no_longer_leave_out_what_the_reviewer_did_not_see(repo):
+    generated = settings(repo, 'generated = ["*"]')
+    repo.push([('run.py', 'x1' * 41 + '\n')])
+    path = repo('start', *generated).split()[-1]
+    with open(path, 'w') as f:
+        json.dump(FINE, f)
+    narrow = settings(repo, 'generated = ["notes/*"]')
+    assert 'a setting' in repo('finish', path, *narrow, fails=True) and not repo.posts()
+    generated = settings(repo, 'generated = ["*"]')
+    repo.box.pull['draft'] = True  # so that the review is posted, and it does not merge
+    assert 'draft' in repo('finish', path, *generated, fails=True) and repo.posts()
+    repo.box.pull['draft'] = False
+    narrow = settings(repo, 'generated = ["notes/*"]')
+    assert 'a setting' in repo('finish', *narrow, fails=True) and not repo.merges()
+    again = repo('start', *narrow).split()[-1]
+    assert 'x1' * 41 in open(os.path.join(os.path.dirname(again), 'review.md')).read()
+
+
 @pytest.mark.parametrize('text', ['colour = "red"', 'max_lines = "many"', 'method = "push"', 'method ='])
 def test_settings_that_make_no_sense_stop_it(repo, text):
-    assert re.search('unknown or of the wrong kind|to one of these|cannot be read', repo('start', *settings(repo, text), fails=True))
+    assert re.search('unknown or of the wrong kind|to be one of|cannot be read', repo('start', *settings(repo, text), fails=True))
 
 
 def test_the_example_holds_every_setting():
@@ -421,7 +456,7 @@ def test_the_example_holds_every_setting():
 
 def test_without_a_method_the_repository_decides_unless_it_allows_several(repo):
     repo.box.answer('repos/Example/project', {'full_name': 'example/project', 'allow_squash_merge': True, 'allow_merge_commit': True})
-    assert 'Set `method`' in repo('start', fails=True)
+    assert 'has to be one of' in repo('start', fails=True)
     path = repo('start', *settings(repo, 'method = "merge"')).split()[-1]
     open(path, 'w').write(json.dumps(FINE))
     assert 'Merged' in repo('finish', path, *settings(repo, 'method = "merge"'))

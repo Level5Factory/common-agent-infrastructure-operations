@@ -94,7 +94,7 @@ def test_an_address_that_does_not_answer_is_named(monkeypatch):
 def test_the_trial_writes_two_pages_then_adds_one_and_checks_them(monkeypatch, wrong):
     asked = []
     jobs = [None, 'openwiki/quickstart.md', 'openwiki/parts/farewell.md', None, 'openwiki/quickstart.md', 'openwiki/parts/greeting.md']
-    windows = [{'pages': ['/openwiki/quickstart.md'], 'fullReview': True}, {'pages': ['/openwiki/parts/greeting.md'], 'fullReview': bool(wrong and 'page' in wrong)}]
+    windows = [{'pages': ['/openwiki/quickstart.md'], 'fullReview': True}, {'pages': ['/openwiki/parts/greeting.md'], 'fullReview': bool(wrong and 'page' in wrong)}, {}]
 
     def run(command, input, cwd, **_):
         asked.append(command[2] if command[1].endswith('wiki.py') else ' '.join(command[1:])[-13:])

@@ -2,7 +2,7 @@
 
 Claude reviews each pull request. If the review approves it, and the build, the types, the tests, the linter and the scans for secrets and security holes all pass, it merges without anybody pressing a button.
 
-Do your agents work in sessions of their own? Then they can do the same without a workflow and without a key: see [Review and merge from a session](land.md).
+Agents that work in sessions of their own can do the same without a workflow and without a key: see [Review and merge from a session](land.md). The two fit together. This workflow comes first, and a session does what it leaves undone: when a credit is used up, when there is no key, and in private repositories, where GitHub bills every minute of a workflow.
 
 ## Set it up
 
@@ -14,14 +14,16 @@ Do your agents work in sessions of their own? Then they can do the same without 
    If both are there, the first one is used.
 3. Under `CHECKS`, name the job that covers each of `build`, `types`, `tests`, `lint`, `secrets` and `security`. One job may cover several, and the [check action](checks.md) can run all six. Until all six are named, pull requests are reviewed but none merges by itself.
 
-Without a secret nothing is reviewed and nothing merges. The run shows a warning that says so.
+The example reviews in public repositories only, where GitHub's runners are free. In a private one its jobs are skipped, which costs nothing. To have it review there too, take out the line about that.
+
+A review that did not happen never looks like one that approved: without a secret, or when the API gives no answer, the `review` check fails and says why. An agent's session can then [do it instead](land.md).
 
 ## What happens to a pull request
 
 | Pull request | What happens |
 | --- | --- |
 | A draft | Nothing, until it is marked ready |
-| All checks pass, and the review approves it | It merges, squashed into one commit unless you set another `method` |
+| All checks pass, and the review approves it | It merges, in the way that `method` names |
 | The review finds something that would do harm | The findings are posted, and the `review` check fails. The next push is reviewed afresh |
 | A check fails, or one that you named is skipped or never runs | It is not reviewed, the `review` check fails and says why, and it stays open. If the check passes when you repeat it, run the failed `review` job again |
 | It conflicts | It is not reviewed, and stays open |
@@ -29,9 +31,9 @@ Without a secret nothing is reviewed and nothing merges. The run shows a warning
 | It now goes into another branch than the one it was reviewed for | It stays open until a new commit is pushed, so that everything runs again |
 | A person asked for changes and has not approved since | It is not reviewed, and stays open |
 | It has the label `hold` | It is not reviewed, and stays open. Take the label off and run the job again |
-| It changes more than 300 lines | It is reviewed, and a person merges it |
-| It changes a workflow, a lockfile, the settings of a linter or scanner, or a file that tells agents how to work, such as `AGENTS.md` or `.claude/` | It is reviewed, and a person merges it. The full list is `BY_HAND` in [`merge.py`](../actions/merge/merge.py) |
-| Two changes for the same issue were reverted in the last 90 days | It is reviewed, and a person merges it. If it names no issue, any two reverts count |
+| It changes more lines than `max-lines` | It is reviewed, and a person merges it |
+| It changes a workflow, a lockfile, the settings of a linter or scanner, or a file that tells agents how to work, such as `AGENTS.md` or `.claude/` | It is reviewed, and a person merges it, unless `by-hand` says otherwise. The full list is `BY_HAND` in [`merge.py`](../actions/merge/merge.py) |
+| Changes for the same issue were reverted as often as `reverts` says | It is reviewed, and a person merges it. If it names no issue, all reverts count |
 | It comes from a fork | A person reviews and merges it. GitHub gives such runs no secrets |
 | A bot opened it | The review refuses to run, so a person reviews and merges it |
 
@@ -49,6 +51,8 @@ A change that moves a submodule, an action or a reusable workflow to another com
 
 The rules and the files under `spec` are read from the branch that the change goes into, so a pull request cannot loosen its own review.
 
+Where a change touches what runs checks, pins packages or tells agents how to work, the reviewer is told so. It then has to say what that does, and to refuse it if a check gets weaker or somebody gains a right without a reason. Those files are `BY_HAND` in [`merge.py`](../actions/merge/merge.py).
+
 It goes through eight areas one after the other: correctness, corner cases, tests, security, secrecy, rules, performance and quality. Each finding names its area. The review also lists what it could not judge from what it saw.
 
 ## Settings
@@ -59,15 +63,17 @@ Set these under `with:` in the workflow.
 | --- | --- | --- | --- |
 | `review` | `model` | `claude-opus-5-6` with a key, Claude Code's own with a token | The model that reviews. With a key, give its full name |
 | `review` | `effort` | `high` | With a key: how hard the model thinks, from `low` to `max`. More finds more, and costs more |
-| `review` | `max-tokens` | `100000` | With a key: how many tokens a review may read and write. Claude is not asked to review a change that needs more, and it waits for a person |
+| `review` | `careful-model`, `careful-effort` | the same as above | With a key: another model or effort for a change to a file that decides what runs, is trusted or tells agents how to work |
+| `review` | `max-tokens` | `100000` | With a key: how many tokens a review may read and write. Claude is not asked to review a change that needs more |
 | `review` | `show-usage` | `private` | Where to show the tokens and the cost of each review: in `private` repositories, `always` or `never` |
 | `review` | `spec` | none | Files that say what the software must do, one pattern on each line |
 | `review` | `trusted` | none | Other repositories, as `owner/name`, one on each line, whose default branch counts as reviewed |
 | `review` | `generated` | none | Files that a tool writes, one pattern on each line. [The reviewer gets them shorter](#what-a-review-costs) |
-| `merge` | `method` | `squash` | `squash`, `merge` or `rebase` |
+| `merge` | `method` | the only one that the repository allows | `squash`, `merge` or `rebase` |
 | `merge` | `checks` | none | The check that covers each kind, as `kind: name`, one on each line. The name is the one that GitHub shows. For a commit status, which tools outside GitHub Actions often set, write `kind: status:name` |
-| `merge` | `max-lines` | `300` | How many lines may change, added and deleted ones together |
-| `merge` | `by-hand` | none | More files that only a person may merge a change to, one pattern on each line |
+| `merge` | `max-lines` | `0`, no limit | How many lines may change, added and deleted ones together |
+| `merge` | `reverts`, `revert-days` | `2`, `90` | After how many reverts for the same issue, in how many days, a person decides. `0` for never |
+| `merge` | `by-hand` | `default` | Files that only a person may merge a change to, one pattern on each line. `default` stands for what runs checks, pins packages or tells agents how to work, and `none` for no file |
 | `merge` | `hold-label` | `hold` | The label that keeps a pull request open |
 | `merge` | `patience` | `1200` | How many seconds to wait for the other checks |
 | `merge` | `only-wait` | `false` | `true` to merge nothing, and to fail unless every check has passed and nothing else is in the way of a review |
@@ -77,10 +83,10 @@ Set these under `with:` in the workflow.
 With a key and the usual model, expect about 20 cents for a change of 300 lines (prices of December 2026). To keep that low:
 
 - The review waits for the checks, and does not start if one fails.
-- What a review asked to change is not reviewed again until something is different: the change with its surroundings, the description, the issues, the rules, the model or the effort. An approval is not remembered, because a workflow that somebody pushes could post one under the same name. If you give `review` a `token` of your own, nothing is remembered, because only reviews by GitHub's own bot count for this.
+- What a review asked to change is not reviewed again until something is different: the change with its surroundings, the description, the issues, the rules, what `generated` leaves out, the model or the effort. An approval is not remembered, because a workflow that somebody pushes could post one under the same name. If you give `review` a `token` of your own, nothing is remembered, because only reviews by GitHub's own bot count for this.
 - `max-tokens` is a limit for each run, and all its attempts count. One answer, the thinking included, can take 32,000 of them, however high you set the limit. Claude is only asked if that many are left, because an answer that is cut short costs money for nothing. So the usual limit leaves 68,000 for the change and what goes with it, and a second attempt only follows if the first one left enough. An answer that breaks off counts with the most that it could have, so the real cost can be lower than the one shown.
 - A cheaper `model` or a lower `effort` costs less, and can miss more.
-- Name under `generated` the files that a tool writes, if they hold hashes or other encoded data. There the reviewer gets a length and the start of a checksum in place of each run of more than 80 letters and digits, and is told so. The notes in a [wiki](documentation.md) shrink to less than half this way. Do not name files that run. The check for secrets still reads everything.
+- Name under `generated` the files that a tool writes, if they hold hashes or other encoded data. There the reviewer gets a length and the start of a checksum in place of each unbroken run of more than 80 letters, digits and the signs `+/=_-`, if a digit is in it. It is told so. The notes in a [wiki](documentation.md) shrink to less than half this way. Do not name files that run. The check for secrets still reads everything.
 
 In a private repository, the summary of the run and the posted review say what it took. The review also has it in a hidden line for programs, `<!-- claude-usage: {…} -->`, and the action has it as the output `usage`. In a public repository everybody could read that, so only the output has it, unless you set `show-usage` to `always`. Claude Code, which reviews when you use a token, writes its cost into the log in every case.
 
@@ -89,10 +95,10 @@ In a private repository, the summary of the run and the posted review say what i
 - **Keep the two jobs in a workflow file of their own.** The other jobs in that file do not count as checks, because the job that merges cannot wait for itself. Every other workflow that runs on the commit is waited for to its end.
 - **A check belongs to a commit, not to a pull request.** If the same commit was checked for another branch, that result counts here too. To move a pull request to another branch, push a commit afterwards.
 - **Anybody who can push can set a commit status.** A check can only come from an app. So name a status only if you trust all of them. A status that you do not name is still waited for, once it is there.
-- **A review can miss things.** Anybody who can push a branch can get a change merged if the reviewer sees nothing wrong with it. Keep real tests beside it, and list in `by-hand` whatever must never merge unseen, such as `pyproject.toml` if it holds settings of your checks.
-- **The reviewer can only read.** With a token, Claude Code reads the files and has no shell and no web access. With a key, everything goes to the Claude API in one request, without any tools, so a change too large for that waits for a person. The job that merges runs without the reviewer.
+- **A review can miss things.** Anybody who can push a branch can get a change merged if the reviewer sees nothing wrong with it. Keep real tests beside it, and list in `by-hand` whatever must never merge unseen, such as `default` and `pyproject.toml` if that holds settings of your checks.
+- **The reviewer can only read.** With a token, Claude Code reads the files and has no shell and no web access. With a key, everything goes to the Claude API in one request, without any tools, so a change too large for that is not reviewed. The job that merges runs without the reviewer.
 - **Some organizations need another model.** `claude-opus-5-6` is not there for an organization that lets Anthropic keep no data, unless Anthropic has allowed it. Name another one under `model`.
 - **A safety filter can stop a review**, most likely of code about security. With a key, the API then has another model do it where it can. If that does not help, the change counts as not approved, and a person looks at it.
 - **A revert counts if git or GitHub wrote its title**, as in `Revert "Add a greeting"`. A change taken back in other words is not seen. With `rebase` or `merge`, each commit that is taken back counts as one.
-- **Protect your main branch too.** GitHub runs the workflows of a branch as they are on that branch. So whoever can push one can also push a workflow that merges without any review, or that reads your secrets. These actions cannot stop that. A ruleset for the main branch that asks for a pull request, and for the checks and the `review` to pass, stops everything short of a forgery. A `review` without a secret passes as well, although nothing was reviewed, so add the secret first. On GitHub's free plan only public repositories can have one.
+- **Protect your main branch too.** GitHub runs the workflows of a branch as they are on that branch. So whoever can push one can also push a workflow that merges without any review, or that reads your secrets. These actions cannot stop that. A ruleset for the main branch that asks for a pull request, and for the checks and the `review` to pass, stops everything short of a forgery. Leave out the `review` if sessions review too, because it fails where they step in. On GitHub's free plan only public repositories can have one.
 - **A merge made this way starts no other workflow.** GitHub does this for everything done with its built-in token. If a workflow must run on the push to your main branch, such as a release, give `merge` a `token` from a GitHub App of your own.

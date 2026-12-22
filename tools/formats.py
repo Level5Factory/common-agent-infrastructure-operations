@@ -120,8 +120,8 @@ def attempt():
         run('git', 'commit', '-qm', 'Wiki')
         with open(os.path.join(box, 'openwiki/quickstart.md'), 'a', encoding='utf-8') as f:
             f.write('\nThen comes the [farewell](parts/farewell.md).\n')
-        windows = json.loads(wiki('begin', 'update')).get('pageUpdateWindows', [])
-        if [page for window in windows if window['fullReview'] for page in window['pages']] != ['/openwiki/quickstart.md']:
+        windows = json.loads(wiki('begin', 'update')).get('pageUpdateWindows') or []
+        if [page for window in windows if window.get('fullReview') for page in window.get('pages', [])] != ['/openwiki/quickstart.md']:
             raise Failed('An update does not ask for a review of the page that was edited by hand, and of no other.')
         hand_in({'quickstart': 'parts/greeting', 'parts/farewell': 'quickstart'})
         return run(sys.executable, os.path.join(HERE, '../actions/check/check.py'), 'docs')
