@@ -35,9 +35,9 @@ from merge import Leave, github  # noqa: E402
 DEFAULTS = {
     'method': '',               # squash, merge or rebase.  Without this, the only one that the repository allows
     'max_lines': 0,             # a larger change needs a person's yes.  0: no limit
-    'reverts': merge.REVERTS,   # after so many reverts for the same issue the next change needs a person's yes.  0: no limit
-    'revert_days': merge.DAYS,  # how long a revert counts
-    'person': merge.BY_HAND,    # patterns of files that need a person's yes
+    'reverts': 2,               # after so many reverts for the same issue the next change needs a person's yes.  0: no limit
+    'revert_days': 90,          # how long a revert counts
+    'person': ['default'],      # patterns of files that need a person's yes.  `default`: the usual ones, BY_HAND in merge.py
     'checks': ['*'],            # the names of the checks that must have passed, `status:name` for a commit status.  Any one has to in any case
     'workflow': 'review-and-merge.yml',  # the workflow that reviews first, if the repository has one
     'level': False,             # whether the branch must hold all of the branch that it goes into
@@ -48,11 +48,6 @@ DEFAULTS = {
 # At the end of a review: the verdict, a name for all that was read, and one for the change alone, after this tool also the commit
 MARK = '<!-- %s: %s -->'
 OURS, THEIRS = 'land', 'claude-review'  # from this tool, and from the action in actions/review
-
-CARE = """
-These files decide what runs, what is trusted or how agents work. Say in your summary what the change to them does, and
-refuse it if a check gets weaker or somebody gains a right without a reason that you can see: %s
-"""
 
 CHANGED = 'The description, an issue, a rule or the branch that it goes into changed after the review, so that it no longer counts. Start again.'
 
@@ -82,10 +77,9 @@ def read_settings(path, about, base):
     wrong = [k for k, v in found.items() if type(v) is not type(DEFAULTS.get(k))]
     if wrong:
         raise Leave('These settings are unknown or of the wrong kind: %s.' % ', '.join(wrong))
-    allowed = [method for method in merge.METHODS if about.get({'merge': 'allow_merge_commit'}.get(method, 'allow_%s_merge' % method))]
-    settings = {**DEFAULTS, 'method': allowed[0] if len(allowed) == 1 else '', **found}
-    if settings['method'] not in merge.METHODS:
-        raise Leave('Set `method` to one of these: %s.' % ', '.join(merge.METHODS))
+    settings = {**DEFAULTS, **found}
+    settings['method'] = merge.way(about, settings['method'])
+    settings['person'] = merge.patterns(settings['person'])
     return settings
 
 
@@ -154,7 +148,7 @@ def may_push(repo, login, known={}):
     if login not in known:
         try:
             known[login] = github('repos/%s/collaborators/%s/permission' % (repo, urllib.parse.quote(login)))['permission'] in ('admin', 'write')
-        except Leave:
+        except merge.Missing:
             known[login] = False
     return known[login]
 
@@ -190,8 +184,9 @@ def not_yet(repo, pull, digest, parts):
     for verdict, read, name, commit, where in ours(repo, pull['number']):
         if verdict == 'changes' and stands(name, commit, parts, pull['head']['sha']):
             raise Leave('This was reviewed already, with the verdict `changes`: %s' % where)
-        if (verdict, read, commit) == ('approve', digest, pull['head']['sha']):
-            raise Leave('This was reviewed already, with the verdict `approve`: %s. To merge it, run: land.py finish %d' % (where, pull['number']))
+    last = last_review(repo, pull['number'])
+    if last and last[:3] == ('approve', digest, pull['head']['sha']):
+        raise Leave('This was reviewed already, with the verdict `approve`: %s. To merge it, run: land.py finish %d' % (last[3], pull['number']))
 
 
 def start(repo, pull, settings, options):
@@ -202,11 +197,9 @@ def start(repo, pull, settings, options):
     folder = tempfile.mkdtemp(prefix='land-%d-' % number)
     path, answer = os.path.join(folder, 'review.md'), os.path.join(folder, 'answer.json')
     border = '======== %s ' % os.path.basename(folder)  # nobody can write it into a pull request beforehand
-    care = [name for name in git('diff', '--name-only', '--no-renames', '-z', ends[1], commit).split('\0')
-            if name and merge.for_a_person(name, merge.BY_HAND + settings['person'])]
     with open(path, 'w', encoding='utf-8') as f:
         f.write(review.brief('in this file, below. Each part starts at a line with `%s` and its name' % border.strip()))
-        f.write((CARE % json.dumps(care) if care else '') + ANSWER % (answer, json.dumps(review.ANSWER)))
+        f.write(ANSWER % (answer, json.dumps(review.ANSWER)))
         for name, text in parts.items():
             f.write('\n%s%s\n%s' % (border, name, text))
     with open(os.path.join(folder, 'about.json'), 'w', encoding='utf-8') as f:
@@ -236,7 +229,7 @@ def post(repo, pull, path, digest, parts):
     not_yet(repo, pull, digest, parts)
     mark = MARK % (OURS, ' '.join(['approve' if approved else 'changes', digest, review.name_of(parts), about['commit']]))
     github('repos/%s/pulls/%d/reviews' % (repo, pull['number']), '-f', 'event=COMMENT', '-f', 'commit_id=' + about['commit'],
-           '-f', 'body=%s\n\n%s' % (text, mark))
+           '-f', 'body=%s\n\n_Reviewed by an AI agent._\n\n%s' % (text, mark))
     print(text)
 
 
@@ -281,8 +274,9 @@ def main(argv=None):
         about = github('repos/' + '/'.join(re.split('[/:]', url)[-2:]))
         repo = about['full_name']
         pull = github('repos/%s/pulls/%d' % (repo, options.number))
-        git('fetch', '-q', '--no-tags', 'origin', 'refs/heads/' + pull['base']['ref'])  # and not a tag of that name
-        settings = read_settings(options.settings, about, git('rev-parse', 'FETCH_HEAD').strip())
+        base = 'refs/remotes/origin/' + pull['base']['ref']
+        git('fetch', '-q', '--no-tags', 'origin', '+refs/heads/%s:%s' % (pull['base']['ref'], base))  # and not a tag of that name
+        settings = read_settings(options.settings, about, base)
         (start if options.step == 'start' else finish)(repo, pull, settings, options)
     except (Leave, OSError) as e:
         print(e, file=sys.stderr)

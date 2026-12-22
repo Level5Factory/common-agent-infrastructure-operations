@@ -13,6 +13,12 @@ inputs:
   effort:
     description: "How hard the model thinks, with a key: `low`, `medium`, `high`, `xhigh` or `max`. More finds more, and costs more."
     default: high
+  careful-model:
+    description: "With a key: another model for a change to what runs checks, pins packages or tells agents how to work. Those files are listed as `BY_HAND` in `actions/merge/merge.py`."
+    default: ""
+  careful-effort:
+    description: "With a key: another effort for such a change."
+    default: ""
   max-tokens:
     description: How many tokens a review may read and write in all, with a key. An answer can take 32,000 of them, and Claude is only asked if that many are left. A change that is too large for that is not reviewed and costs nothing, and a person looks at it.
     default: "100000"
@@ -46,6 +52,8 @@ runs:
         TRUSTED: ${{ inputs.trusted }}
         MODEL: ${{ inputs.model }}
         EFFORT: ${{ inputs.effort }}
+        CAREFUL_MODEL: ${{ inputs.careful-model }}
+        CAREFUL_EFFORT: ${{ inputs.careful-effort }}
         HAS_KEY: ${{ inputs.claude-code-oauth-token != '' || inputs.anthropic-api-key != '' }}
         SCRIPT: ${{ github.action_path }}/review.py
       run: python3 "$SCRIPT" prepare
@@ -72,6 +80,8 @@ runs:
         ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
         MODEL: ${{ inputs.model }}
         EFFORT: ${{ inputs.effort }}
+        CAREFUL_MODEL: ${{ inputs.careful-model }}
+        CAREFUL_EFFORT: ${{ inputs.careful-effort }}
         MAX_TOKENS: ${{ inputs.max-tokens }}
         SCRIPT: ${{ github.action_path }}/review.py
       run: python3 "$SCRIPT" ask
