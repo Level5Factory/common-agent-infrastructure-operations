@@ -1,6 +1,9 @@
 name: Merge
-description: Squash the pull request that this runs on into its base, once every check has passed.
+description: Merge the pull request that this runs on into its base, once every check has passed.
 inputs:
+  method:
+    description: "How to merge: `squash`, `merge` or `rebase`."
+    default: squash
   checks:
     description: "The check that covers each of `build`, `types`, `tests`, `lint`, `secrets` and `security`, as `kind: name`, one on each line. Nothing merges until all six are named, and they must pass."
     default: ""
@@ -17,7 +20,7 @@ inputs:
     description: How many seconds to wait for the other checks.
     default: "1200"
   token:
-    description: A token that may write contents and pull requests, and read checks and statuses.
+    description: A token that may write contents and pull requests, and read checks, statuses and workflow runs.
     default: ${{ github.token }}
 runs:
   using: composite
@@ -25,6 +28,7 @@ runs:
     - shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
+        MERGE_METHOD: ${{ inputs.method }}
         MERGE_CHECKS: ${{ inputs.checks }}
         MERGE_MAX_LINES: ${{ inputs.max-lines }}
         MERGE_BY_HAND: ${{ inputs.by-hand }}
