@@ -1,0 +1,106 @@
+import subprocess
+import sys
+
+import pytest
+from conftest import load
+
+ck = load('actions/check/check.py')
+FLOW = '.github/workflows/a.yml'
+
+
+@pytest.fixture
+def check(box, monkeypatch, capfd):
+    """Commit some files and run a kind of check on them, with the installing left out.  Returns its exit status and output."""
+    real, installed = subprocess.run, []
+
+    def run(command, **settings):
+        if command[1:4] == ['-m', 'pip', 'install']:
+            installed.append(command[6:])
+            return None
+        return real(command, **settings)
+    monkeypatch.setattr(ck.subprocess, 'run', run)
+
+    def attempt(kind, **files):
+        box.commit(**files)
+        monkeypatch.setattr(sys, 'argv', ['check.py', kind])
+        with pytest.raises(SystemExit) as end:
+            ck.main()
+        out = capfd.readouterr()
+        return end.value.code, out.out + out.err + str(end.value.code)
+    attempt.installed, attempt.box = installed, box
+    return attempt
+
+
+@pytest.mark.parametrize('name, good, bad', [
+    ('a.py', 'x = 1\n', 'x = (\n'), ('a.json', '{}', '{,}'), ('a.toml', 'a = 1\n', 'a = \n'), ('a.yml', 'a: !own [1]\n---\nb: 2\n', 'a: [1\n')])
+def test_a_file_that_cannot_be_read_fails_the_build(check, name, good, bad):
+    assert check('build', **{name: good})[0] == 0
+    status, said = check('build', **{name: bad})
+    assert status and name in said
+
+
+def test_a_package_is_built_only_where_there_is_one():
+    assert ck.build([]) == []
+
+
+def test_a_project_becomes_a_package(box):
+    box.commit(**{'pyproject.toml': '[build-system]\nrequires = []\n'})
+    (command,) = ck.build(['pyproject.toml'])
+    assert command[2:4] == ['pip', 'wheel']
+
+
+def test_tests_run_and_a_failure_counts(check):
+    assert check('tests', **{'a.py': 'x = 1\n', 'test_a.py': 'import a\n\n\ndef test():\n    assert a.x == 1\n'})[0] == 0
+    assert check('tests', **{'a.py': 'x = 22\n'})[0] == 1
+
+
+def test_code_without_a_test_fails_and_text_does_not(check):
+    assert check('tests', **{'README.md': 'Hello.\n'}) == (0, 'There is nothing here for this check.\n0')
+    status, said = check('tests', **{'run.sh': 'true\n'})
+    assert status and 'run.sh' in said
+
+
+def test_types_and_tests_get_what_they_need_and_the_others_do_not(check, monkeypatch):
+    monkeypatch.setenv('CHECK_INSTALL', '\n-e ".[test]"\nother\n')
+    check('types', **{'README.md': 'Hello.\n'})
+    check('security')
+    assert check.installed == [[*ck.TOOLS['types'], '-e', '.[test]', 'other'], ck.TOOLS['security']]
+
+
+def test_what_is_to_be_skipped_is_and_so_are_links_and_what_git_does_not_track(box):
+    box.commit(**{'a.py': '', 'old/b.py': ''})
+    (box.clone / 'link.py').symlink_to('a.py')
+    box.sh('git', 'add', 'link.py')
+    box.write('new.py', '')
+    assert ck.tracked(['old/*']) == ['a.py']
+
+
+def test_each_tool_gets_the_files_that_it_reads():
+    files = ['a.py', FLOW, 'docs/' + FLOW, 'actions/x/action.yml', 'b.md']
+    (mypy,), (ruff, actionlint), (bandit, zizmor) = ck.types(files), ck.lint(files), ck.security(files)
+    assert [c[-1] for c in (mypy, ruff, bandit)] == ['a.py'] * 3
+    assert actionlint[-2:] == ['-pyflakes=', FLOW] and zizmor[-2:] == [FLOW, 'actions/x/action.yml']
+    assert ck.types(['b.md']) == ck.lint(['b.md']) == ck.security(['b.md']) == []
+
+
+def test_the_rules_that_a_repository_selects_come_before_ours(box):
+    box.write('pyproject.toml', '[tool.ruff]\nline-length = 90\n')
+    assert '--select' in ck.lint(['a.py', 'pyproject.toml'])[0]
+    box.write('pyproject.toml', '[tool.ruff.lint]\nselect = ["ALL"]\n')
+    assert '--select' not in ck.lint(['a.py', 'pyproject.toml'])[0]
+
+
+def test_secrets_are_looked_for_in_the_whole_history_or_not_at_all(box, monkeypatch):
+    box.commit()
+    box.commit()
+    box.push()
+    assert [c[1] for c in ck.secrets([])[1:]] == ['git', 'dir']
+    box.sh('git', 'clone', '-q', '--depth', '1', 'file://%s' % box.remote, str(box.tmp / 'shallow'))
+    monkeypatch.chdir(box.tmp / 'shallow')
+    with pytest.raises(SystemExit, match='fetch-depth: 0'):
+        ck.secrets([])
+
+
+def test_one_failure_is_enough_and_the_rest_still_runs(check, monkeypatch):
+    monkeypatch.setitem(ck.KINDS, 'lint', lambda files: [['false'], ['echo', 'still here']])
+    assert check('lint', **{'README.md': 'Hello.\n'}) == (1, 'still here\n1')

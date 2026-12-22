@@ -31,7 +31,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - id: review
-        uses: Level5Factory/common-agent-infrastructure-operations/actions/review@819865677088e14df36b04784df15050f928f91e
+        uses: Level5Factory/common-agent-infrastructure-operations/actions/review@0fc95ed6eebc1c99e783459b1e4b2248fe734913
         with:
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -48,5 +48,13 @@ jobs:
       checks: read
       statuses: read
     steps:
-      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@819865677088e14df36b04784df15050f928f91e
-        # nothing merges by itself until `checks` names a job for each kind here, see the guide
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@0fc95ed6eebc1c99e783459b1e4b2248fe734913
+        with:
+          checks: |
+            build: build
+            types: types
+            tests: test
+            lint: lint
+            secrets: secrets
+            security: security
+          by-hand: actions/* # other repositories run them
