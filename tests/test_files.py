@@ -68,3 +68,12 @@ def test_the_guide_to_reviews_names_every_setting(action):
     guide = read(ROOT + '/docs/review-and-merge.md')
     secrets = {'claude-code-oauth-token': 'CLAUDE_CODE_OAUTH_TOKEN', 'anthropic-api-key': 'ANTHROPIC_API_KEY'}
     assert not [name for name in inputs if '`%s`' % secrets.get(name, name) not in guide]
+
+
+def test_the_workflows_in_the_guide_to_layers_are_sound():
+    flows = [yaml.safe_load(re.sub('(?m)^   ', '', block) if block.startswith('   ') else block)
+             for block in re.findall(r'```yaml\n(.*?)```', read(ROOT + '/docs/organization-layer.md'), re.S)]
+    ours, theirs = flows
+    assert ours['jobs']['tidy']['permissions'] == theirs['permissions']  # a called workflow cannot have more than its caller
+    folder = re.search(r'operations/(actions/[\w-]+)@COMMIT', str(ours)).group(1)
+    assert os.path.isfile('%s/%s/action.yml' % (ROOT, folder))
