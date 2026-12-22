@@ -14,13 +14,16 @@ inputs:
     description: "How hard the model thinks, with a key: `low`, `medium`, `high`, `xhigh` or `max`. More finds more, and costs more."
     default: high
   max-tokens:
-    description: How many tokens a review may read and write in all, with a key. A change that needs more is not reviewed, so a person looks at it.
+    description: How many tokens a review may read and write in all, with a key. One answer has 32,000 at most. A change that needs more is not reviewed, so a person looks at it.
     default: "100000"
   show-usage:
     description: "Where to show the tokens and the cost of a review: `private` shows them in private repositories only, because everybody can read the reviews and logs of a public one. `always` and `never` do what they say."
     default: private
   spec:
     description: Files that say what the software must do, for the reviewer to read, one pattern on each line. `*` matches any text, `/` included.
+    default: ""
+  trusted:
+    description: Other repositories, as `owner/name`, one on each line, whose default branch counts as reviewed. When a change moves a submodule, an action or a reusable workflow to a commit there, or to that branch itself, the reviewer is told so and does not ask for its code. The token must be able to read them, as it can if they are public.
     default: ""
   token:
     description: A token that may read the repository and its issues, and write to pull requests.
@@ -40,6 +43,7 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.token }}
         SPEC: ${{ inputs.spec }}
+        TRUSTED: ${{ inputs.trusted }}
         MODEL: ${{ inputs.model }}
         EFFORT: ${{ inputs.effort }}
         HAS_KEY: ${{ inputs.claude-code-oauth-token != '' || inputs.anthropic-api-key != '' }}
