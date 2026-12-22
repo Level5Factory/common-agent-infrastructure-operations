@@ -98,3 +98,12 @@ def test_the_layer_and_the_guide_to_it_fit_together():
     called = re.search(r'workflows/([\w-]+\.yml)', caller['jobs']['tidy']['uses']).group(1)
     layer = yaml.safe_load(read(ROOT + '/examples/organization-layer/' + called))
     assert layer['jobs']['tidy']['permissions'] == caller['permissions']  # a called workflow cannot have more than its caller
+
+
+def test_the_form_for_a_tool_and_the_guide_to_it_fit_together():
+    form = yaml.safe_load(read(ROOT + '/.github/ISSUE_TEMPLATE/tool-request.yml'))
+    guide = read(ROOT + '/docs/recurring-issues.md')
+    questions = [part for part in form['body'] if part['type'] != 'markdown']
+    assert form['name'] and form['description'] and form['labels'] == ['tool request'] and '`tool request`' in guide
+    assert len(questions) == 4 and 'It has four questions: %s Only the first two ' % ' '.join(q['attributes']['label'] for q in questions) in guide
+    assert [q.get('validations', {}).get('required', False) for q in questions] == [True, True, False, False]
