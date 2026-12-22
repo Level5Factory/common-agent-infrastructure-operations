@@ -17,7 +17,7 @@
     GH_TOKEN                                              reads issues and earlier reviews (prepare), writes a review (publish)
 
 The output `verdict` is `none` when there is no key, and otherwise `approve` or `changes`.  An answer that is missing or that
-contradicts itself never counts as an approval.  What has been reviewed already is not reviewed again.
+contradicts itself never counts as an approval.  Once a review has asked for changes, the same material is not reviewed again.
 """
 import contextlib
 import fnmatch
@@ -42,7 +42,7 @@ MOST, LEAST = 64000, 4000  # how many tokens an answer may have, and with how fe
 # Dollars for a million tokens, read and written: https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-22
 PRICES = {'claude-fable-5-2': (8, 40), 'claude-opus-5-6': (4, 20), 'claude-opus-5-5': (4, 20), 'claude-opus-4-8': (5, 25),
           'claude-sonnet-5-6': (2, 10), 'claude-sonnet-5-5': (2, 10)}
-BOT = 'github-actions[bot]'  # who a review posted with GitHub's own token is from. Nobody else can use that name
+BOT = 'github-actions[bot]'  # who a review posted with GitHub's own token is from
 USAGE = os.path.join(FOLDER, 'usage.json')
 
 BRIEF = """\
@@ -106,13 +106,15 @@ def git(*args):
 def issue(number):
     done = subprocess.run(['gh', 'api', 'repos/%s/issues/%s' % (os.environ['GITHUB_REPOSITORY'], number)], capture_output=True, text=True)
     if done.returncode:
-        sys.exit('Issue #%s, which says what the change is for, could not be read: %s' % (number, done.stderr.strip()[:300]))
+        sys.exit('#%s, which says what the change is for, could not be read: %s' % (number, done.stderr.strip()[:300]))
     found = json.loads(done.stdout)
     return '# %s\n\n%s\n' % (found['title'], found['body'] or '(no description)')
 
 
-def answered(number, digest):
-    """The verdict and the address of the last review of exactly this material, or None."""
+def refused(number, digest):
+    """The address of the last review that asked for changes in exactly this material, or None.
+
+    An approval is never taken from there: whoever can push a workflow to the repository can post one under the name of BOT."""
     found, page = None, 1
     while True:
         done = subprocess.run(['gh', 'api', 'repos/%s/pulls/%d/reviews?per_page=100&page=%d' % (os.environ['GITHUB_REPOSITORY'], number, page)],
@@ -120,9 +122,9 @@ def answered(number, digest):
         reviews = json.loads(done.stdout) if done.returncode == 0 else []
         for review in reviews:
             # its last line, because what comes before it may repeat words of the pull request
-            mark = re.fullmatch(r'<!-- claude-review: (approve|changes) %s -->' % digest, (review['body'] or '').rstrip().rsplit('\n', 1)[-1])
-            if mark and (review['user'] or {}).get('login') == BOT:
-                found = mark[1], review['html_url']
+            last = (review['body'] or '').rstrip().rsplit('\n', 1)[-1]
+            if last == '<!-- claude-review: changes %s -->' % digest and (review['user'] or {}).get('login') == BOT:
+                found = review['html_url']
         if len(reviews) < 100:
             return found
         page += 1
@@ -139,11 +141,13 @@ def prepare():
     if (git('rev-parse', '-q', '--verify', 'HEAD^2') or '').strip() != pull['head']['sha']:
         sys.exit('The checkout is not the trial merge of %s. Use actions/checkout with `fetch-depth: 2` and no `ref`. If it '
                  'does, a newer commit came in, and its own run reviews it.' % pull['head']['sha'])
-    parts = {'pull-request.md': '# %s\n\n%s\n' % (pull['title'], pull['body'] or '(no description)'),
+    # as it is now: the event still has the old description when a run is repeated. For GitHub a pull request is an issue too
+    description = issue(pull['number'])
+    parts = {'pull-request.md': description,
              'changes.diff': git('diff', '--no-ext-diff', '--no-color', '--unified=20', 'HEAD^1', 'HEAD')}
     if not parts['changes.diff']:
         sys.exit('The pull request changes nothing, or its changes could not be read.')
-    for number in CLOSES.findall(pull['body'] or ''):
+    for number in CLOSES.findall(description):
         parts['spec/issue-%s.md' % number] = issue(number)
     # from the base, so that a change cannot loosen its own review
     for path in (git('ls-tree', '-r', '-z', '--name-only', 'HEAD^1') or '').split('\0'):
@@ -153,13 +157,11 @@ def prepare():
                 parts['%s/%s' % (folder, path)] = git('show', 'HEAD^1:' + path) or ''
     material = [BRIEF, os.environ.get('MODEL') or '', os.environ['EFFORT'], sorted(parts.items())]
     digest = hashlib.sha256(json.dumps(material).encode()).hexdigest()
-    known = answered(pull['number'], digest)
+    known = refused(pull['number'], digest)
     if known:
-        print('::notice title=Reviewed before::Claude has reviewed exactly this already: %s' % known[1])
-        output('verdict', known[0])
-        if known[0] != 'approve':
-            sys.exit('Changes are needed before this can merge. After a push, it is reviewed again.')
-        return
+        output('verdict', 'changes')
+        sys.exit('::error title=Reviewed before::Claude has asked for changes in exactly this already: %s. Push a commit, or change the '
+                 'description and run the job again, to have it reviewed again.' % known)
     output('digest', digest)
     # Take the rest out of sight, unless it has changes of its own. `git sparse-checkout disable` brings it back
     git('sparse-checkout', 'set', '--no-cone', '!/*')
@@ -219,7 +221,8 @@ def one_answer(body, limit, used):
     with claude('/count_tokens', {k: body[k] for k in ('model', 'system', 'messages')}) as counted:
         size = json.load(counted)['input_tokens']
     if limit - size < LEAST:
-        raise NoAnswer('To read it takes %d tokens, which leaves too few of the %d that `max-tokens` still allows.' % (size, limit))
+        # without the numbers, which not everybody may see: see SHOW_USAGE
+        raise NoAnswer('Too few of the tokens that `max-tokens` allows are left for an answer. The change is too large, or attempts before took them.')
     text = stop = None
     took = {'input_tokens': 0, 'output_tokens': 0}
     try:

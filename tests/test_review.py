@@ -22,8 +22,9 @@ def pull(box, monkeypatch):
     box.sh('git', 'merge', '-q', '--no-ff', '-m', 'trial', 'topic')
 
     def describe(body):
-        event = {'pull_request': {'number': 5, 'title': 'Greet', 'body': body, 'head': {'sha': head}}, 'repository': {'private': False}}
-        (box.tmp / 'event.json').write_text(json.dumps(event))
+        box.answer('repos/example/project/issues/5', {'title': 'Greet', 'body': body})
+    event = {'pull_request': {'number': 5, 'title': 'Old', 'body': 'Closes #404', 'head': {'sha': head}}, 'repository': {'private': False}}
+    (box.tmp / 'event.json').write_text(json.dumps(event))
     describe(None)
     (box.tmp / 'output').write_text('')
     monkeypatch.setenv('GITHUB_EVENT_PATH', str(box.tmp / 'event.json'))
@@ -76,7 +77,7 @@ def test_the_spec_is_the_issues_it_closes_and_the_files_named(pull, monkeypatch)
 
 def test_without_the_issue_there_is_no_review(pull):
     pull.describe('Closes #9')
-    with pytest.raises(SystemExit, match='Issue #9'):
+    with pytest.raises(SystemExit, match='#9'):
         rv.prepare()
 
 
@@ -126,17 +127,17 @@ def digest(pull):
     return found
 
 
-def test_the_same_material_is_not_reviewed_twice(pull, digest, capsys):
-    before(pull, 'approve', digest)
-    rv.prepare()
-    assert pull.output() == 'verdict=approve\n' and 'https://example.com/1' in capsys.readouterr().out
-
-
-def test_and_changes_that_were_asked_for_are_still_needed(pull, digest):
+def test_changes_that_were_asked_for_are_still_needed_and_not_reviewed_twice(pull, digest):
     before(pull, 'changes', digest)
-    with pytest.raises(SystemExit, match='Changes are needed'):
+    with pytest.raises(SystemExit, match='asked for changes in exactly this already: https://example.com/1'):
         rv.prepare()
     assert pull.output() == 'verdict=changes\n'
+
+
+def test_but_an_approval_is_not_remembered_because_a_pushed_workflow_could_post_one(pull, digest):
+    before(pull, 'approve', digest)
+    rv.prepare()
+    assert 'verdict=' not in pull.output() and 'digest=' in pull.output()
 
 
 @pytest.mark.parametrize('change', [
@@ -145,7 +146,7 @@ def test_and_changes_that_were_asked_for_are_still_needed(pull, digest):
     lambda pull, env: env.setenv('EFFORT', 'low'),
 ])
 def test_other_material_or_another_reviewer_gets_a_review_of_its_own(pull, digest, monkeypatch, change):
-    before(pull, 'approve', digest)
+    before(pull, 'changes', digest)
     change(pull, monkeypatch)
     rv.prepare()
     assert 'verdict=' not in pull.output() and 'digest=' in pull.output()
@@ -153,7 +154,7 @@ def test_other_material_or_another_reviewer_gets_a_review_of_its_own(pull, diges
 
 @pytest.mark.parametrize('forged', [{'user': 'sam'}, {'user': 'other[bot]'}, {'after': '\nmore'}])
 def test_nobody_else_can_say_that_it_was_reviewed(pull, digest, forged):
-    before(pull, 'approve', digest, **forged)
+    before(pull, 'changes', digest, **forged)
     rv.prepare()
     assert 'verdict=' not in pull.output()
 
@@ -239,7 +240,7 @@ def test_what_is_too_large_is_not_sent(api, pull):
     api.size[0] = 97000
     with pytest.raises(SystemExit):
         rv.ask()
-    assert not api.requests and '97000 tokens' in pull.output() and took(pull)['input_tokens'] == 0
+    assert not api.requests and '`max-tokens`' in pull.output() and '97000' not in pull.output() and took(pull)['input_tokens'] == 0
 
 
 def test_another_model_can_be_named_and_an_empty_file_is_left_out(api, pull, monkeypatch):

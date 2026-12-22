@@ -28,7 +28,7 @@ jobs:
     # a pull request from a fork gets no secrets, so a person reviews it
     if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45 # 20 of them may go by before all checks have finished
     permissions:
       contents: read
       issues: read
@@ -39,19 +39,16 @@ jobs:
     outputs:
       verdict: ${{ steps.review.outputs.verdict }}
     steps:
-      # no review where a check has failed: the next push gets one
-      - id: ready
-        uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@COMMIT
+      # no review where a check has failed
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@COMMIT
         with:
           only-wait: true
           checks: ${{ env.CHECKS }}
-      - if: steps.ready.outputs.ready == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
       - id: review
-        if: steps.ready.outputs.ready == 'true'
         uses: Level5Factory/common-agent-infrastructure-operations/actions/review@COMMIT
         with:
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

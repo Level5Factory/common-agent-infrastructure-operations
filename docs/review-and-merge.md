@@ -21,9 +21,9 @@ Without a secret nothing is reviewed and nothing merges. The run shows a warning
 | A draft | Nothing, until it is marked ready |
 | All checks pass, and the review approves it | It merges, squashed into one commit unless you set another `method` |
 | The review finds something that would do harm | The findings are posted, and the `review` check fails. The next push is reviewed afresh |
-| A check fails, or one that you named is skipped or never runs | It is not reviewed, and stays open |
+| A check fails, or one that you named is skipped or never runs | It is not reviewed, the `review` check fails and says why, and it stays open. If the check passes when you repeat it, run the failed `review` job again |
 | It conflicts | It is not reviewed, and stays open |
-| A run is repeated, or a draft is marked ready again, with nothing changed since the last review | That review counts again. Push a commit or change the description to get a new one |
+| A run is repeated after the review asked for changes, and nothing has changed | The review counts again. Push a commit, or change the description and run the job again, to get a new one |
 | It now goes into another branch than the one it was reviewed for | It stays open until a new commit is pushed, so that everything runs again |
 | A person asked for changes and has not approved since | It is not reviewed, and stays open |
 | It has the label `hold` | It is not reviewed, and stays open. Take the label off and run the job again |
@@ -62,14 +62,14 @@ Set these under `with:` in the workflow.
 | `merge` | `by-hand` | none | More files that only a person may merge a change to, one pattern on each line |
 | `merge` | `hold-label` | `hold` | The label that keeps a pull request open |
 | `merge` | `patience` | `1200` | How many seconds to wait for the other checks |
-| `merge` | `only-wait` | `false` | `true` to merge nothing, and to say in the output `ready` whether a review is worth it |
+| `merge` | `only-wait` | `false` | `true` to merge nothing, and to fail unless every check has passed and nothing else is in the way of a review |
 
 ## What a review costs
 
 With a key and the usual model, expect about 20 cents for a change of 300 lines (prices of December 2026). To keep that low:
 
 - The review waits for the checks, and does not start if one fails.
-- The same material is reviewed once: the change with its surroundings, the description, the issues, the rules, the model and the effort.
+- What a review asked to change is not reviewed again until something is different: the change with its surroundings, the description, the issues, the rules, the model or the effort. An approval is not remembered, because a workflow that somebody pushes could post one under the same name.
 - `max-tokens` is a limit for each run, and all its attempts count.
 - A cheaper `model` or a lower `effort` costs less, and can miss more.
 
@@ -84,4 +84,5 @@ In a private repository, the summary of the run and the posted review say what i
 - **Some organizations need another model.** `claude-opus-5-6` is not there for an organization that lets Anthropic keep no data, unless Anthropic has allowed it. Name another one under `model`.
 - **A safety filter can stop a review**, most likely of code about security. With a key, the API then has another model do it where it can. If that does not help, the change counts as not approved, and a person looks at it.
 - **A revert counts if git or GitHub wrote its title**, as in `Revert "Add a greeting"`. A change taken back in other words is not seen. With `rebase` or `merge`, each commit that is taken back counts as one.
+- **Protect your main branch too.** GitHub runs the workflows of a branch as they are on that branch. So whoever can push one can also push a workflow that merges without any review, or that reads your secrets. These actions cannot stop that. A ruleset for the main branch that asks for a pull request, and for the checks and the `review` to pass, stops everything short of a forgery. On GitHub's free plan only public repositories can have one.
 - **A merge made this way starts no other workflow.** GitHub does this for everything done with its built-in token. If a workflow must run on the push to your main branch, such as a release, give `merge` a `token` from a GitHub App of your own.

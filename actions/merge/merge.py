@@ -10,11 +10,12 @@
     MERGE_BY_HAND                                         more files that only a person merges, one pattern on each line
     MERGE_HOLD_LABEL                                      a label that keeps a pull request open
     MERGE_PATIENCE                                        how many seconds to wait for the other checks
-    MERGE_ONLY_WAIT                                       `true` to merge nothing, and only to say in the output `ready` whether
-                                                          every check has passed and nothing else is in the way of a review
+    MERGE_ONLY_WAIT                                       `true` to merge nothing, and to fail unless every check has passed and
+                                                          nothing else is in the way of a review
 
 Only the commit in the event is ever merged: when a newer one has come in, that one has a run of its own.  A pull request
-that is left open is not an error, so the exit status is 0, and the reason is in the log and the summary.
+that is left open is not an error, so the exit status is 0, and the reason is in the log and the summary.  With MERGE_ONLY_WAIT
+it is 1 then, so that a job which reviews nothing does not look like one that found nothing.
 """
 import datetime
 import fnmatch
@@ -22,6 +23,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 import urllib.parse
 
@@ -251,15 +253,13 @@ def main():
     except Leave as e:
         done, title = False, 'Not reviewed' if only_wait else 'Left open'
         said = '%s. %s' % (title, e)
-        print('::notice title=%s::%s' % (title, e))
+        print('::%s title=%s::%s' % ('error' if only_wait else 'notice', title, e))
     print(said)
-    if only_wait:
-        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
-            f.write('ready=%s\n' % str(done).lower())
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
             f.write(said + '\n')
+    return 0 if done or not only_wait else 1
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())
