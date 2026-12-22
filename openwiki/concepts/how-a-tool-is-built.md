@@ -6,7 +6,7 @@ description: The shape and the habits that all tools share, so that a change to 
 tags: [design, security, tests]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T13:07:37.912Z
+    at: 2026-12-22T17:37:41.904Z
 sources:
   - id: openwiki-source-95ffca8c5d6d0249a5c00ee5
     resource: repo://actions/branch-cleanup/branch_cleanup.py
@@ -16,6 +16,8 @@ sources:
     resource: repo://coordination/agent_claims.py
   - id: openwiki-source-d4a6cdb6ca06ec43f2632543
     resource: repo://tests/test_files.py
+  - id: openwiki-source-fde601f0f8a591d920cbd724
+    resource: repo://tools/audit.py
 generated: { by: "coding-agent", at: "2026-12-22T13:07:37.912Z" }
 ---
 
@@ -39,8 +41,8 @@ One script does nearly the whole job, and most of them read alike. (`check.py` a
 
 Most rules here follow from one idea: what is not known is never read as good news.
 
-- The settings files of release, branch clean-up and budget refuse an unknown setting, or one of the wrong kind, so a typing mistake shows at once. The audit refuses only unknown names, and the inputs of `merge` and `review` are not all checked.
-- "GitHub says that there is no such thing" and "GitHub did not answer" are different answers. An HTTP 404 counts as the first. For merging 410 and 422 do too, and for the audit 409 and a feature that the owner's plan lacks. Nearly everything else stops the step or leaves things as they are. There is one exception: if the earlier reviews cannot be read, `review.py` reviews again.
+- The settings files of release, branch clean-up and budget refuse an unknown setting, or one of the wrong kind, so a typing mistake shows at once. So does the audit. The inputs of `merge` and `review` are not all checked.
+- "GitHub says that there is no such thing" and "GitHub did not answer" are different answers. An HTTP 404 counts as the first. For merging 410 and 422 do too, and for the audit 409 and a feature that the owner's plan lacks. Nearly everything else stops the step or leaves things as they are.
 - Whatever is about to be changed is named by its commit. A merge sends the commit that was reviewed, and a branch is deleted only if it still points at the commit that was looked at. A push made meanwhile wins.
 - A message in a claim that cannot be read counts as held, not as free.
 
