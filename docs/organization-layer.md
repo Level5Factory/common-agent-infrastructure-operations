@@ -33,7 +33,7 @@ A private repository can call both. A public one can call only `shared`, because
 
    | Workflow | What it calls |
    | --- | --- |
-   | `checks.yml` | [Checks](checks.md) |
+   | `checks.yml` | [Checks](checks.md). A private repository calls it with `one-job: true`, and pays for one job |
    | `branch-cleanup.yml` | [Branch clean-up](branch-cleanup.md) |
    | `main-guard.yml` | [Main guard](main-guard.md) |
    | `pins.yml` | Nothing. It checks the layer itself |

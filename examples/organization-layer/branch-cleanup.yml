@@ -11,6 +11,11 @@ on:
   pull_request:
     types: [closed]
   workflow_dispatch:
+    inputs:
+      dry-run:
+        description: List what would be deleted, and delete nothing.
+        type: boolean
+        default: false
 
 permissions: {}
 

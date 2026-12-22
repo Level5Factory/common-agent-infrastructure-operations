@@ -61,6 +61,15 @@ def test_the_example_settings_are_accepted():
     assert set(tomllib.loads(read(path))) == set(cleanup.DEFAULTS)
 
 
+def test_the_clean_up_of_a_layer_deletes_no_more_than_the_defaults():
+    flow = yaml.safe_load(read(ROOT + '/examples/organization-layer/branch-cleanup.yml'))
+    given = flow['jobs']['tidy']['steps'][-1]['with']
+    cleanup = load('actions/branch-cleanup/branch_cleanup.py')
+    assert cleanup.settings('no such file', given['settings']) == cleanup.DEFAULTS
+    assert given['dry-run'] == '${{ inputs.dry-run }}'
+    assert all(flow[True][start]['inputs']['dry-run']['type'] == 'boolean' for start in ('workflow_call', 'workflow_dispatch'))
+
+
 def test_the_guides_name_every_setting_and_every_link_leads_somewhere():
     release = load('actions/release/release.py')
     guide = read(ROOT + '/docs/release.md')

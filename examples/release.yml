@@ -37,5 +37,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          persist-credentials: false
+          persist-credentials: false # the release is made with gh; a `publish` hook that runs `git push` needs this line gone
       - uses: Level5Factory/common-agent-infrastructure-operations/actions/release@COMMIT
