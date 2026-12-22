@@ -40,7 +40,7 @@ jobs:
       verdict: ${{ steps.review.outputs.verdict }}
     steps:
       # no review where a check has failed
-      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@87ad938671a18e3a8bddb38270bb22105acb9ec1
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@e31c62e0d4f2bfa7c254693bb1c0e9fec08e871e
         with:
           only-wait: true
           checks: ${{ env.CHECKS }}
@@ -49,7 +49,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - id: review
-        uses: Level5Factory/common-agent-infrastructure-operations/actions/review@87ad938671a18e3a8bddb38270bb22105acb9ec1
+        uses: Level5Factory/common-agent-infrastructure-operations/actions/review@e31c62e0d4f2bfa7c254693bb1c0e9fec08e871e
         with:
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -67,7 +67,7 @@ jobs:
       checks: read
       statuses: read
     steps:
-      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@87ad938671a18e3a8bddb38270bb22105acb9ec1
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@e31c62e0d4f2bfa7c254693bb1c0e9fec08e871e
         with:
           checks: ${{ env.CHECKS }}
           by-hand: actions/* # other repositories run them
