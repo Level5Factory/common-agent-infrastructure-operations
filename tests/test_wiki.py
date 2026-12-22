@@ -438,6 +438,43 @@ def test_a_commit_that_is_missing_is_named_only_if_the_old_code_is_needed(wiki):
         wiki('due', '0')
 
 
+@pytest.mark.parametrize('file, place', [('.last-update.json', []), ('.page-manifest.json', ['pages', '/' + ORDERS])])
+@pytest.mark.parametrize('commit', ['main; run this', '--upload-pack=this', '1' * 40 + '\nrun this', None, ['this']])
+def test_what_a_wiki_from_somebody_else_calls_its_commit_never_gets_into_a_command(wiki, file, place, commit):
+    written(wiki)
+    wiki.box.write('shop.py', CHANGED)
+    noted = where = json.loads(wk.content('openwiki/' + file))
+    for name in place:
+        where = where[name]
+    where['gitHead'] = commit
+    wiki.box.write('openwiki/' + file, json.dumps(noted))
+    if place and commit is None:  # then it is the commit of the last update
+        assert wiki('due', '0').startswith('Due.')
+        return
+    with pytest.raises(SystemExit, match='does not say which commit') as said:
+        wiki('due', '0')
+    assert 'this' not in str(said.value)
+
+
+def test_code_and_names_that_are_no_utf_8_can_be_shown(wiki):
+    written(wiki)
+    with open('shop.py', 'wb') as f:
+        f.write(CHANGED.encode().replace(b'order.paid:', b'"caf\xe9":'))
+    with open(b'caf\xe9.py', 'w') as f:
+        f.write('a\n')
+    wiki.box.commit()
+    wiki('update', '-', given={'confirmed': ['ca2'], 'claims': [{'id': 'cb2', 'statement': 'x is 1.'}]})
+    path = 'openwiki/.claims/orders.json'
+    claims = json.loads(wk.content(path))
+    said = [subprocess.run([sys.executable, wk.__file__, 'due', '0'], capture_output=True, env={**os.environ, 'PYTHONIOENCODING': 'utf-8:strict'})]
+    claims['claims'].append({'id': 'claim_c', 'statement': 'New.', 'evidence': [{'resource': 'repo://shop.py#L6', 'version': 'repo-lines-v1:sha256:%s:e30' % (
+        hashlib.sha256('    if "caf\ufffd":\n'.encode()).hexdigest())}]})
+    wiki.box.write(path, json.dumps(claims))
+    said.append(subprocess.run([sys.executable, wk.__file__, 'proof'], capture_output=True, env={**os.environ, 'PYTHONIOENCODING': 'utf-8:strict'}))
+    assert [(done.returncode, b'if "caf\\udce9":' in done.stdout) for done in said] == [(0, True)] * 2, said
+    assert b'New files, with their number of lines: caf\\udce9.py (1)' in said[0].stdout
+
+
 @pytest.mark.parametrize('old, new, changed, now', [
     ('abXcdXe', 'abcdXe', True, 'not found'), ('abXcdXe', 'yabXcdXe', False, 'now L4-L4'), ('abXcde', 'cdeabX', False, 'now L6-L6'),
     ('abXcde', 'abXcXde', False, 'now L3-L3'), ('abXcde', 'yabXcXde', False, 'now L4-L4'), ('abXcde', '', True, 'not found'), ('abXcde', 'abcde', True, 'not found')])
@@ -522,20 +559,40 @@ def test_an_update_that_fails_changes_nothing_and_a_deleted_page_needs_no_decisi
 
 def test_what_somebody_writes_while_an_update_fails_is_kept(wiki, capsys):
     written(wiki)
-    files = {'AGENTS.md': 'Rules.\n', 'openwiki/index.md': 'old', **{'openwiki/%s.md' % name: '---\na: 1\n---\nOld.\n' for name in ('mine', 'theirs', 'gone')}}
+    files = {'AGENTS.md': 'Rules.\n', 'openwiki/index.md': 'old', **{'openwiki/%s.md' % name: '---\na: 1\n---\nOld.\n' for name in ('mine', 'gone')}}
     for path, text in files.items():
         wiki.box.write(path, text)
     before = {path: wk.content(path) for path in [*wk.files_in('openwiki'), 'AGENTS.md', 'CLAUDE.md']}
-    ours = {'openwiki/index.md': 'new', 'openwiki/.run.json': '{}', 'openwiki/sub/index.md': 'new', 'openwiki/theirs.md': '---\na: 2\n---\nOld.\n',
-            'CLAUDE.md': '<!-- OPENWIKI:START -->\nSee\n<!-- OPENWIKI:END -->\n'}
-    meanwhile = {'openwiki/mine.md': '---\na: 2\n---\nNew.\n', 'openwiki/more.md': 'New.\n', 'AGENTS.md': 'Rules.\nOne more.\n'}
-    for path, text in {**ours, **meanwhile}.items():
+    wk.undo('openwiki', before)
+    assert capsys.readouterr().err == ''
+    new = {'openwiki/index.md': 'new', 'openwiki/.run.json': '{}', 'openwiki/sub/index.md': 'new', 'CLAUDE.md': 'New.\n',
+           'openwiki/mine.md': '---\na: 2\n---\nOld.\n', 'AGENTS.md': 'Rules.\nOne more.\n'}
+    for path, text in {**new, 'openwiki/more.md': 'New.\n'}.items():
         wiki.box.write(path, text)
     os.remove('openwiki/gone.md')
     wk.undo('openwiki', before)
-    assert {path: wk.content(path) for path in {*before, *ours, *meanwhile}} == {**dict.fromkeys(ours), **before, 'openwiki/more.md': 'New.\n'}
-    said = [line.split() for line in capsys.readouterr().err.splitlines()]
-    assert {words[1]: wk.content(words[-1]) for words in said} == {path: meanwhile[path] for path in ('AGENTS.md', 'openwiki/mine.md')}
+    assert {path: wk.content(path) for path in {*before, *new}} == {**dict.fromkeys(new), **before} and wk.content('openwiki/more.md') == 'New.\n'
+    aside = capsys.readouterr().err.split()[-1]
+    assert {os.path.relpath(path, aside): wk.content(path) for path in wk.files_in(aside)} == new
+
+
+def test_nothing_writes_any_more_when_an_update_that_was_stopped_is_put_back(wiki):
+    written(wiki)
+    wiki.box.commit(**{'shop.py': CHANGED, 'given.json': json.dumps({'confirmed': ['ca2'], 'retracted': ['cb1']})})
+    before = {path: wk.content(path) for path in [*wk.files_in('openwiki'), 'AGENTS.md']}
+    npx = wiki.box.tmp / 'bin/npx'
+    npx.write_text('#!%s\n' % sys.executable + SERVER.replace("    if tool == 'submit_page':\n", """
+    if tool == 'submit_page':
+        import signal, time
+        os.kill(os.getppid(), signal.SIGTERM)
+        time.sleep(0.5)
+        open(home + '/orders.md', 'w').write('late')
+        a['long'] = 'x' * 200000
+"""))
+    npx.chmod(0o755)
+    done = subprocess.run([sys.executable, wk.__file__, 'update', 'given.json'], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 143 and handed(wiki, 'submit_page') and {path: wk.content(path) for path in [*wk.files_in('openwiki'), 'AGENTS.md']} == before
+    assert wk.content(done.stderr.split()[-1] + '/openwiki/orders.md') == 'late'
 
 
 def test_a_correction_is_taken_in_while_the_code_is_as_it_was(wiki):

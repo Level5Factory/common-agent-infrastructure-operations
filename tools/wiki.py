@@ -97,12 +97,8 @@ class OpenWiki:
             self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf-8', env=env)
         except OSError as e:
             raise Failed('%s does not start: %s' % (command[0], e)) from e
-        try:
-            self.ask('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'wiki.py', 'version': '1'}})
-            self.tell({'method': 'notifications/initialized'})
-        except Failed:
-            self.close()
-            raise
+        self.ask('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'wiki.py', 'version': '1'}})
+        self.tell({'method': 'notifications/initialized'})
 
     def tell(self, message):
         with contextlib.suppress(BrokenPipeError):  # it has ended, and `ask` says so
@@ -111,14 +107,18 @@ class OpenWiki:
 
     def ask(self, method, params):
         self.last += 1
-        self.tell({'id': self.last, 'method': method, 'params': params})
-        for line in self.process.stdout:
-            answer = json.loads(line)
-            if answer.get('id') == self.last:
-                if 'error' in answer:
-                    raise Failed(answer['error'].get('message', 'OpenWiki refused'))
-                return answer['result']
-        raise Failed('OpenWiki ended without an answer. It needs Node.js 22.22 or later.')
+        try:
+            self.tell({'id': self.last, 'method': method, 'params': params})
+            for line in self.process.stdout:
+                answer = json.loads(line)
+                if answer.get('id') == self.last:
+                    if 'error' in answer:
+                        raise Failed(answer['error'].get('message', 'OpenWiki refused'))
+                    return answer['result']
+            raise Failed('OpenWiki ended without an answer. It needs Node.js 22.22 or later.')
+        except BaseException:  # also a signal in the middle.  Files are put back after this, so it must not write any more
+            self.close()
+            raise
 
     def call(self, tool, arguments):
         result = self.ask('tools/call', {'name': 'openwiki_' + tool, 'arguments': arguments})
@@ -130,11 +130,12 @@ class OpenWiki:
     def close(self):
         with contextlib.suppress(BrokenPipeError):  # as above, for what was not sent
             self.process.stdin.close()
+        self.process.stdout.buffer.read()  # it cannot end while nobody takes its answer
         self.process.wait()
 
 
 def git(*args):
-    done = subprocess.run(['git', *args], capture_output=True, text=True)
+    done = subprocess.run(['git', *args], capture_output=True, encoding='utf-8', errors='surrogateescape')
     return done.stdout.strip() if done.returncode == 0 else ''
 
 
@@ -178,14 +179,6 @@ def write(path, text):
         os.remove(path)
 
 
-def kept(path, text):
-    """Put aside what a file held, in git's own folder and under a new name each time, and say where."""
-    handle, name = tempfile.mkstemp('-' + os.path.basename(path).lstrip('.'), 'wiki-kept-', git('rev-parse', '--absolute-git-dir'))
-    os.close(handle)
-    write(name, text)
-    return name
-
-
 def put_back(note):
     """Give the files that a level changed what they held before.
 
@@ -199,7 +192,10 @@ def put_back(note):
         elif now != before and ours is not None:
             said = 'There was no such file before.'
             if before is not None:
-                said = 'What it held before is in %s.' % kept(path, before)
+                handle, kept = tempfile.mkstemp('-' + path.lstrip('.'), 'wiki-kept-', os.path.dirname(note))  # a new name each time
+                os.close(handle)
+                write(kept, before)
+                said = 'What it held before is in %s.' % kept
             print('wiki.py: %s was not put back, because it has changed since. %s' % (path, said), file=sys.stderr)
     write(note, None)
 
@@ -378,13 +374,15 @@ def commit_of(name):
 @functools.lru_cache(None)
 def at(commit, path):
     """What a file held in a commit, given by its full name, or nothing."""
-    done = subprocess.run(['git', 'show', '--end-of-options', '%s:%s' % (commit, path)], capture_output=True)
+    done = subprocess.run(['git', 'cat-file', 'blob', '--end-of-options', '%s:%s' % (commit, path)], capture_output=True)
     if commit and done.returncode and not commit_of(commit):
         raise lacking(commit)
     return done.stdout.decode('utf-8', 'surrogateescape') if commit and done.returncode == 0 else ''
 
 
 def lacking(commit):
+    if not re.fullmatch('[0-9a-f]{40}|[0-9a-f]{64}', str(commit)):  # a wiki can come from somebody else, and this gets into a command
+        return Failed('The wiki does not say which commit it describes: `.last-update.json` or `.page-manifest.json` is damaged.')
     return Failed('This clone lacks a commit that the wiki describes. Fetch it first: git fetch origin %s\n'
                   'GitHub has it even if it was only in the branch of a pull request. If nobody has it any more, '
                   'start with `begin update` instead, as docs/documentation.md says.' % commit)
@@ -472,7 +470,8 @@ def looked_up(wiki):
     """The statements of the wiki, and for each the lines that it cites."""
     last, told = read(wiki + '/.last-update.json').get('gitHead'), read(wiki + '/.page-manifest.json')['pages']
     known, files = claims_in(wiki), tracked()
-    return known, {name: [Cited(e, (told.get('/' + claim['page'], {}).get('gitHead'), last), files) for e in claim['evidence']] for name, claim in known.items()}
+    commits = {name: [str(c) for c in (told.get('/' + claim['page'], {}).get('gitHead'), last) if c] for name, claim in known.items()}
+    return known, {name: [Cited(e, commits[name], files) for e in claim['evidence']] for name, claim in known.items()}
 
 
 def tracked():
@@ -483,11 +482,11 @@ def tracked():
 def added(level, commit):
     """The files that are new since a commit, with their number of lines, as far as the wiki of this level sees them."""
     new = [line.split('\t', 2) for line in git('diff', '--numstat', '-z', '--no-renames', '--diff-filter=A', commit, 'HEAD').split('\0') if line]
-    with tempfile.NamedTemporaryFile('w', encoding='utf-8') as rules:
+    with tempfile.NamedTemporaryFile('w', encoding='utf-8', errors='surrogateescape') as rules:
         rules.write('\n'.join([*scope(level), content(IGNORE) or '']))
         rules.flush()
         hidden = subprocess.run(['git', '-c', 'core.excludesFile=' + rules.name, 'check-ignore', '--no-index', '-z', '--stdin'],
-                                input='\0'.join(path for _, _, path in new), capture_output=True, text=True).stdout.split('\0')
+                                input='\0'.join(path for _, _, path in new), capture_output=True, encoding='utf-8', errors='surrogateescape').stdout.split('\0')
     return ['%s (%s)' % (path, count) for count, _, path in new if path not in hidden and not path.startswith(folder(level) + '/')]
 
 
@@ -603,18 +602,21 @@ def update(server, given, level):
 
 
 def undo(wiki, before):
-    """Put back what the files held.  OpenWiki changes links in a page too, so nobody can tell whether somebody else has written there
-    meanwhile.  So what a page or a file for agents said is kept if it is not what it said before, and a page that is new stays."""
+    """Put back what the files held.  Nobody can tell what OpenWiki has changed from what somebody else has written there meanwhile.
+    So what they held until now is kept in git's own folder, and a new file stays if it is not one of OpenWiki's own."""
+    aside = None
     for path in sorted({*before, *files_in(wiki)}):
-        now, old, name = content(path), before.get(path), path.removeprefix(wiki + '/')
-        if not (now is None or name.startswith('.') or '/.' in name or os.path.basename(name) == 'index.md'):  # those are its own
-            if path not in before:
-                continue
-            if SECTION.sub('', body(now)).strip() != SECTION.sub('', body(old or '')).strip():
-                print('wiki.py: %s is as it was. What it held when the update failed is in %s' % (path, kept(path, now)), file=sys.stderr)
-        if now != old:
-            os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
-            write(path, old)
+        now, old = content(path), before.get(path)
+        if now == old or path not in before and '/.' not in path[len(wiki):] and os.path.basename(path) != 'index.md':
+            continue
+        if now is not None:
+            aside = aside or tempfile.mkdtemp('', 'wiki-kept-', git('rev-parse', '--absolute-git-dir'))
+            os.makedirs(os.path.dirname(os.path.join(aside, path)), exist_ok=True)
+            write(os.path.join(aside, path), now)
+        os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+        write(path, old)
+    if aside:
+        print('wiki.py: The files are as they were before the update. What they held when it failed is in %s' % aside, file=sys.stderr)
 
 
 def body(page):
@@ -762,5 +764,6 @@ def main(argv, server=('npx', '-y', OPENWIKI, 'mcp', '--host', AGENT)):
 
 
 if __name__ == '__main__':
+    sys.stdout.reconfigure(errors='backslashreplace')  # type: ignore[union-attr]  # code can hold signs that are no UTF-8
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so that what a level changed is put back
     main(sys.argv[1:])
