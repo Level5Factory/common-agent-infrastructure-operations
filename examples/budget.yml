@@ -2,22 +2,21 @@
 name: budget
 
 on:
-  schedule:
-    - cron: "41 3 * * 1"
-  workflow_dispatch:
+  workflow_dispatch:       # a button on the repository's Actions page
+  # schedule:              # or by itself, once a week
+  #   - cron: "41 3 * * 1"
 
 permissions:
   contents: read
+  actions: read            # the runs and their jobs
+  pull-requests: read      # the reviews
 
 jobs:
   budget:
     runs-on: ubuntu-slim   # the cheapest runner
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: Level5Factory/common-agent-infrastructure-operations/actions/budget@COMMIT
-        with:
-          github-token: ${{ secrets.BILLING_TOKEN }}
-          anthropic-admin-key: ${{ secrets.ANTHROPIC_ADMIN_KEY }}
