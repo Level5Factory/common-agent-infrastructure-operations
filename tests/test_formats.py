@@ -55,6 +55,11 @@ def test_a_specification_without_a_version_is_not_guessed(published):
         published('0.9.1', '1.0.0', 'Version unknown')
 
 
+def test_a_version_that_is_no_number_is_refused(published):
+    with pytest.raises(fm.Failed, match='not a number'):
+        published('2.0.0-beta\nnews=x', '1.0.0', '**Version 0.3**')
+
+
 def test_the_file_here_names_what_the_tools_need():
     with open(fm.FILE, 'rb') as f:
         entries = tomllib.load(f)

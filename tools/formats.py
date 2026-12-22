@@ -64,6 +64,8 @@ def update(path=FILE):
     entries, news = tomllib.loads(text), []
     for name, old in entries.items():
         new = latest(old)
+        if not re.fullmatch(r'\d+(\.\d+)*', new['version']):
+            raise Failed('%s calls its latest version %r, which is not a number.' % (name, new['version']))
         if number(new) > number(old):
             entries[name] = new
             news.append('%s %s, was %s' % (name, new['version'], old['version']))

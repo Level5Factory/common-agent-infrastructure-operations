@@ -80,17 +80,18 @@ OLD, NEW = 'a' * 40, 'b' * 40
 
 
 @pytest.fixture
-def moves(pull, monkeypatch):
-    """A change that moves a submodule and an action of one repository from OLD to NEW."""
+def moves(pull, monkeypatch, request):
+    """A change that moves a submodule and an action of one repository from OLD to NEW, or one of them, if `only` names it."""
+    only, url = getattr(request, 'param', (None, 'https://github.com/shop/tools.git'))
     pull.sh('git', 'checkout', '-q', 'main')
     pull.write('tools/.keep', '')
     for branch, commit in (('main', OLD), ('move', NEW)):
         pull.sh('git', 'checkout', '-q', '-B', branch)
         pull.sh('git', 'rm', '-q', '--cached', '--ignore-unmatch', 'tools')
         (pull.clone / 'tools' / '.keep').unlink(missing_ok=True)
-        pull.write('ci.yml', 'uses: Shop/tools/actions/x@%s\nuses: shop/tools-old/x@%s\n' % (commit, commit))
-        pull.write('.gitmodules', '[submodule "t"]\n\tpath = tools\n\turl = https://github.com/shop/tools.git\n')
-        pull.sh('git', 'update-index', '--add', '--cacheinfo', '160000,%s,tools' % commit)
+        pull.write('ci.yml', 'uses: Shop/tools/actions/x@%s\nuses: shop/tools-old/x@%s\n' % (OLD if only == 'submodule' else commit, commit))
+        pull.write('.gitmodules', '[submodule "t"]\n\tpath = tools\n\turl = %s\n' % url)
+        pull.sh('git', 'update-index', '--add', '--cacheinfo', '160000,%s,tools' % (OLD if only == 'action' else commit))
         pull.head = pull.commit('tools')
     pull.sh('git', 'checkout', '-q', 'main')
     pull.sh('git', 'merge', '-q', '--no-ff', '-m', 'trial', 'move')
@@ -108,6 +109,12 @@ def moves(pull, monkeypatch):
         found = pull.clone / '.review' / 'elsewhere.md'
         return found.read_text() if found.exists() else None
     return run
+
+
+@pytest.mark.parametrize('moves', [('submodule', 'https://github.com/shop/tools.git'), ('submodule', 'git@github.com:Shop/tools'),
+                                   ('submodule', '../../shop/tools.git'), ('action', '../tools.git')], indirect=True)
+def test_a_submodule_or_an_action_can_move_alone(moves):
+    assert moves(to_trunk='ahead', step='behind') == '- %s is on trunk of shop/tools.\n  Compared with %s, which it takes the place of, it is OLDER.\n  - Sharpen\n' % (NEW, OLD)
 
 
 @pytest.mark.parametrize('status', ['ahead', 'identical'])
@@ -135,6 +142,16 @@ def test_a_call_may_follow_the_branch_that_is_trusted_and_no_other(pull, monkeyp
     pull.answer('repos/shop/tools', {'default_branch': 'trunk'})
     assert list(rv.elsewhere('+    uses: shop/tools/.github/workflows/x.yml@%s\n' % ref)) == [
         '- trunk is the default branch of shop/tools. What it holds when a workflow runs is what runs.'] * listed
+
+
+def test_each_call_is_compared_with_what_it_was_itself(pull, monkeypatch):
+    monkeypatch.setenv('TRUSTED', 'shop/tools')
+    pull.answer('repos/shop/tools', {'default_branch': 'trunk'})
+    for path in (NEW + '...trunk', 'd' * 40 + '...trunk', OLD + '...' + NEW):
+        pull.answer('repos/shop/tools/compare/' + path, {'status': 'ahead', 'commits': []})
+    assert list(rv.elsewhere('-uses: shop/tools/x@%s\n-uses: shop/tools/y@v3\n+uses: shop/tools/x@%s\n+uses: shop/tools/y@%s\n' % (OLD, NEW, 'd' * 40))) == [
+        '- %s is on trunk of shop/tools.' % NEW, '  Compared with %s, which it takes the place of, it is newer, by these commits:' % OLD,
+        '- %s is on trunk of shop/tools.' % ('d' * 40), '  It takes the place of v3, which is not a commit, so this tool did not find out which of them is newer.']
 
 
 @pytest.mark.parametrize('trusted', ['', 'shop/tool', 'other/tools', 'tools'])

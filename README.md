@@ -10,7 +10,7 @@ Small tools for repositories where several agents and people work at once. They 
 | Review and merge | Has Claude review each pull request, and merges it when the review, the tests and the scans all pass | Two GitHub actions | [docs/review-and-merge.md](docs/review-and-merge.md) |
 | Checks | Runs the build, types, tests, linter, scans for secrets and security holes, and checks of the documentation that fit what is in the repository | GitHub action | [docs/checks.md](docs/checks.md) |
 | Audit | Lists what each repository of an organization lacks: files, protection, security settings, passing workflows | Command, `tools/audit.py` | [docs/audit.md](docs/audit.md) |
-| Budget | Shows how much of each allowance of GitHub Actions and the Claude API is used, and fails when one needs a look. For private repositories | GitHub action | [docs/budget.md](docs/budget.md) |
+| Budget | Shows what GitHub Actions and Claude's reviews used, where it went and whether the pace fits. It needs no key. For private repositories | GitHub action | [docs/budget.md](docs/budget.md) |
 | Documentation | Has an agent write a wiki of the code that says which lines each statement rests on, in open formats: OpenWiki, OKF and AI-XF | Command, `tools/wiki.py` | [docs/documentation.md](docs/documentation.md) |
 | Coordination | Lets agents claim issues, hand them over and take a number that nobody else can take, without a server | Command, `coordination/agent_claims.py` | [docs/coordination.md](docs/coordination.md) |
 

@@ -32,8 +32,8 @@ jobs:
           node-version: "24"
       - id: update
         run: |
-          news=$(python3 tools/formats.py update | paste -sd ';' | sed 's/;/; /g')
-          echo "news=$news" | tee -a "$GITHUB_OUTPUT"
+          python3 tools/formats.py update > "$RUNNER_TEMP/news" # on its own, so that the step fails when this does
+          echo "news=$(paste -sd ';' "$RUNNER_TEMP/news" | sed 's/;/; /g')" | tee -a "$GITHUB_OUTPUT"
       - id: try
         if: steps.update.outputs.news != ''
         continue-on-error: true
