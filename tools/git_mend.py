@@ -27,6 +27,11 @@ class Failed(Exception):
     """Why it did not work, for the person to read."""
 
 
+def plain(*texts):
+    """A title or file names, without what would break the line or steer the terminal"""
+    return re.sub(r'[\x00-\x1f\x7f-\x9f]', lambda found: repr(found[0])[1:-1], ', '.join(sorted(texts)))
+
+
 def count(number, thing):
     return '%d %s%s' % (number, thing, '' if number == 1 else 's')
 
@@ -42,10 +47,10 @@ class Clone:
             raise Failed('git %s: %s' % (args[0], (done.stderr or done.stdout).strip()))
         return done
 
-    def online(self, *args):
+    def online(self, *args, stdin=''):
         """A git command that asks the remote.  A passing fault of the network gets three more tries."""
         for pause in (2, 4, 8, 0):
-            done = self.git(*args, ok=None)
+            done = self.git(*args, ok=None, stdin=stdin)
             if not done.returncode:
                 return done
             if not pause or not PASSING.search(done.stderr):
@@ -83,7 +88,7 @@ class Clone:
         return int(self.text('rev-list', '--count', new, '--not', *old))
 
     def title(self, commit):
-        return self.text('log', '-1', '--format=%h %s', commit)
+        return plain(self.text('log', '-1', '--format=%h %s', commit))
 
     def changes(self):
         """The files that are not committed.  A submodule counts if its commit is another one."""
@@ -165,8 +170,9 @@ def trace(clone, onto=None, names=()):
     """A line for each name, or for each branch that touches the same files; and whether all is well."""
     base, main, there = clone.fetch(onto)
     known = clone.branches('refs/remotes/%s/' % clone.remote)
-    stale = clone.text('for-each-ref', '--format=%(refname:lstrip=2)%(upstream:track)', 'refs/heads')
-    gone = {*known, *re.findall(r'^(\S+)\[gone\]$', stale, re.M)} - there
+    left = known.keys() - there  # copies of what the remote deleted.  A local branch may hold newer work, so it is only marked
+    ours = clone.text('for-each-ref', '--format=%(refname:lstrip=2) %(upstream)%(upstream:track)', 'refs/heads')
+    gone = left | set(re.findall(r'^(\S+) refs/remotes/%s/\1\[gone\]$' % re.escape(clone.remote), ours, re.M)) - there
     for name, commit in clone.branches('refs/heads/').items():
         if name not in known:
             known[name] = commit
@@ -176,14 +182,14 @@ def trace(clone, onto=None, names=()):
     edits = clone.changes() if clone.text('rev-parse', '--is-inside-work-tree') == 'true' else set()
     fork = head and clone.text('merge-base', main, head, ok=(0, 1))
     mine = edits | (clone.files(fork, head) & clone.files(clone.landed(head, main)[0] or fork, head) if fork else set())
-    for name, commit in (find(clone, names, known) if names else {name: known[name] for name in known if mine and name not in gone}).items():
+    for name, commit in (find(clone, names, known) if names else {name: known[name] for name in known if mine and name not in left}).items():
         fork, share = clone.text('merge-base', main, commit, ok=(0, 1)), head and clone.text('merge-base', head, commit, ok=(0, 1))
         both = mine & clone.files(fork, commit) if fork else set()
         both &= clone.files(share, commit) if share else both  # what we both have is no news
         if not names and not both:
             continue
         done, by = clone.landed(commit, main)
-        way, away = '' if by == done else ', as ' + clone.title(by), ['no longer on ' + clone.remote] * (name in gone)
+        way, away = '' if by == done else ', as ' + clone.title(by), ['no longer on ' + clone.remote] * (name.removesuffix(' here') in gone)
         if done == commit:
             lines += ['%s: %s' % (name, '; '.join(['in %s%s' % (base, way), *away]))] * bool(names)
             continue
@@ -200,9 +206,9 @@ def trace(clone, onto=None, names=()):
         if conflicts - mine and fork:  # main may conflict with it too
             conflicts -= clone.conflicts(main, commit, done) - mine
         if conflicts:
-            said.append('conflicts with you in ' + ', '.join(sorted(conflicts)))
+            said.append('conflicts with you in ' + plain(*conflicts))
         if both - conflicts:
-            said.append('also changes ' + ', '.join(sorted(both - conflicts)))
+            said.append('also changes ' + plain(*both - conflicts))
         lines.append('%s: %s (%s)' % (name, '; '.join(said), clone.text('log', '-1', '--format=%cr', commit)))
         well = False
     return lines or ['no other branch changes the same files'], well
@@ -228,7 +234,7 @@ def find(clone, names, known):
                 raise Failed('neither this clone nor %s knows %s. A commit that is not here needs its full name' % (clone.remote, ', '.join(unknown)))
 
         check()
-        clone.online('fetch', '-q', '--no-tags', '--no-recurse-submodules', clone.remote, *more.values())
+        clone.online('fetch', '-q', '--no-tags', '--no-recurse-submodules', '--stdin', clone.remote, stdin='\n'.join(more.values()))
         more = {name: clone.commit(commit) for name, commit in more.items() if clone.commit(commit)}  # a tag may name something else
         check()
         found.update(more)

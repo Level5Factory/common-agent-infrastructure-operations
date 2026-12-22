@@ -139,7 +139,7 @@ def test_a_true_merge_and_a_branch_that_the_remote_deleted(work, capsys, tmp_pat
 def test_a_passing_fault_of_the_network(monkeypatch):
     clone, pauses, status = mend.Clone(), [], [0, 128, 128]
     monkeypatch.setattr(mend.time, 'sleep', pauses.append)
-    monkeypatch.setattr(clone, 'git', lambda *args, ok: mend.subprocess.CompletedProcess(args, status.pop(), '', 'error: 502'))
+    monkeypatch.setattr(clone, 'git', lambda *args, ok, stdin: mend.subprocess.CompletedProcess(args, status.pop(), '', 'error: 502'))
     assert clone.online('fetch').returncode == 0 and pauses == [2, 4]
 
 
@@ -170,8 +170,14 @@ def test_who_else_changes_the_same_files(work, capsys):
     work.sh('git', 'branch', '-q', '-u', 'origin/fix', 'fix')
     work.sh('git', 'branch', '-q', '-D', 'fix', cwd=work.remote)
     assert trace(capsys)[0] == 0
+    work.sh('git', 'checkout', '-q', '-b', 'next', 'origin/fix')
+    work.commit('more', **{'n\nm': 'n\n'})
+    work.sh('git', 'checkout', '-q', 'mine')
+    work.commit('more', **{'n\nm': 'm\n'})
     work.sh('git', 'remote', 'prune', 'origin')
-    assert trace(capsys)[0] == 0 and 'no longer on origin' in trace(capsys, 'fix')[1]
+    said = trace(capsys)[1]
+    assert 'fix: 2 commits not in main; no longer on origin; conflicts with you in a (' in said  # it may hold newer work
+    assert "next: 3 commits not in main; conflicts with you in a, n\\nm (" in said
 
 
 def test_where_a_merge_would_conflict(work, capsys):
