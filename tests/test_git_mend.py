@@ -136,13 +136,6 @@ def test_a_true_merge_and_a_branch_that_the_remote_deleted(work, capsys, tmp_pat
     assert trace(capsys, work.second, work.first, 'HEAD') == (0, '{1}: in main, as {0} Merge fix\n{2}: in main, as {0} Merge fix\nHEAD: in main\n'.format(by, work.second, work.first))
 
 
-def test_a_passing_fault_of_the_network(monkeypatch):
-    clone, pauses, status = mend.Clone(), [], [0, 128, 128]
-    monkeypatch.setattr(mend.time, 'sleep', pauses.append)
-    monkeypatch.setattr(clone, 'git', lambda *args, ok, stdin: mend.subprocess.CompletedProcess(args, status.pop(), '', 'error: 502'))
-    assert clone.online('fetch').returncode == 0 and pauses == [2, 4]
-
-
 def test_who_else_changes_the_same_files(work, capsys):
     work.sh('git', 'checkout', '-qb', 'mine', 'origin/main')
     assert trace(capsys) == (0, 'no other branch changes the same files\n')
@@ -190,10 +183,31 @@ def test_where_a_merge_would_conflict(work, capsys):
     assert said.startswith('fix: 1 commit not in main; the work up to %s is, as %s Fix (#1); also changes a (' % (work.second[:7], first[:7]))
     on_main(work, b='B\n')
     work.sh('git', 'merge', '-q', '--no-edit', 'origin/main')
-    assert 'conflicts' not in trace(capsys)[1]  # it does in b, but not with me
+    work.write('b', 'me\n')
+    assert 'Fix (#1); also changes a, b (' in trace(capsys)[1]  # b conflicts with main, and mine is not committed
     work.commit('folder', **{'d/e': 'e\n'})
     for said in (trace(capsys)[1], trace(capsys, 'fix')[1]):
-        assert 'Fix (#1); conflicts with you in d; also changes a (' in said
+        assert 'Fix (#1); conflicts with you in b, d; also changes a (' in said
+
+
+def test_a_merge_after_a_part_has_landed(work, capsys):
+    on_main(work, 'Fix (#1)', squash='fix')
+    work.sh('git', 'checkout', '-qb', 'other', 'origin/main')
+    work.commit('other', a='uno\n2\n3\n', b='B\n')
+    work.push('other')
+    work.sh('git', 'checkout', '-q', 'fix')
+    work.commit('more', b='bee\n')
+    assert trace(capsys)[1].startswith('other: 1 commit not in main; conflicts with you in b (')  # and my part of a is in main
+    work.sh('git', 'push', '-q', 'origin', ':other')
+    work.sh('git', 'branch', '-q', '-D', 'other')
+    work.sh('git', 'merge', '-q', '--no-edit', 'origin/main')
+    work.commit('X', a='X\n2\n3\n')
+    work.push('fix')
+    work.commit('Y', a='Y\n2\n3\n')
+    assert 'conflicts' not in trace(capsys, 'origin/fix')[1] and trace(capsys)[0] == 0  # it is a part of mine
+    work.push('fix')
+    work.sh('git', 'reset', '-q', '--hard', 'HEAD~1')
+    assert trace(capsys)[1].startswith('fix: 4 commits not in main; ')
 
 
 def test_what_both_have_is_not_a_change_of_the_other(work, capsys):

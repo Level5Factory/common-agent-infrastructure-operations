@@ -18,9 +18,6 @@ import os
 import re
 import subprocess
 import sys
-import time
-
-PASSING = re.compile(r'timed out|reset by peer|unexpected disconnect|RPC failed|early EOF|error: 5\d\d', re.I)
 
 
 class Failed(Exception):
@@ -47,17 +44,6 @@ class Clone:
             raise Failed('git %s: %s' % (args[0], (done.stderr or done.stdout).strip()))
         return done
 
-    def online(self, *args, stdin=''):
-        """A git command that asks the remote.  A passing fault of the network gets three more tries."""
-        for pause in (2, 4, 8, 0):
-            done = self.git(*args, ok=None, stdin=stdin)
-            if not done.returncode:
-                return done
-            if not pause or not PASSING.search(done.stderr):
-                break
-            time.sleep(pause)
-        raise Failed(' '.join(done.stderr.split()) or 'git gave no reason')
-
     def text(self, *args, ok=(0,), stdin=''):
         return self.git(*args, ok=ok, stdin=stdin).stdout.strip()
 
@@ -77,9 +63,6 @@ class Clone:
     def commit(self, name):
         return self.text('rev-parse', '-q', '--verify', name + '^{commit}', ok=(0, 1, 128))
 
-    def tree(self, commit):
-        return self.text('rev-parse', commit + '^{tree}')
-
     def has(self, old, new):
         """Is `old` in the history of `new`?"""
         return self.git('merge-base', '--is-ancestor', old, new, ok=(0, 1)).returncode == 0
@@ -97,10 +80,10 @@ class Clone:
     def fetch(self, onto=None):
         """Fetch every branch: (the main branch's name, its reference here, the names of the branches that the remote has).  What
         the remote no longer has stays here, because it may be the last copy."""
-        told = self.online('ls-remote', '--symref', self.remote, 'HEAD', 'refs/heads/*').stdout
+        told = self.git('ls-remote', '--symref', self.remote, 'HEAD', 'refs/heads/*').stdout
         base = onto or ''.join(re.findall(r'^ref: refs/heads/(\S+)\tHEAD', told, re.M)[:1])
         main, whole = 'refs/remotes/%s/%s' % (self.remote, base), self.text('rev-parse', '--is-shallow-repository') == 'true'
-        self.online('fetch', '-q', '--no-tags', '--no-recurse-submodules', *['--unshallow'] * whole, self.remote, '+refs/heads/*:refs/remotes/%s/*' % self.remote)
+        self.git('fetch', '-q', '--no-tags', '--no-recurse-submodules', *['--unshallow'] * whole, self.remote, '+refs/heads/*:refs/remotes/%s/*' % self.remote)
         there = set(re.findall(r'\trefs/heads/(\S+)$', told, re.M))
         if base not in there:
             raise Failed('%s has no branch %s' % (self.remote, onto) if onto else '%s is empty, or names no main branch' % self.remote)
@@ -114,11 +97,15 @@ class Clone:
             files = [name.partition('~' + side.replace('/', '_'))[0] for name in files]
         return tree, sorted(set(files)) if done.returncode else []
 
-    def conflicts(self, ours, theirs, since=None):
-        """The files in which a merge would conflict, by the names from before `theirs` renamed them"""
-        fields = self.git('diff-tree', '-r', '-z', '-M', '--diff-filter=R', '--name-status', since or self.text('merge-base', ours, theirs), theirs).stdout.split('\0')
-        before = dict(zip(fields[2::3], fields[1::3]))
-        return {before.get(name, name) for name in self.merged(ours, theirs, since)[1]}
+    def conflicts(self, ours, theirs, *landed):
+        """The files in which a merge would conflict.  Work of one side that the other has through main is no conflict: `landed`
+        are the last commits of such work, and with each of them as the common commit it falls away."""
+        return set.intersection(*(set(self.merged(ours, theirs, since)[1]) for since in (None, *landed)))
+
+    def renamed(self, old, new):
+        """{new name: old name}"""
+        fields = self.git('diff-tree', '-r', '-z', '-M', '--diff-filter=R', '--name-status', old, new).stdout.split('\0')
+        return dict(zip(fields[2::3], fields[1::3]))
 
     def merges(self, since, pairs):
         """The tree that each merge of two commits would give, or None where files conflict.  `since` stands for the common commit
@@ -154,7 +141,7 @@ class Clone:
             fork = self.text('merge-base', base, commit, ok=(0, 1))
             # the base has a part of the branch, and the branch does not know it: is this part still as it was then?
             apart = done != by and not self.has(by, commit)
-            whole = fork and (not apart or self.merges(start, [(commit, done)]) == [self.tree(commit)])
+            whole = fork and (not apart or self.merges(start, [(commit, done)]) == [self.text('rev-parse', commit + '^{tree}')])
             if whole and not self.files(fork, commit):  # nothing of its own, so it is in if what came before is
                 if done == previous and all(self.has(other, base) for other in others):
                     done, by = commit, commit if by == done else by
@@ -181,7 +168,9 @@ def trace(clone, onto=None, names=()):
     head, lines, well = clone.commit('HEAD'), [], True
     edits = clone.changes() if clone.text('rev-parse', '--is-inside-work-tree') == 'true' else set()
     fork = head and clone.text('merge-base', main, head, ok=(0, 1))
-    mine = edits | (clone.files(fork, head) & clone.files(clone.landed(head, main)[0] or fork, head) if fork else set())
+    start, start_by = clone.landed(head, main) if fork else (None, None)
+    own = clone.files(fork, head) & clone.files(start or fork, head) if fork else set()
+    mine = edits | own
     for name, commit in (find(clone, names, known) if names else {name: known[name] for name in known if mine and name not in left}).items():
         fork, share = clone.text('merge-base', main, commit, ok=(0, 1)), head and clone.text('merge-base', head, commit, ok=(0, 1))
         both = mine & clone.files(fork, commit) if fork else set()
@@ -202,13 +191,16 @@ def trace(clone, onto=None, names=()):
         whole = brought(clone, commit, main) if names else None
         if whole:
             said.append('a branch that holds it was merged as ' + clone.title(whole))
-        conflicts = clone.conflicts(head, commit, done if done and clone.has(by, head) else None) if mine and share else set()
-        if conflicts - mine and fork:  # main may conflict with it too
-            conflicts -= clone.conflicts(main, commit, done) - mine
-        if conflicts:
-            said.append('conflicts with you in ' + plain(*conflicts))
-        if both - conflicts:
-            said.append('also changes ' + plain(*both - conflicts))
+        landed = [tip for tip, there, side in ((done, by, head), (start, start_by, commit)) if tip and clone.has(there, side)]
+        clash = clone.conflicts(head, commit, *landed) if own and share else set()
+        if clash - own:  # it renamed a file of mine, or main conflicts with it too
+            before, mains = clone.renamed(share, commit), clone.conflicts(main, commit, *[done] * bool(done)) if fork else set()
+            here = {name: name if name in own else before.get(name, name) for name in clash}
+            clash = {here[name] for name in clash if here[name] in own or name not in mains}
+        if clash:
+            said.append('conflicts with you in ' + plain(*clash))
+        if both - clash:
+            said.append('also changes ' + plain(*both - clash))
         lines.append('%s: %s (%s)' % (name, '; '.join(said), clone.text('log', '-1', '--format=%cr', commit)))
         well = False
     return lines or ['no other branch changes the same files'], well
@@ -224,7 +216,7 @@ def find(clone, names, known):
         found.update(here)
         missing += [name] * (not here)
     if missing:
-        there = clone.online('ls-remote', '--refs', clone.remote, *['refs/' + name for name in missing]).stdout.splitlines()
+        there = clone.git('ls-remote', '--refs', clone.remote, *['refs/' + name for name in missing]).stdout.splitlines()
         more = {ref.removeprefix('refs/'): commit for commit, ref in (line.split('\t') for line in there)}
         more.update({name: name for name in missing if re.fullmatch('[0-9a-f]{40,}', name)})
 
@@ -234,7 +226,7 @@ def find(clone, names, known):
                 raise Failed('neither this clone nor %s knows %s. A commit that is not here needs its full name' % (clone.remote, ', '.join(unknown)))
 
         check()
-        clone.online('fetch', '-q', '--no-tags', '--no-recurse-submodules', '--stdin', clone.remote, stdin='\n'.join(more.values()))
+        clone.git('fetch', '-q', '--no-tags', '--no-recurse-submodules', '--stdin', clone.remote, stdin='\n'.join(more.values()))
         more = {name: clone.commit(commit) for name, commit in more.items() if clone.commit(commit)}  # a tag may name something else
         check()
         found.update(more)
