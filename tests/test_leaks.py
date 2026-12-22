@@ -102,7 +102,9 @@ def test_other_encodings(box, private, said):
     private('Gr\u00f6\u00dfe')
     for coding in ('utf-8', 'latin-1', 'utf-16'):
         (box.clone / coding).write_bytes('die\nGr\u00f6\u00dfe'.encode(coding))
-    assert sorted(said('.')[1]) == ['%s:2: list 1, line 2' % c for c in ('latin-1', 'utf-16', 'utf-8')]
+    (box.clone / 'mixed').write_bytes(b'\xff\n' + 'Gr\u00f6\u00dfe'.encode())
+    (box.clone / 'signs').write_bytes('x\nGro\u0308\u00dfe'.encode())  # an o, and two dots to put on it
+    assert sorted(said('.')[1]) == ['%s:2: list 1, line 2' % c for c in ('latin-1', 'mixed', 'signs', 'utf-16', 'utf-8')]
 
 
 def merged(box, **files):
@@ -219,6 +221,25 @@ def test_history_has_the_names_and_the_tags_too(box, private, said):
     assert said('--history')[1] == ['the name of a branch or tag: list 1, line 2', 'a tag, its message or who made it: list 1, line 2']
 
 
+def test_a_list_that_does_not_hold_there_is_still_not_shown(box, private, said):
+    private('heron', 'private: %s' % '/'.join(box.remote.parts[-2:]))
+    private('teal', name='second.txt')
+    refs = 'HEAD^{/heron or so} %s refs/heads/main %s' % (box.commit('x', **{'heron.md': 'a teal'}), '0' * 40)
+    code, out, err = said('--push', 'origin', str(box.remote), given=refs)
+    assert (code, len(out)) == (1, 1) and out[0].startswith('(a file with such a name):1 in commit ') and 'heron' not in err
+
+
+def test_a_clone_without_its_older_commits_is_not_the_whole_history(box, private, said, monkeypatch):
+    private('heron')
+    box.commit('heron')
+    box.commit('fine')
+    box.push('main')
+    box.sh('git', 'clone', '-q', '--depth', '1', 'file://%s' % box.remote, str(box.tmp / 'shallow'))
+    monkeypatch.chdir(box.tmp / 'shallow')
+    code, _, err = said('--history')
+    assert code == 2 and '--unshallow' in err
+
+
 def test_a_list_does_not_hold_for_its_own_private_repositories(box, private, said, monkeypatch):
     private('heron', 'private: acme/tools-internal', 'Private:git.example/acme/app')
     refs = 'refs/heads/main %s refs/heads/main %s' % (box.commit('heron'), '0' * 40)
@@ -227,13 +248,15 @@ def test_a_list_does_not_hold_for_its_own_private_repositories(box, private, sai
                       ('ssh://git@git.example/acme/app', 0), ('git@git.example:acme/app.git', 0), ('https://github.com/acme/app', 1),
                       ('https://github.com/acme/tools', 1), ('https://github.com/other/tools-internal', 1), ('', 1)]:
         assert said('--push', 'origin', url, given=refs)[0] == code
+    blob = 'refs/tags/x %s refs/tags/x %s' % (box.sh('git', 'hash-object', '-w', '--stdin'), '0' * 40)
+    assert said('--push', 'origin', 'git@github.com:acme/tools-internal', given=blob)[0] == 0  # nothing is asked there, so nothing is refused
     private('heron', name='second.txt')  # another list still holds there
     assert said('--push', 'origin', 'git@github.com:acme/tools-internal', given=refs)[1] == [
         'commit %s, its message or who made it: list 2, line 2' % refs.split()[1][:12]]
 
 
 @pytest.mark.parametrize('lines, why', [((), 'asks for nothing'), (('re:(',), 'not a regular expression'), (('zone:',), 'is empty'),
-                                        (('heron', 'private: tools'), 'needs an owner and a name')])
+                                        (('heron', 'private: tools'), 'needs an owner and a name'), (('heron # a bird',), 'has a comment behind')])
 def test_a_list_that_is_wrong_lets_nothing_pass(private, said, lines, why):
     private(*lines)
     code, out, err = said('-', given='fine')
@@ -246,6 +269,20 @@ def test_a_list_from_another_editor(box, private, said):
     assert [said('-', given=t)[0] for t in ('heron', 'hx-1', 'fine')] == [1, 1, 0]
     path.write_text('heron', encoding='utf-16')
     assert said('-', given='fine')[0] == 2
+
+
+def test_a_link_to_the_list_or_to_a_text_is_followed(box, private, said):
+    (box.tmp / 'link').symlink_to(private('heron'))
+    box.write('real.md', 'a heron')
+    (box.clone / 'link.md').symlink_to('real.md')
+    assert said('--list', str(box.tmp / 'link'), '-', given='a heron')[0] == 1
+    assert said('link.md')[1] == ['link.md:1: list 1, line 2']
+
+
+def test_a_list_with_old_line_ends_and_a_pattern_for_the_start_of_a_line(private, said):
+    path = private()
+    path.write_bytes(b'# mine\rheron\rre:^hx')
+    assert [said('-', given=t)[0] for t in ('a heron', 'one\nhx', 'one hx')] == [1, 1, 0]
 
 
 def test_the_list_that_is_named_closest_counts(box, private, said, monkeypatch):
@@ -263,4 +300,5 @@ def test_the_list_that_is_named_closest_counts(box, private, said, monkeypatch):
 def test_what_is_not_there_does_not_pass(box, private, said):
     private('heron')
     assert said('--push', 'origin', str(box.remote), given='refs/heads/a %s refs/heads/a %s' % ('1' * 40, '0' * 40))[0] == 2
+    assert said('--push', 'origin', str(box.remote), given='something else')[0] == 2
     assert said('no such file')[0] == 2 and said('--history')[0] == 0

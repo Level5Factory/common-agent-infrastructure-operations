@@ -10,13 +10,23 @@ Ends with 0 when nothing was found, with 1 when something was, and with 2 when i
 Python 3.11 or later and git.  See docs/leaks.md.
 """
 import argparse
+import codecs
 import os
 import re
 import subprocess
 import sys
+import unicodedata
 
 WORDS = ('re', 'zone', 'author', 'private')  # a line that starts with one of these and a colon is not a plain term
 GIT = ['git', '--no-replace-objects']
+
+
+def latin_1(error):
+    """What is no UTF-8 in a text counts as Latin-1, byte by byte, so that the rest is still read as UTF-8."""
+    return error.object[error.start:error.end].decode('latin-1'), error.end
+
+
+codecs.register_error('or-latin-1', latin_1)
 
 
 class Unchecked(Exception):
@@ -31,18 +41,12 @@ def git(*args, given=None):
 
 
 def text_of(data):
-    if data[:2] in (b'\xff\xfe', b'\xfe\xff'):
-        return data.decode('utf-16', 'replace')
-    try:
-        return data.decode('utf-8')
-    except ValueError:
-        return data.decode('latin-1')
+    text = data.decode('utf-16', 'replace') if data[:2] in (b'\xff\xfe', b'\xfe\xff') else data.decode('utf-8', 'or-latin-1')
+    return unicodedata.normalize('NFC', text)
 
 
 def content(path):
     try:
-        if os.path.islink(path):
-            return os.fsencode(os.readlink(path))
         with open(path, 'rb') as f:
             return f.read()
     except OSError as e:
@@ -56,11 +60,11 @@ class List:
     def __init__(self, number, path):
         self.name, self.terms, self.zones, self.authors, self.homes = 'list %d' % number, [], [], [], []
         try:
-            lines = content(path).decode('utf-8-sig').splitlines()
+            lines = re.split('\r\n|\r|\n', content(path).decode('utf-8-sig'))
         except ValueError as e:
             raise Unchecked('%s is not in UTF-8' % self.name) from e
         for n, line in enumerate(lines, 1):
-            line = line.strip()
+            line = unicodedata.normalize('NFC', line.strip())
             if not line or line.startswith('#'):
                 continue
             word, colon, rest = line.partition(':')
@@ -85,10 +89,12 @@ class List:
             if len(self.homes[-1]) < 2:
                 raise Unchecked('%s, line %d needs an owner and a name, such as acme/tools' % (self.name, n))
         else:
+            if word == 'term' and re.search(r'\s#', rest):
+                raise Unchecked('%s, line %d has a comment behind the term: give it a line of its own' % (self.name, n))
             if word == 'term':  # not inside a longer word, and `Blue Heron` is also blue-heron and BlueHeron
                 before, after = ('(?<![^\\W_])' * rest[0].isalnum(), '(?![^\\W_])' * rest[-1].isalnum())
                 rest = before + r'[\W_]*'.join(map(re.escape, rest.split())) + after
-            self.terms.append((n, re.compile(rest, re.I)))
+            self.terms.append((n, re.compile(rest, re.I | re.M)))
 
     def keeps(self, url):
         """Whether the terms may go to this repository, because it is one of the private ones that the list names."""
@@ -113,15 +119,17 @@ def lists(given):
 
 # ---- what is found ----------------------------------------------------------------------------------------------------
 class Search:
-    def __init__(self, rules):
-        self.rules, self.found, self.objects, self.known = rules, {}, None, {}  # a dict keeps the order, and each finding once
+    def __init__(self, known, url=None):
+        self.all = known  # none of their terms is shown, also where a list does not hold
+        self.rules = [ls for ls in known if not (url and ls.keeps(url))]
+        self.found, self.objects, self.seen = {}, None, {}  # a dict keeps the order, and each finding once
 
     def note(self, what):
         self.found[what] = True
 
-    def hits(self, text):
+    def hits(self, text, rules=None):
         """(line, which term, the whole line or lines) for each place where a private term stands."""
-        for ls in self.rules:
+        for ls in self.rules if rules is None else rules:
             for n, term in ls.terms:
                 for m in term.finditer(text):
                     first, last = text.rfind('\n', 0, m.start()) + 1, text.find('\n', m.end())
@@ -144,10 +152,12 @@ class Search:
 
     def name(self, path, where=None):
         """The path as it may be shown.  With `where` it is a new name, so a term in it is a finding."""
-        bad = {term for _, term, _ in self.hits(path)}
-        for term in sorted(bad) if where is not None else ():
+        for term in sorted({term for _, term, _ in self.hits(path)}) if where is not None else ():
             self.note('the name of a file%s: %s' % (where, term))
-        return '(a file with such a name)' if bad else path
+        return self.shown(path, '(a file with such a name)')
+
+    def shown(self, text, instead):
+        return instead if any(self.hits(text, self.all)) else text
 
     def text(self, text, path):
         for line, term, _ in self.hits(text):
@@ -170,14 +180,18 @@ class Search:
             if path == '-':
                 self.text(text_of(sys.stdin.buffer.read()), 'the text')
                 continue
-            inside = [path]
-            if os.path.isdir(path):
-                names = git('-C', path, 'ls-files', '-z', '--cached', '--others', '--exclude-standard')
-                inside = [os.path.join(path, os.fsdecode(n)) for n in names.split(b'\0') if n]
-                # not a submodule, and not what is deleted and not committed yet
-                inside = [n for n in inside if os.path.islink(n) or os.path.isfile(n)]
-            for name in inside:
-                self.text(text_of(content(name)), self.name(os.path.normpath(name), ''))
+            if not os.path.isdir(path):
+                self.text(text_of(content(path)), self.name(os.path.normpath(path), ''))
+                continue
+            for name in git('-C', path, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').split(b'\0'):
+                inside = os.path.join(path, os.fsdecode(name))
+                if os.path.islink(inside):  # git keeps where it leads, and not what is there
+                    data = os.fsencode(os.readlink(inside))
+                elif os.path.isfile(inside):
+                    data = content(inside)
+                else:  # a submodule, or deleted and not committed yet
+                    continue
+                self.text(text_of(data), self.name(os.path.normpath(inside), ''))
 
     def commits(self, revisions):
         """The commits that `git rev-list` gives for the revisions, each by itself, so that what came and went counts too."""
@@ -202,10 +216,10 @@ class Search:
 
     def change(self, new, old, path, where):
         """A term counts if its line is in none of the versions before."""
-        if new not in self.known:
-            self.known[new] = list(self.hits(text_of(self.read(new)[1])))
-        before = ['\n%s\n' % text_of(self.read(t)[1]) for t in old] if self.known[new] else []
-        for line, term, whole in self.known[new]:
+        if new not in self.seen:
+            self.seen[new] = list(self.hits(text_of(self.read(new)[1])))
+        before = ['\n%s\n' % text_of(self.read(t)[1]) for t in old] if self.seen[new] else []
+        for line, term, whole in self.seen[new]:
             if not any('\n%s\n' % whole in text for text in before):
                 self.note('%s:%d%s: %s' % (self.name(path), line, where, term))
 
@@ -223,7 +237,9 @@ class Search:
 
     def history(self):
         """Every branch and tag of this clone, and where it stands now."""
-        rows = [row.split(' ', 1) for row in text_of(git('for-each-ref', '--format=%(objectname) %(refname)')).splitlines()]
+        if git('rev-parse', '--is-shallow-repository').strip() != b'false':
+            raise Unchecked('older commits are missing in this clone: get them with `git fetch --unshallow`')
+        rows = [row.split(' ', 1) for row in text_of(git('for-each-ref', '--format=%(objectname) %(refname)')).split('\n') if row]
         here = subprocess.run(['git', 'rev-parse', '-q', '--verify', 'HEAD'], capture_output=True, text=True).stdout.split()
         self.commits([self.reference(name, thing) for thing, name in rows] + here)
 
@@ -232,7 +248,9 @@ class Search:
 
         Only the destination says what it has already.  The branches that this clone remembers may be those of another
         repository, if the address of the remote was changed."""
-        sent = [row.split() for row in rows]
+        if not self.rules:  # each list has this repository among its private ones
+            return
+        sent = [row.rsplit(' ', 3) for row in rows if row]  # the first may be `HEAD^{/some words}`, as it was typed
         wanted = [self.reference(name, ours) for _, ours, name, _ in sent if ours.strip('0')]  # all zeros: it deletes a branch
         if wanted:
             there = b'\n'.join({row.split()[0] for row in git('ls-remote', '--', url).splitlines()})
@@ -251,16 +269,15 @@ def main(argv=None):
         ap.error('give paths, --history or --push')
     search = Search([])
     try:
-        search.rules = [ls for ls in lists(a.list) if not (a.push and ls.keeps(a.push[1]))]
+        search = Search(lists(a.list), a.push and a.push[1])
         if a.paths:
             search.files(a.paths)
         elif a.history:
             search.history()
         else:
-            search.push(a.push[1], sys.stdin.read().splitlines())
-    except Unchecked as e:
-        why = str(e) if not any(search.hits(str(e))) else 'the reason holds a private term'
-        print('leaks: not checked: %s' % why, file=sys.stderr)
+            search.push(a.push[1], sys.stdin.read().split('\n'))
+    except (Unchecked, OSError, ValueError) as e:
+        print('leaks: not checked: %s' % search.shown(str(e), 'the reason holds a private term'), file=sys.stderr)
         return 2
     finally:
         search.close()

@@ -47,4 +47,4 @@ Before a push it asks the destination what it has already, and looks at the rest
 
 ## What it cannot do
 
-It knows only the terms in the list, not a private fact in other words. It doesn't look into archives or pictures, and it reads text as UTF-8, UTF-16 with its mark, or Latin-1. `git push --no-verify` goes around it, and so does everything that isn't a push, such as a comment written on GitHub. For passwords and keys, use the `secrets` kind of the [checks](checks.md).
+It knows only the terms in the list, not a private fact in other words. It doesn't look into archives, pictures, submodules or files that Git LFS keeps elsewhere, and it reads text as UTF-8, UTF-16 with its mark, or Latin-1. `git push --no-verify` goes around it, and so does everything that isn't a push, such as a comment written on GitHub. For passwords and keys, use the `secrets` kind of the [checks](checks.md).
