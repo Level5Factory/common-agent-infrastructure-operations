@@ -5,14 +5,19 @@
 
 What happens to a branch, the first rule that fits:
 
-    kept      the default branch, a branch that matches `keep`, and a branch that an open pull request uses
+    kept      the default branch, a protected branch, a branch that matches `keep`, and a branch that an open pull
+              request uses
     deleted   a branch tied to an issue (`issue_branches`), once that issue is closed; until then it is kept
-    deleted   a branch in `expire_only`, once it has had no commit for `stale_days`; until then it is kept
+    deleted   a branch in `expire_only`, once it has had no commit for `stale_days`; until then it is kept, and so is
+              one that holds unmerged work
     deleted   the branch of a merged pull request, unless the branch was used again afterwards
-    deleted   the branch of a pull request closed without merging, after `stale_days`
+    deleted   the branch of a pull request closed without merging, after `stale_days`, if it has no later commit (GitHub
+              keeps the commits of a pull request)
     kept      everything else, unless `delete_empty` or `delete_unmerged` is set
 
-A branch is deleted only if it still points at the commit that was looked at, so a push made meanwhile is never lost.
+Every branch is listed with its last commit before the first one is deleted, so a deleted branch can be made again from
+the list.  The branches that stay because they hold unmerged work are named at the end, for a person to decide.  A branch
+is deleted only if it still points at the commit that was looked at, so a push made meanwhile is never lost.
 
 The settings are read from `.github/branch-cleanup.toml` (see docs/branch-cleanup.md).  --settings gives the same as text,
 for an organization that sets them in one place: the file then changes only what it names.  Python 3.11 or later, git and gh.
@@ -115,7 +120,9 @@ class Repo:
         self.default = about['default_branch']
         self.full_name = about['full_name']
         self.pulls = api_list('repos/{owner}/{repo}/pulls?state=all&per_page=100')
+        self.protected = {b['name'] for b in api_list('repos/{owner}/{repo}/branches?protected=true&per_page=100')}
         self._issues = {}
+        self._trees = None
 
     def branches(self):
         out = run('git', 'for-each-ref', '--format=%(refname:strip=3)', 'refs/remotes/origin').stdout.split()
@@ -132,6 +139,23 @@ class Repo:
         return run('git', 'diff', '--quiet', 'refs/remotes/origin/%s...refs/remotes/origin/%s' % (self.default, b),
                    check=False).returncode == 0
 
+    def unmerged(self, b):
+        """The commits of a branch that hold work which the default branch lacks.  A commit holds none if it changes no
+        file, if the default branch has a commit with the same change, or if its files are all those of a commit of the
+        default branch.  A merge always counts, because its change cannot be compared."""
+        main, tip = 'refs/remotes/origin/' + self.default, 'refs/remotes/origin/' + b
+        if self._trees is None:
+            self._trees = set(run('git', 'log', '--format=%T', main).stdout.split())
+        out = run('git', 'rev-list', '--min-parents=2', '%s..%s' % (main, tip)).stdout.split()
+        for line in run('git', 'cherry', main, tip).stdout.splitlines():
+            sign, c = line.split()
+            if sign == '+':
+                tree = run('git', 'rev-parse', c + '^{tree}').stdout.strip()
+                before = run('git', 'rev-parse', '-q', '--verify', c + '^^{tree}', check=False).stdout.strip()
+                if tree != before and tree not in self._trees:
+                    out.append(c)
+        return out
+
     def issue_state(self, n):
         """'open', 'closed', or None when GitHub did not say."""
         if n not in self._issues:
@@ -146,37 +170,43 @@ class Repo:
 
 # ---- the rules --------------------------------------------------------------------------------------------------------
 def decide(b, repo, conf):
-    """(delete?, why)"""
+    """(delete?, why, whether only a person can decide what becomes of the work it may hold)"""
     if b == repo.default:
-        return False, 'the default branch'
+        return False, 'the default branch', False
+    if b in repo.protected:
+        return False, 'protected', False
     if matches(b, conf['keep']):
-        return False, 'kept by the settings'
+        return False, 'kept by the settings', False
     own = [p for p in repo.pulls
            if p['head']['ref'] == b and (p['head'].get('repo') or {}).get('full_name') == repo.full_name]
     if any(p['state'] == 'open' for p in own) or any(p['state'] == 'open' and p['base']['ref'] == b for p in repo.pulls):
-        return False, 'an open pull request uses it'
+        return False, 'an open pull request uses it', False
     n = issue_of(b, conf['issue_branches'])
     if n is not None:
         state = repo.issue_state(n)
-        return state == 'closed', 'issue #%d is %s' % (n, state or 'unknown')
-    age, stale = repo.age_days(b), conf['stale_days']
+        return state == 'closed', 'issue #%d is %s' % (n, state or 'unknown'), False
+    age = repo.age_days(b)
+    old, by_hand = age > conf['stale_days'], not conf['delete_unmerged']
     if matches(b, conf['expire_only']):
-        return age > stale, 'its last commit is %d days old' % age
+        if old and by_hand and repo.unmerged(b):
+            return False, 'its last commit is %d days old, but it holds unmerged work' % age, True
+        return old, 'its last commit is %d days old' % age, False
     merged = [p for p in own if p.get('merged_at')]
     if merged:
         p = max(merged, key=lambda p: p['merged_at'])
         if p['head']['sha'] == repo.tip(b):
-            return True, 'pull request #%d is merged' % p['number']
-        return conf['delete_unmerged'] and age > stale, \
-            'used again after pull request #%d merged, last commit %d days ago' % (p['number'], age)
+            return True, 'pull request #%d is merged' % p['number'], False
+        return old and not by_hand, \
+            'used again after pull request #%d merged, last commit %d days ago' % (p['number'], age), by_hand
     if own:
         p = max(own, key=lambda p: p.get('closed_at') or '')
-        return age > stale, 'pull request #%d closed without merging, last commit %d days ago' % (p['number'], age)
+        if repo.tip(b) not in {p['head']['sha'] for p in own}:
+            return old and not by_hand, \
+                'used again after pull request #%d closed, last commit %d days ago' % (p['number'], age), by_hand
+        return old, 'pull request #%d closed without merging, last commit %d days ago' % (p['number'], age), False
     if conf['delete_empty'] and repo.adds_nothing(b):
-        return True, 'nothing in it that %s lacks' % repo.default
-    if conf['delete_unmerged'] and age > stale:
-        return True, 'no pull request, last commit %d days ago' % age
-    return False, 'no pull request, last commit %d days ago' % age
+        return True, 'nothing in it that %s lacks' % repo.default, False
+    return old and not by_hand, 'no pull request, last commit %d days ago' % age, by_hand
 
 
 def main(argv=None):
@@ -188,17 +218,27 @@ def main(argv=None):
     try:
         conf, repo = settings(a.config, a.settings), Repo()
         gone = failed = 0
+        doomed, work = [], []
         for b in sorted(repo.branches()):
             sha = repo.tip(b)
-            delete, why = decide(b, repo, conf)
-            print('%-50s %-8s %s' % (b, 'delete' if delete else 'keep', why))
-            if delete and not a.dry_run:
-                error = repo.delete(b, sha)
-                if error:
-                    failed += 1
-                    print('%-50s          not deleted: %s' % ('', error))
-                else:
-                    gone += 1
+            delete, why, by_hand = decide(b, repo, conf)
+            print('%-50s %s %-8s %s' % (b, sha, 'delete' if delete else 'keep', why))
+            if delete:
+                doomed.append((b, sha))
+            elif by_hand:
+                n = len(repo.unmerged(b))
+                if n:
+                    work.append('%-50s %d commit%s' % (b, n, '' if n == 1 else 's'))
+        for b, sha in [] if a.dry_run else doomed:
+            error = repo.delete(b, sha)
+            if error:
+                failed += 1
+                print('%s was not deleted: %s' % (b, error))
+            else:
+                gone += 1
+        if work:
+            print('\n%d kept with work that %s lacks, for a person to decide:' % (len(work), repo.default))
+            print('\n'.join(work) + '\n')
         print('%d deleted%s%s' % (gone, ', %d could not be deleted' % failed if failed else '',
                                   ' (dry run)' if a.dry_run else ''))
         return 1 if failed else 0

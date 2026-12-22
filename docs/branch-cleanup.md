@@ -1,6 +1,6 @@
 # Branch clean-up
 
-Deletes branches that are done with. Every run lists each branch with what happened to it and why.
+Deletes branches that are done with. Every run first lists each branch with its last commit, what will happen to it and why.
 
 ## Set it up
 
@@ -13,11 +13,12 @@ Deletes branches that are done with. Every run lists each branch with what happe
 
 | Branch | What happens |
 | --- | --- |
-| The default branch, a branch in `keep`, a branch an open pull request uses | Kept |
+| The default branch, a protected branch, a branch in `keep`, a branch an open pull request uses | Kept |
 | Tied to an issue by `issue_branches`, such as `"issue-{number}"` | Deleted when the issue closes |
-| Listed in `expire_only` | Deleted after `stale_days` without a commit |
+| Listed in `expire_only` | Deleted after `stale_days` without a commit, unless it holds unmerged work |
 | Its pull request merged | Deleted at once, unless the branch was used again afterwards |
-| Its pull request closed without merging | Deleted after `stale_days` without a commit |
+| Its pull request closed without merging | Deleted after `stale_days` without a commit. GitHub keeps the commits with the pull request |
+| Has later commits than its closed pull request | Kept |
 | Never had a pull request | Kept |
 
 `issue_branches` and `expire_only` are empty unless you set them. The example file sets them for [agent claims](coordination.md).
@@ -28,3 +29,15 @@ Two settings delete more. Both are off unless you turn them on.
 - `delete_unmerged` deletes work that never merged, after `stale_days`. **That work may exist nowhere else.**
 
 A branch is deleted only if it still points at the commit that was examined, so a push made at the same moment is not lost.
+
+## Unmerged work
+
+The end of the list names the branches that stay because they hold work the default branch lacks. The tool never decides about those: merge them, or delete them yourself. Commits that change no file do not count, nor do changes that the default branch already has as a commit of its own. If you merge by squash, a branch without a pull request may be named although its work is in.
+
+## Bring a branch back
+
+Take its last commit from the list and make the branch again. This works as long as GitHub still has the commit:
+
+```sh
+gh api 'repos/{owner}/{repo}/git/refs' -f ref=refs/heads/NAME -f sha=COMMIT
+```

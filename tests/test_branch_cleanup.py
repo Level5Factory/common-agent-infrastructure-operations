@@ -13,17 +13,20 @@ def pull(number, branch, sha, state='closed', merged=None, base='main', repo='ex
 def repo(box):
     box.commit('first', days_ago=90, readme='hello')
     box.push('main')
-    box.pulls = []
+    box.pulls, box.protected = [], []
 
-    def branch(name, days_ago=0, empty=False):
+    def branch(name, days_ago=0, empty=False, files=True):
+        """empty: no commit of its own; files=False: a commit that changes no file."""
         box.sh('git', 'checkout', '-q', '-b', name, 'main')
-        sha = box.sh('git', 'rev-parse', 'HEAD') if empty else box.commit(name, days_ago, **{name.replace('/', '-'): 'x'})
+        sha = box.sh('git', 'rev-parse', 'HEAD') if empty else \
+            box.commit(name, days_ago, **({name.replace('/', '-'): 'x'} if files else {}))
         box.push(name)
         box.sh('git', 'checkout', '-q', 'main')
         return sha
 
     def run(*args, expect=0):
         box.answer('repos/{owner}/{repo}/pulls?state=all&per_page=100', box.pulls)
+        box.answer('repos/{owner}/{repo}/branches?protected=true&per_page=100', [{'name': b} for b in box.protected])
         assert bc.main(list(args)) == expect
         return box.remote_branches()
 
@@ -78,12 +81,70 @@ def test_claims_follow_their_issue(repo):
 
 def test_reservations_only_expire(repo):
     repo.branch('used/migration/1', empty=True)
-    repo.branch('used/migration/2', days_ago=40)
-    repo.branch('used/migration/3', days_ago=2)
+    repo.branch('used/migration/2', days_ago=40, files=False)
+    repo.branch('used/migration/3', days_ago=2, files=False)
     repo.write('.github/branch-cleanup.toml', CLAIMS + 'delete_empty = true\nstale_days = 100')
     assert repo.run() == {'main', 'used/migration/1', 'used/migration/2', 'used/migration/3'}
     repo.write('.github/branch-cleanup.toml', CLAIMS)
     assert repo.run() == {'main', 'used/migration/3'}
+
+
+def test_a_reservation_that_holds_work_does_not_expire(repo, capsys):
+    repo.branch('used/migration/1', days_ago=40)
+    repo.write('.github/branch-cleanup.toml', CLAIMS)
+    assert repo.run() == {'main', 'used/migration/1'}
+    assert '1 kept with work that main lacks' in capsys.readouterr().out
+    repo.write('.github/branch-cleanup.toml', CLAIMS + 'delete_unmerged = true')
+    assert repo.run() == {'main'}
+
+
+def test_a_protected_branch_stays(repo):
+    repo.pulls = [pull(1, 'v1', repo.branch('v1'), merged='2026-01-02T00:00:00Z')]
+    repo.protected = ['v1']
+    assert repo.run() == {'main', 'v1'}
+
+
+def test_commits_after_a_closed_pull_request_are_kept(repo, capsys):
+    # GitHub keeps the commits of a pull request, and nothing keeps those that came later
+    repo.branch('more', days_ago=60)
+    repo.pulls = [pull(1, 'more', '0' * 40)]
+    assert repo.run() == {'main', 'more'}
+    assert 'used again after pull request #1 closed' in capsys.readouterr().out
+    repo.write('.github/branch-cleanup.toml', 'delete_unmerged = true')
+    assert repo.run() == {'main'}
+
+
+def test_everything_is_listed_with_its_commit_before_anything_is_deleted(repo, monkeypatch, capsys):
+    shas = {b: repo.branch(b) for b in ('a', 'z')}
+    repo.pulls = [pull(i, b, shas[b], merged='2026-01-02T00:00:00Z') for i, b in enumerate(shas, 1)]
+    listed, delete = [], bc.Repo.delete
+    monkeypatch.setattr(bc.Repo, 'delete', lambda self, *a: listed.append(capsys.readouterr().out) or delete(self, *a))
+    assert repo.run() == {'main'}
+    for b, sha in shas.items():
+        assert any(line.split()[:3] == [b, sha, 'delete'] for line in listed[0].splitlines()), b
+    repo.sh('git', 'push', '-q', 'origin', shas['a'] + ':refs/heads/a')         # and it can be made again from the list
+    assert repo.remote_branches() == {'main', 'a'}
+
+
+def test_what_a_person_must_decide_is_named_at_the_end(repo, capsys):
+    repo.branch('idea', days_ago=3)
+    repo.branch('note', files=False)                              # changes no file
+    repo.branch('taken')
+    repo.sh('git', 'commit', '-q', '--allow-empty', '-m', 'aside')
+    repo.sh('git', 'cherry-pick', 'taken')                        # main has the same change as a commit of its own
+    repo.sh('git', 'checkout', '-q', '-b', 'behind', 'main~2')
+    repo.sh('git', 'reset', '-q', '--hard', repo.sh('git', 'commit-tree', 'main^{tree}', '-p', 'HEAD', '-m', 'files of main'))
+    repo.push('behind')
+    repo.sh('git', 'checkout', '-q', '-b', 'joined', 'note')
+    repo.sh('git', 'merge', '-q', '--no-ff', '-m', 'both', 'main')
+    repo.push('joined', 'main')
+    repo.sh('git', 'checkout', '-q', 'main')
+    assert repo.run() == {'main', 'idea', 'note', 'taken', 'behind', 'joined'}
+    end = capsys.readouterr().out.split('kept with work that main lacks, for a person to decide:\n')[1]
+    assert [line.split()[:2] for line in end.split('\n\n')[0].splitlines()] == [['idea', '1'], ['joined', '1']]
+    repo.write('.github/branch-cleanup.toml', 'delete_unmerged = true')
+    repo.run('--dry-run')
+    assert 'for a person to decide' not in capsys.readouterr().out
 
 
 def test_work_without_a_pull_request_is_safe_by_default(repo):
@@ -97,7 +158,7 @@ def test_work_without_a_pull_request_is_safe_by_default(repo):
 
 
 def test_an_organizations_settings_apply_until_the_repository_changes_them(repo, capsys):
-    repo.branch('used/migration/1', days_ago=40)
+    repo.branch('used/migration/1', days_ago=40, files=False)
     repo.branch('empty', empty=True)
     shared = CLAIMS + 'delete_empty = true'
     repo.write('.github/branch-cleanup.toml', 'expire_only = []\ndelete_empty = false')
