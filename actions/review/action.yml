@@ -14,7 +14,7 @@ inputs:
     description: "How hard the model thinks, with a key: `low`, `medium`, `high`, `xhigh` or `max`. More finds more, and costs more."
     default: high
   max-tokens:
-    description: How many tokens a review may read and write in all, with a key. One answer has 32,000 at most. A change that needs more is not reviewed, so a person looks at it.
+    description: How many tokens a review may read and write in all, with a key. An answer can take 32,000 of them, and Claude is only asked if that many are left. A change that is too large for that is not reviewed and costs nothing, and a person looks at it.
     default: "100000"
   show-usage:
     description: "Where to show the tokens and the cost of a review: `private` shows them in private repositories only, because everybody can read the reviews and logs of a public one. `always` and `never` do what they say."
