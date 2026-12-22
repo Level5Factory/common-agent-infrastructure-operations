@@ -162,7 +162,7 @@ def events(body):
         'content-type': 'application/json', 'anthropic-version': '2026-10-21', 'x-api-key': os.environ['ANTHROPIC_API_KEY'].strip(),
         'anthropic-beta': 'server-side-fallback-2026-07-01'})
     try:
-        with urllib.request.urlopen(request, timeout=180) as answer:
+        with urllib.request.urlopen(request, timeout=180) as answer:  # nosec B310 - the address is always API, which is https
             for line in answer:
                 if line.startswith(b'data:'):
                     yield json.loads(line[5:])
@@ -209,7 +209,7 @@ def one_answer(body):
 def ask():
     body = {'model': os.environ.get('MODEL') or MODEL, 'max_tokens': 64000, 'stream': True,
             'thinking': {'type': 'adaptive'}, 'output_config': {'effort': 'high', 'format': {'type': 'json_schema', 'schema': ANSWER}},
-            'fallbacks': 'default',  # a safety filter can stop a review of harmless security work: then another model does it
+            'fallbacks': 'default',  # a safety filter can stop a review of harmless security work: then another model may do it
             'system': BRIEF % 'attached',
             'messages': [{'role': 'user', 'content': [*attached(), {'type': 'text', 'text': 'Review this pull request.'}]}]}
     for left in reversed(range(TRIES)):
