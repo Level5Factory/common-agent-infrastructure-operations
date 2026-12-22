@@ -137,16 +137,28 @@ def standing(repo, pull, settings, parts, ends):
 def counts(repo, pull, parts, digest, approved):
     """Raise Leave unless this very commit was approved, by the workflow at `approved` or here, and no review here refused the change."""
     commit = pull['head']['sha']
-    for verdict, _, name, reviewed, where in ours(repo, pull['number']):
+    said = list(ours(repo, pull['number']))
+    for verdict, _, name, reviewed, where in said:
         if verdict == 'changes' and stands(name, reviewed, parts, commit):
             raise Leave('The review asked for changes: %s' % where)
     if approved:
         return
-    verdict, read, reviewed, _ = last_review(repo, pull['number']) or (None,) * 4
+    verdict, read, _, reviewed, _ = said[0] if said else (None,) * 5
     if reviewed != commit:
         raise Leave('No review of %s is posted.' % commit[:10])
     if read != digest or verdict != 'approve':
         raise Leave(CHANGED)
+
+
+def held(repo, commit, run):
+    """Why the workflow that approved this commit in that run left it to a person: it has limits of its own."""
+    notes = [note for check in merge.every('repos/%s/commits/%s/check-runs' % (repo, commit), 'check_runs')
+             if '/runs/%d/' % run in (check['details_url'] or '')
+             for note in merge.every('repos/%s/check-runs/%d/annotations' % (repo, check['id']))]
+    why = [note['message'] for note in notes if note['title'] == 'Left open']
+    if not why and any(note['title'] == 'Not merged' for note in notes):  # GitHub did not let it
+        return []
+    return ['The workflow left it open: %s If that is no longer so, run its job again instead.' % (' '.join(why) or 'It did not say why.')]
 
 
 def ready(repo, pull, settings, options, parts, digest, ends):
@@ -159,7 +171,7 @@ def ready(repo, pull, settings, options, parts, digest, ends):
         raise Leave('A workflow has approved this: %s. If it leaves it open, merge it with: land.py finish %d' % (approved, number))
     merge.wait(repo, commit, run, {'*', *settings['checks']},
                lambda: merge.in_the_way(repo, number, commit, base, settings['hold_label']), options.wait)
-    why = []
+    why = held(repo, commit, run) if approved else []
     try:
         merge.objections(repo, number, commit, base, settings['max_lines'] or float('inf'), settings['person'], settings['hold_label'])
     except merge.ForAPerson as e:
@@ -189,12 +201,6 @@ def ours(repo, number):
     for words, posted in marked(repo, number, OURS):
         if len(words) == 4 and may_push(repo, (posted['user'] or {}).get('login') or ''):
             yield (*words, posted['html_url'])
-
-
-def last_review(repo, number):
-    """The verdict, the digest, the commit and the address of the last review that this tool posted, or None."""
-    for verdict, digest, _, commit, where in ours(repo, number):
-        return verdict, digest, commit, where
 
 
 def material(repo, pull, settings):

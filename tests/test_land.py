@@ -33,8 +33,8 @@ def repo(box, capsys, monkeypatch):
     box.answer(R + '/pulls/5/reviews', {'id': 1})
     box.answer(R + '/pulls/5/merge', {'sha': 'f' * 40})
 
-    def push(files=(('a.txt', 'two\n'),), check='success', base=box.base, status=None, workflow=None):
-        """A new commit on the branch.  `workflow` is how the one that reviews ended, or `running`."""
+    def push(files=(('a.txt', 'two\n'),), check='success', base=box.base, status=None, workflow=None, said=('Not merged', 'GitHub refused.')):
+        """A new commit on the branch.  `workflow` is how the one that reviews ended, or `running`, and `said` the title and text of its notice."""
         box.head = box.commit('change', **dict(files))
         box.push('topic')
         at = '%s/commits/%s/' % (R, box.head)
@@ -46,7 +46,7 @@ def repo(box, capsys, monkeypatch):
             ran.append({'id': 2, 'name': 'review', 'conclusion': runs[0]['conclusion'], 'details_url': 'https://github.com/example/project/actions/runs/8/job/1',
                         'app': {'slug': 'github-actions'}, 'check_suite': {'id': 2}})
             box.answer(R + '/actions/runs/8', runs[0])
-            box.answer(R + '/check-runs/2/annotations' + PAGE, [{'title': '', 'message': 'Process completed with exit code 1.'}])
+            box.answer(R + '/check-runs/2/annotations' + PAGE, [{'title': said[0], 'message': said[1]}])
         box.answer(at + 'check-runs' + PAGE, {'check_runs': ran})
         box.answer(at + 'status' + PAGE, {'statuses': [{'context': 'scan', 'state': status}] if status else []})
         box.answer('%s/actions/runs?head_sha=%s&per_page=100&page=1' % (R, box.head), {'workflow_runs': runs})
@@ -230,11 +230,21 @@ def test_nothing_is_reviewed_twice_where_a_workflow_reviews(repo, ended, posted,
     assert said in repo('start', fails=True) and not repo.posts()
 
 
-def test_a_session_merges_what_the_workflow_approved_and_left_open(repo):
-    repo.push([('uv.lock', 'x\n')], workflow='success')
+def test_a_session_merges_what_the_workflow_was_not_allowed_to(repo):
+    repo.push([('a.txt', 'three\n')], workflow='success')
+    by_workflow(repo, 'approve')
+    assert 'Merged' in repo('finish') and not repo.posts()
+
+
+@pytest.mark.parametrize('files, said, why', [
+    (['uv.lock'], ('Not merged', 'GitHub refused.'), 'It changes uv.lock, so a person merges it. Once'),
+    (['a.txt'], ('Left open', 'It changes 900 lines, and more than 300 are for a person.'), 'The workflow left it open: It changes 900 lines, and more than'),
+    (['a.txt'], ('', 'Process completed with exit code 1.'), 'The workflow left it open: It did not say why.')])
+def test_what_the_workflow_left_to_a_person_needs_a_yes_here_too(repo, files, said, why):
+    repo.push([(name, 'x\n') for name in files], workflow='success', said=said)
     by_workflow(repo, 'approve')
     first = repo('finish', fails=True)
-    assert 'It changes uv.lock' in first and not repo.merges()
+    assert why in first and not repo.merges()
     assert 'Merged' in repo('finish', '--agreed', code(first)) and not repo.posts()
 
 

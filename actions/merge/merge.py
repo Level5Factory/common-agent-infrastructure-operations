@@ -59,6 +59,10 @@ class ForAPerson(Leave):
     """A reason that a person can overrule."""
 
 
+class Refused(Leave):
+    """GitHub did not merge it, although all that is asked for here is there."""
+
+
 class Missing(Leave):
     """GitHub says that there is no such thing."""
 
@@ -269,7 +273,7 @@ def merge(repo, number, commit, base, run, method, checks, max_lines, by_hand, h
     try:
         github('repos/%s/pulls/%d/merge' % (repo, number), '-X', 'PUT', '-f', 'sha=' + commit, '-f', 'merge_method=' + method)
     except Leave as e:
-        raise Leave('%s An agent\'s session can merge it with: land.py finish %d' % (e, number))
+        raise Refused('%s An agent\'s session can merge it with: land.py finish %d' % (e, number))
 
 
 def lines(name):
@@ -295,7 +299,8 @@ def main():
                   by_hand, hold, int(os.environ['MERGE_REVERTS']), int(os.environ['MERGE_REVERT_DAYS']), patience)
             said = 'Merged.'
     except Leave as e:
-        done, title = False, 'Not reviewed' if only_wait else 'Left open'
+        # land.py goes by these titles: it merges what GitHub refused here, and asks a person about everything else
+        done, title = False, 'Not reviewed' if only_wait else 'Not merged' if isinstance(e, Refused) else 'Left open'
         said = '%s. %s' % (title, e)
         print('::%s title=%s::%s' % ('error' if only_wait else 'notice', title, e))
     print(said)

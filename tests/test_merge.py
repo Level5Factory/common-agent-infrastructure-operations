@@ -335,7 +335,7 @@ def test_a_method_that_github_does_not_know_is_reported_at_once(ready, main):
 def test_when_github_refuses_the_log_says_why_and_the_job_does_not_fail(ready, main):
     ready.box.answer(AT + 'pulls/5/merge', 'down')
     said = main()
-    assert 'Left open. GitHub did not answer' in said and said.endswith('can merge it with: land.py finish 5\n') and main.status == 0
+    assert 'Not merged. GitHub did not answer' in said and said.endswith('can merge it with: land.py finish 5\n') and main.status == 0
 
 
 def test_each_line_is_one_pattern(ready, main):
