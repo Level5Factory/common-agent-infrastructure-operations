@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:83f3b697733420192d1c7d9fbc7e6192cc3fac5942647cb3aef3728aaf2a6998",
+  "claims": [
+    {
+      "id": "claim_34ff10b05f234bad99746b15a47c015b",
+      "statement": "Nothing from a particular project may go into this repository, because it is public and others run its code with permission to write.",
+      "evidence": [
+        {
+          "resource": "repo://AGENTS.md#L3-L5",
+          "version": "repo-lines-v1:sha256:670838237390d01a132930a1d41e47cf0d845c8a15afad9aeb3233b2db917807:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzhlNzhlMDFkODhlOTkzZTg1OGNmMTExNDk2ZWQ1ZjgxYzIzZjM0Y2M5MDg3YWFlMTM5NTNhMGZiYjcwNDcwNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDI1NTdhYTQwMmZmNDVjNDgxYmVhNWRhZjdjZTRjNGI4MDQ0YzAzNzNkMWRkOWRjNDZlNDJlYzMwYjZkOTQ5MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjIsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjNlMjA4MDZmMjdiZTQwZGQ5YWFjODMxYjU2NTVmNmRjOGY2N2U4N2IwZDAzZWQ3Y2JmZWE0MDg4NGIxMDAyNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNjY5ZTE4OGYwZjU3NjgyOTYyOWM5MGEzMzgxNmIxNDM3MGUxZjY5MjlmMjkzYmFmYTFhZWJhMmRiNmVjZWVmMSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_21ad5266601c4a76909887cf03bc611e",
+      "statement": "The tools use only Python's standard library, git and gh, except for one whose job is to run another program. The tests also use pytest and PyYAML, and no test may reach the network.",
+      "evidence": [
+        {
+          "resource": "repo://AGENTS.md#L7-L9",
+          "version": "repo-lines-v1:sha256:bb71ea06ebddd6fccf0e437ebc08914478aa29a28fc474cdb52e5d33147e2e00:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTJhMTQyNzBhYWU2OTExYWVmOWZiMjExNjQ5ZjkxYjNkMWI2YjExZGE3NjEyYWYyMmYwOGFmM2VmY2UzNGVjOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjE1NTFmZjlkZTUyYWJhYjA3YzA1MDNhNzE4MmExNTliMWQwYmVlMzBhZWE0OWRkZGJkM2NjOGZlMzgwYWViNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODQ2NzI4MjU2OWIxZDljODU3NWFlNzAzODhiZTZjOWJlYjEwMGQ1N2ZkMGIwNmQxMDQ1MWU0ZmQxYzNmZTg3NiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzRkMzk3YmQxMTdmOTgzNDkyYmYwOTg5YTgzZDdkNDhjNjQyOTRmOTcwMjIyNDIzNDAxYTc4ODI0ZjM3NDA4MiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_073c6d032ae24600bcdffe3fa99da2d8",
+      "statement": "This repository runs the check action from its own checkout on every pull request.",
+      "evidence": [
+        {
+          "resource": "repo://.github/workflows/checks.yml#L4-L31",
+          "version": "repo-lines-v1:sha256:830e31388b56239887017af835d567c53a3964bd6b1425fa34e060fffc13e50b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5NmRjNDgxNDlmNWE4M2QxZWQ2ZGJiMzliYmM3ZTJiOTAyYWEzZDM0ZDZiZDVhZTRiMjkxYjY4ZGYwY2E3OWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhYTUzYmZhM2EyODUwMjFhZTQzNzEyNDBlYjk0YTIzYTEwYzBjZWY0ZmJiODNlZTBkYzgwZGM0ZGQ0NWQyNmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFjNjc0MmFhM2Y3MDg3ODcyZTAxMmFjYTc2MTQ4MjMxN2Y0ZDgyNGQ3NDA0YTBkOGQ0NzI5ZGM2ZDQ2OWRhMmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-22T13:07:37.912Z"
+  }
+}

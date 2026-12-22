@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:cacab60b88ebd3e7ec58d091c66e87a79f4a9c18d282b528338bdf1479f18072",
+  "claims": [
+    {
+      "id": "claim_acaf02202dad416892800683b5d8e981",
+      "statement": "The rules and the spec that the reviewer gets are read from the base of the pull request, not from the change.",
+      "evidence": [
+        {
+          "resource": "repo://actions/review/review.py#L232-L237",
+          "version": "repo-lines-v1:sha256:1f5b93ace9f9cb7bd56381da63ffd631e44c26e5aba70ce477540e93a6ca08ea:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTc1ZjcyNjYyODQzNzhiNjg2ZDI2MGViM2JhZDdlY2M2MzllMjk1YWNkY2YyYzNjY2QyZjhkYzg0ZTliMDM2OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTFhOTgyYjBiMWZlZGQxZDQwNjhiYThlZTU3MGU2OWNiNzk3NDBjZDZjYzM3YTI3ZDYzN2FjMmM0ODA5NWYxYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDE4N2E2MWYyNTk1ODg1NDAxMDY1Njk4ZjY0OTY3ZTk4NzFjZmI4NDQ2ZjRiOTBkMjg0OGE5ZGZjM2ZmYmE2MiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGM2YjFkZmEzOWFiZjUzZjFkNDdkZTRlYmMxZmJjYjEyMzE4YWY4YjAwZTdjOWFiZWVmNTM2MjM2ODc2MThjMyJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_13a81d5681b54246916c28aca2944df8",
+      "statement": "The review stops unless the checkout is GitHub's trial merge of the commit in the event.",
+      "evidence": [
+        {
+          "resource": "repo://actions/review/review.py#L220-L223",
+          "version": "repo-lines-v1:sha256:09de7534b58e2d6460ef2575aa6050d7b1adaa97b19ce5e6bc990c281420d91f:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2JiMjA4YjYzYjZhMTYwZjk5MTQyNzBhM2VhNjEzYzg2NjAxOTM0MWE5MzcyMDMzMWE1ZTY0YmJkMTU5ZDEwOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTdjNWIwMDY4NmMyZmQwMGYwYjBiNmEwZjc5MzBkNzMxOTk2OTIwNzk4YjRhZmJmMTgzNDI0NWY5M2M5NDA3ZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzhjY2M0NGNlYmRiNGNhY2NjYTZjMDYzYmIyNTE0MmExZDMwNWIyODIzNGVkYTFmOGZhMTU3NmJhMzI3ZDUxMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDIyNGZiOGZiMjlhZjAyMzhhZmQ1NmE3NWRjZmEwMmI4YzVmNzY4NDdjMTA1YWM0ZGE3ZTk5YTY2MGJiZjQzYyJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_af42a760896d4c88a42d5612fb2da087",
+      "statement": "A review counts as approved only if the verdict is approve and there is no blocking finding; an unusable answer gives the verdict changes.",
+      "evidence": [
+        {
+          "resource": "repo://actions/review/review.py#L439-L452",
+          "version": "repo-lines-v1:sha256:3d46b91af346eb42f63dad4a0ce4b6db5710e44eda51fc7e60b47a780ca3d7f9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2ZTMxNTdjZTBiNmFiOWMxMDYwYTExZjlkYWQ2OTZiYzVjZWE5NGE1MGIyNmY4YjEzZjE2MzJmMGFhNmEyNGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY0ZDM3MTY1Y2I3NGZhMDg2YWMyOTNiZTgxMmI2NmFlNWZlNGZmMjJhODM4NjJmZGNjODhkNGNhMGE0M2JjMzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA2NTg4MWYyOGZjMDRhYjJlYWUyZmQ4OGI2ZjU5MTljZmRlMzVlMjg0MTc1YzgwZjVkNDNlMzgxYjdkYTc1ZDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA1YWFkNDMyZmY5NTQ0MTZjMDE0MzJiZTk0NmI1ZThlMGM1YTlmYjBlZGNiOTRkODY2MjY3ZTA1NjNmYmQ1YWQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_c2f81b7a55434a1f8bf83b4fe26ef101",
+      "statement": "A refusal of the same material is reused, and an approval never is.",
+      "evidence": [
+        {
+          "resource": "repo://actions/review/review.py#L194-L210",
+          "version": "repo-lines-v1:sha256:af82a32f264ae5a63caca73dedb8b8815c4b0b1088ef6df5673322c9a4b2d92b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU3MTJjZjExMmQ2MjU1MjQ2NzFkY2FkM2FlNjFlNTZlMmY2OGE2NGNjMmE2MTY1YjhhZGFjZmY5ZDg4N2QxOWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJiYTdmMmQ3N2EwOTY3N2UxNTY2MGM3YWM3YWMzZjA0OGRiNDg5MGNjNzBkMDI3ZTlmODgyZTAxNDZiODZhN2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM4NTBjYmRjNTVlOTJkZDNkZWIxNzc3ODVlMTc2MjdkMTIxZjhkYzNjZDc2MWRmY2ZlNzVlNmExM2VkZWNiYTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhhMzdmZTgzYjA2MDNiNjRmNTQ4ODdlMmIyMWIxMzUyOWU4OTU3MmY3OTFjMmNjNmY5N2MzNWJlMTI1NjJmMWQifQ"
+        },
+        {
+          "resource": "repo://actions/review/review.py#L241-L247",
+          "version": "repo-lines-v1:sha256:458a4bee933bf8612d2fcc5c0cbd9b72b29ebe1cefe962fc5433beef4c03c8f9:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGU4ZDFhNTc2MjUyOTczYjJjODIzNTY2OGEyY2ZhNzNhNjc3ZjZhMjExNjYyMjc4ZDA2MDY2MTQ3YmM1MDA1NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTQ5ZWQwYjhjZmVkMGZjZDQ0MDAwNzI2OTA4YjZlNGY0YWYxYzAzNjhkNDFlNTY2NDM4MzBmMDk4ZGJhM2U4MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOGM2YjFkZmEzOWFiZjUzZjFkNDdkZTRlYmMxZmJjYjEyMzE4YWY4YjAwZTdjOWFiZWVmNTM2MjM2ODc2MThjMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTZkMmY4YzQ5ZjZkMGIxY2M3MjlkYzhkMzBiYzE4ZTdjMmM1MWYxZTBlZGIxZGM0OTliNTU2NjMyMTRjZDA4OCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_ffa1ebb489d14c07a10a833a8f9ed19d",
+      "statement": "With an API key the tokens are counted first, and nothing is asked if fewer than LEAST are left for the answer.",
+      "evidence": [
+        {
+          "resource": "repo://actions/review/review.py#L302-L311",
+          "version": "repo-lines-v1:sha256:86fbe7577efdf08b4ed427acf4f6792e49c62ee17f9dcab8c9d5dd5ce8ff183f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImExOTg0MDc4NzA1MzFmYmNmYzZlZmRmNjc2MzU0NWE1MWYzZDczNTQ3Nzg0MDk1NDY5ZWY4NThiZGYzZTAwOWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM4ODM3OWJlMjE5NGFlMjBmYTc2MmUxYTMzODVmOThmY2U4YjA4ZTMxOGQ1MzJmOTcyZjRjZmRjODBhZTc0NmQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJhMzJhMTI2YmZmYzhmOTcxZDQ5NGFmNDdlNjBlMDIxOWVmNzNmZjY2NWU0ZWNkOGFjODg4ZDQ0OTgzNDlhMWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE1ZjQ3NjNiY2JiNWFiZmZmMjBlMmU3MzkxZWQwNGM4NDU0YWFjZTYzODM0NGJhZDZkNGVlMDE2Mjc3YTUxYjQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_ccff9d74a53f4038a3f3871ce827fed3",
+      "statement": "Claude Code gets only the tools Read and Grep.",
+      "evidence": [
+        {
+          "resource": "repo://actions/review/action.yml#L63-L63",
+          "version": "repo-lines-v1:sha256:ca626d6a7d4e744e6c29a325efb3afc3d4c77ccaa0667b3eb98f72a25c877aae:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2E2MjZkNmE3ZDRlNzQ0ZTZjMjlhMzI1ZWZiM2FmYzNkNGM3N2NjYWEwNjY3YjNlYjk4ZjcyYTI1Yzg3N2FhZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiY2E2MjZkNmE3ZDRlNzQ0ZTZjMjlhMzI1ZWZiM2FmYzNkNGM3N2NjYWEwNjY3YjNlYjk4ZjcyYTI1Yzg3N2FhZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYmYyN2EwZWVmMzNjOTlhZTIzNmM0NDU2YjM2NmQwNGU3ZGI3NTU2NThjMmUxOWQzNzhiZjU4MWE5NGJiNTNlNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmQ5YWQyMGUxNTkxMmE4NDI0MDVjMmI1MmEyMTdmNTQ5N2VmZDlkZTY1MDA4M2E3NDZjNjhiOGQyMWQxYzIyZSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_7e61d7f1657a48888f3057935611fd70",
+      "statement": "Merging needs a named check for each of build, types, tests, lint, secrets and security.",
+      "evidence": [
+        {
+          "resource": "repo://actions/merge/merge.py#L167-L172",
+          "version": "repo-lines-v1:sha256:b6b94cafe28987ce1bc03930c6bfab7f3db2e0f1240a43b7a6cf9df8e40ce0ed:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTdiYmFhYzVmNGM0OWUxNjI2MzI4N2U1Yzc4NDQ1ZTg2NjJiYjAxZWFkMDA2ZmY3NTAxMjE2M2Q0YTBiZTA2OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYzhlNzQyZGM4YjM2YzJkNDdiOGM1MzAzODgwM2M1MjA5M2ViZjUyOWU2MjJhOTFiODdlNTZjMDgwYTkxZDg5NSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMGNmYmNjNzE4ZjEwMWQ3ODE0ZmZiZGEyMDI4MjIwOGMwYzhiMDBkNTMzM2M4NDRjNDY1OGJlMWQ5YjI5MDY2MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODAyNzdiY2UzZjAxMjViYjdmYWRlY2NkMzMzMzU5MmNjMWE2NzA0YzU3N2Q5YWVlZDY5ZjMzNTEwNDdkYWI5MiJ9"
+        },
+        {
+          "resource": "repo://actions/merge/merge.py#L30-L32",
+          "version": "repo-lines-v1:sha256:c4c0e8eec7cfd43fc5e0fedfa5c99489478f8d7918fb78b98b92b5ea2b52ee28:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTllYzg3Nzc2NDgyYTk4NThkNTVlNzI1YzRlOTYyNWMyYTkwZmU2MDg0NjkxZDA4NGI4NmUzZTRjZDRiMjA0OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGU5YTg1MTViY2I0M2FhNTg0OTc4ZjFiZTk5ZDgwMTE3NGU2YmYwMzdiYmI1NjVmYWJkYjUzYzdkN2ExYTAxZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzNjNTJkZTU5YTQxNWU4NTk1MDA5OTEzMGExMDkxYzEwMmJjMmIzMmQwYTYyOTIxZWVkMTY0NmUwZGMzYjg3MCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmQ2ZDYwZmRmMjk3MzYwOWM3MzhmZjI4ZmM0YjQ4ODhiYjYyY2U3OTUwMjA2YTUzYTA3MDVlNGRjOGY4ZGM1ZiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_7cebb34b1b5e44f2b680e7243bbabc74",
+      "statement": "A pull request that is a draft, from a fork, in conflict, held by label, moved to another base or refused by a reviewer stays open.",
+      "evidence": [
+        {
+          "resource": "repo://actions/merge/merge.py#L82-L103",
+          "version": "repo-lines-v1:sha256:46946c0e90994762a7a64be0ce80edacf973cf8dccac4366cb0a4481a628953b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU0MzA5MTg2ZDVmY2Q1NWU5Y2Q4NDI2YTBlZjIzMTM4MzMxZTkzMDVjYmYzMjAxMWNmNjBjYWIwNmI3ZWY2ZmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3MTNiYWEyZDJmYWFlNWQ2ZWNiMDc0NGQ3Yjk4MGY1NzI3MjA0NTBkOTExNWRhODE1MzJlN2U0ZTlmMzE0N2EiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE5OGU1MWQyMzE0NTczYzIxZmE4MmU1ZjlmYjI3OWUxOGY2M2I1ZDQ3YmFiZGI3NDU4OWUyMjc0NGI3MzJiNGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFhYmI2YzgxNzcwNjkyODc4MjQ0NmUxZDYxYzQ4NzYxNDVlZjU2OTQ4MjBlYTU1MGQ0NTQyMzEwYmYzNTUwY2IifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_31ababb75d5c4d86b6ebe555c619a133",
+      "statement": "Workflows, lockfiles, files that tell agents how to work, and the own settings files of ruff, mypy, bandit, gitleaks, zizmor and actionlint are always merged by a person. Others are only if by-hand names them.",
+      "evidence": [
+        {
+          "resource": "repo://actions/merge/merge.py#L106-L115",
+          "version": "repo-lines-v1:sha256:b4864a4534468de618f64ed75254d427df333ccbe9610451b655defd73f141d5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmNWQ5Yzc0OTBlN2VlMTMxZmY3MDRhZmQ4NWRkNDZiN2YyYTdmZjE4MGFmOWI0ZDZkM2UzNDgzOGJiMjgwOTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3MTNiYWEyZDJmYWFlNWQ2ZWNiMDc0NGQ3Yjk4MGY1NzI3MjA0NTBkOTExNWRhODE1MzJlN2U0ZTlmMzE0N2EiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQyZTMyZjVlYzY1Njc1NDg3ZGU5MjA2OTliMGQyMjE2ZmUzNDRiNmYxNmNjNDU2YzFhZjY1MzE4OTA4N2RmYjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFlMDZiYTg4Mzk5YmI1MWVjMjZjNDlmYjg2OTIzMTJiMDdhZWYzM2I0N2VhMTYyMDZkZjBjNzNmODIzY2JhNmYifQ"
+        },
+        {
+          "resource": "repo://actions/merge/merge.py#L34-L45",
+          "version": "repo-lines-v1:sha256:b9a341192665fd504f0f195f0dcdf51214d53cb05c969643606cd722452d0ef6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YWU1OTcyODFhMjU3ZjM3NmJhNTI3YmU0NmVlYTI5MzlmZGZmNzZlMDE3ZTY4NjlkNjJiMDQxMjllODhkNzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRlNDEyYzE2NzkyOGJhNTU4YjcwODVhZDE1OGJhYWZjNmQ3NzdlZDE3MWY4MzcwYzA4MGU5NTI1NDQxMzc2NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkzZWJlM2E2ZjQzYmJiMzE1NTA0MTYyMmVkZDc5N2I0OWYwNjNjYzdiOTBlMmNhZDNmMDMxMTI5MTQ2MGVlNDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIwZTczM2VmNjE2MzRlOWI0ZjQ4NTRiNWEwODNmM2NmYzg0NzY3MjZjZTYxZDMwY2Y2MTJmY2NiODljMjhmZjAifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_761789adb3bf4fcf9d443a24d5bce8b7",
+      "statement": "After two reverts for the same issue within 90 days a person merges, and without an issue every revert counts.",
+      "evidence": [
+        {
+          "resource": "repo://actions/merge/merge.py#L151-L158",
+          "version": "repo-lines-v1:sha256:f6a91bcae036a0f3999159abf30450182799e00ced101f2b702b801e87421bba:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjM1ODA1MjhmNmVhMTdjMTFmNTNjZWY1ZWQ2ZmQ5MzQ5NmIxOTRmOWJiN2M0OTFjZTc0NDRjYzRiMTI4NDhlZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjc3ZjE1YmE5ZjFmNGFkMTQ4MjRhZmRiMDNiZWQwYjUzYTdiODliZDcxODk2YTQyYzYwYzE0YWFkZWE4NzA2MCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTBhZDQ0YzM1NTMxZWFkNjViZGJmY2MxZTJjNmIwZjNjYTY3NDFmYjhjMzJiOWQwY2I5ZmJkM2Q2NzdhMjU5ZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWQ3ODRmMGY2MmI5NjA2OWEyOGQ5MWQ3YTA5ZjBhZmRjMjFhY2IwZDc2ODhkM2Y1YTcwYTAxZDQyZmJkOTZmYSJ9"
+        },
+        {
+          "resource": "repo://actions/merge/merge.py#L33-L33",
+          "version": "repo-lines-v1:sha256:9ff9314d2cd9261375c935e2d7d74f3ea811f6c47b0d3eb6aa40934c028c3b64:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOWZmOTMxNGQyY2Q5MjYxMzc1YzkzNWUyZDdkNzRmM2VhODExZjZjNDdiMGQzZWI2YWE0MDkzNGMwMjhjM2I2NCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWZmOTMxNGQyY2Q5MjYxMzc1YzkzNWUyZDdkNzRmM2VhODExZjZjNDdiMGQzZWI2YWE0MDkzNGMwMjhjM2I2NCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzRjMGU4ZWVjN2NmZDQzZmM1ZTBmZWRmYTVjOTk0ODk0NzhmOGQ3OTE4ZmI3OGI5OGI5MmI1ZWEyYjUyZWUyOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmM0ZWI2OTJiYzFhMTYxNDhjMTc5YjlkYzZkOTBkMWQ3ZDU0MjU0ODZhZGVlNWQ4ZGEwNTVhMmM0YzEzNjJiOCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_1f308ae971474ec3b43ae75e82b653e1",
+      "statement": "The jobs of the workflow that merge runs in do not count as checks, and a named check that was skipped counts as not run.",
+      "evidence": [
+        {
+          "resource": "repo://actions/merge/merge.py#L175-L206",
+          "version": "repo-lines-v1:sha256:6c8cc50aa406ea5aca114a3672bddcb472a05820085c26f651bfa516a96782c3:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk3NTNhZjIyOTJiM2YxNTNhNWI1ZDNhZmQ4NmQzZjk4ZWQ4MjkzYjA1YjliMzViNDMxNzUzZWFjNzA2ZjI5MGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2YzJmNTU2NjdjZTMyMDg5YzlhOGU1MGUwMjUxOGMyMWE2MGRiZmEyNmRiOGVjODg4N2I4ZjFhOWMyODVjZjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM0OGIyNWU1NTYzNmQxZjQwYjUwYzAyY2E0N2NkZTIyOGRkN2MzYzllN2M3MDUzZTJiNTQ1ZGI4OTJiNTQ4YTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc4MWE1MGY3N2NlZjVkYjk1ZjIwZjgyZGQ3NzYxMGFmYWI4NzU5MWI0MTBjY2MwNjg0MGNmYmQ1NjczMTA1ZDYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_467cc4181c884464a2a95e6669f181f9",
+      "statement": "The merge names the commit that was looked at, so GitHub refuses it when the pull request has moved on.",
+      "evidence": [
+        {
+          "resource": "repo://actions/merge/merge.py#L231-L231",
+          "version": "repo-lines-v1:sha256:5c75dc522fd54e5675793feaa9d9c07abc4ae5652c99136208fdca3b59818f44:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNWM3NWRjNTIyZmQ1NGU1Njc1NzkzZmVhYTlkOWMwN2FiYzRhZTU2NTJjOTkxMzYyMDhmZGNhM2I1OTgxOGY0NCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNWM3NWRjNTIyZmQ1NGU1Njc1NzkzZmVhYTlkOWMwN2FiYzRhZTU2NTJjOTkxMzYyMDhmZGNhM2I1OTgxOGY0NCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGExZWViNWY4NGE2MmM3MWQ5NjRlM2E3YzVkMjQ5NDVhNDIwNTc5ZGY2NTg3ZmQxYzNlMTZmMTU1NjFhZjIxMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzA2NGQ5ZjUwMzhkM2Y0Y2MzZWNhZTI4OGU4OGZmMGVlNGJmMjIwNDYwNGU1ZDkxOTJjZTk4NGJlYzdjODEyYiJ9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-22T13:07:37.912Z"
+  }
+}
