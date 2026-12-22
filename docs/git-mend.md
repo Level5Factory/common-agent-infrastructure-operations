@@ -8,7 +8,7 @@ python3 tools/git_mend.py trace         # who else changes the same files
 python3 tools/git_mend.py trace fix-3   # is its work in main, and which commit brought it?
 ```
 
-To call it as `git mend` from anywhere, make a link to the file under the name `git-mend` in a folder of your `PATH`, and make the file executable. It needs git 2.40 or later. `-C FOLDER` works in another folder, `--onto BRANCH` compares with another branch than the remote's main one, and `--remote NAME` uses another remote than `origin`.
+To call it as `git mend` from anywhere, make a link to the file under the name `git-mend` in a folder of your `PATH`, and make the file executable. It needs git 2.40 or later. `-C FOLDER` works in another folder, and `--remote NAME` uses another remote than `origin`. `--onto BRANCH` compares with another branch than the remote's main one. The folder alone says which clone is meant: `GIT_DIR` and `GIT_WORK_TREE` are not used.
 
 ## sync
 
@@ -21,7 +21,7 @@ It brings the current branch up to date and pushes it. `-m TEXT` first commits e
 - **Submodules go along** to the commits that main records. Git alone leaves them behind, and the next commit then takes back what somebody else recorded. So one that lacks the recorded commit is not committed for you.
 - On the main branch it only moves forward to what the remote has.
 
-`--no-push` leaves out the push. To go back, the branch's earlier commit is in `git reflog`.
+It pushes to the branch of the same name on the remote, whatever upstream the branch has. `--no-push` leaves out the push. To go back, the branch's earlier commit is in `git reflog`.
 
 ## trace
 

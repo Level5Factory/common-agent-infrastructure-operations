@@ -319,6 +319,15 @@ def test_what_stops_it(work, capsys):
     assert 'a merge is half done' in sync(capsys)[1]
 
 
+def test_options_and_variables_that_mean_nothing_here(work, capsys, monkeypatch):
+    for args in (['trace', '-m', 'x'], ['trace', '--no-push'], ['trace', '--branch', 'x']):
+        with pytest.raises(SystemExit) as stop:
+            mend.main(args)
+        assert stop.value.code == 2 and args[1] + ' goes with ' in capsys.readouterr().err
+    monkeypatch.setenv('GIT_DIR', str(work.remote))
+    assert sync(capsys) == (0, 'fix: 2 commits ahead of main\n')
+
+
 def test_a_shallow_clone_gets_its_history(work, capsys, tmp_path):
     on_main(work, b='B\n')
     work.sh('git', 'clone', '-q', '--depth=1', '--branch=fix', 'file://%s' % work.remote, str(tmp_path / 'thin'))

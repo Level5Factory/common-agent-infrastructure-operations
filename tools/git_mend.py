@@ -9,8 +9,8 @@
                                                 remote knows, such as pull/12/head.  With no name: the branches that
                                                 change the same files as you, and where they conflict
 
-Everywhere: -C FOLDER works in that folder, --onto BRANCH takes the place of the remote's main branch, and --remote NAME
-that of origin.
+Everywhere: -C FOLDER works in that folder, and --remote NAME takes the place of origin.  --onto BRANCH takes the place of the
+remote's main branch.
 
 `sync` never leaves you in the middle of a merge: it tries the merge first, and where files conflict it names them and leaves
 them as they are.  It replaces commits on the remote only if the main branch already has their work.
@@ -437,6 +437,9 @@ def main(argv=None):
     ap.add_argument('--remote', default='origin')
     ap.add_argument('--no-push', action='store_true')
     a = ap.parse_intermixed_args(argv)  # names and options in any order, also with Python 3.11
+    for flag, given, commands in (('-m', a.text, ['sync']), ('--branch', a.branch, ['sync']), ('--no-push', a.no_push, ['sync'])):
+        if given and a.command not in commands:  # or trace -m TEXT would look as if it had saved something
+            ap.error('%s goes with %s' % (flag, ' and '.join(commands)))
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors='replace')  # a title may hold what this terminal cannot show
     for name in [name for name in os.environ if name in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX')]:
