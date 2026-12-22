@@ -156,21 +156,21 @@ def test_who_else_changes_the_same_files(work, capsys):
     assert 'conflicts' not in said
     work.sh('git', 'checkout', '-q', 'fix')
     work.commit('both', z='4\n2\n3\n')
-    work.push('fix', 'mine')
+    work.push('fix', 'mine', 'fix:refs/heads/left')
     work.sh('git', 'checkout', '-q', 'mine')
     for said in (trace(capsys)[1], trace(capsys, 'fix')[1]):
         assert 'fix: 2 commits not in main; conflicts with you in a (' in said  # by the name that I know
     work.sh('git', 'branch', '-q', '-u', 'origin/fix', 'fix')
-    work.sh('git', 'branch', '-q', '-D', 'fix', cwd=work.remote)
-    assert trace(capsys)[0] == 0
+    work.sh('git', 'branch', '-q', '-D', 'fix', 'left', cwd=work.remote)
     work.sh('git', 'checkout', '-q', '-b', 'next', 'origin/fix')
     work.commit('more', **{'n\nm': 'n\n'})
     work.sh('git', 'checkout', '-q', 'mine')
     work.commit('more', **{'n\nm': 'm\n'})
-    work.sh('git', 'remote', 'prune', 'origin')
-    said = trace(capsys)[1]
-    assert 'fix: 2 commits not in main; no longer on origin; conflicts with you in a (' in said  # it may hold newer work
-    assert "next: 3 commits not in main; conflicts with you in a, n\\nm (" in said
+    for tidy in ('show', 'prune'):
+        work.sh('git', 'remote', tidy, 'origin')
+        said = trace(capsys)[1]
+        assert 'fix: 2 commits not in main; no longer on origin; conflicts with you in a (' in said  # it may hold newer work
+        assert 'next: 3 commits not in main; conflicts with you in a, n\\nm (' in said and 'left: ' not in said
 
 
 def test_where_a_merge_would_conflict(work, capsys):
@@ -188,19 +188,21 @@ def test_where_a_merge_would_conflict(work, capsys):
     work.commit('folder', **{'d/e': 'e\n'})
     for said in (trace(capsys)[1], trace(capsys, 'fix')[1]):
         assert 'Fix (#1); conflicts with you in b, d; also changes a (' in said
+    work.sh('git', 'checkout', '-q', '--orphan', 'new')
+    assert 'Fix (#1); also changes a, b (' in trace(capsys)[1] and 'fix: 1 commit not' in trace(capsys, 'fix')[1]
 
 
 def test_a_merge_after_a_part_has_landed(work, capsys):
-    on_main(work, 'Fix (#1)', squash='fix')
+    on_main(work, 'Fix (#1)', squash='fix', c='c\n')
     work.sh('git', 'checkout', '-qb', 'other', 'origin/main')
     work.commit('other', a='uno\n2\n3\n', b='B\n')
     work.push('other')
     work.sh('git', 'checkout', '-q', 'fix')
-    work.commit('more', b='bee\n')
-    assert trace(capsys)[1].startswith('other: 1 commit not in main; conflicts with you in b (')  # and my part of a is in main
+    work.commit('more', b='bee\n', c='C\n')
+    assert trace(capsys)[1].startswith('other: 1 commit not in main; conflicts with you in b (')  # my part of a is in main, c is main's
     work.sh('git', 'push', '-q', 'origin', ':other')
     work.sh('git', 'branch', '-q', '-D', 'other')
-    work.sh('git', 'merge', '-q', '--no-edit', 'origin/main')
+    work.sh('git', 'merge', '-q', '--no-edit', '-X', 'ours', 'origin/main')
     work.commit('X', a='X\n2\n3\n')
     work.push('fix')
     work.commit('Y', a='Y\n2\n3\n')

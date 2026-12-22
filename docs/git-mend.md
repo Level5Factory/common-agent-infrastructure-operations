@@ -15,7 +15,7 @@ It fetches every branch of the remote first, and the whole history if the clone 
 
 Give it commits, branches, patterns such as `'fix/*'`, or names that only the remote has, such as GitHub's `'pull/*/head'`. For each it says whether the work is in main and which commit brought it, or how many commits are not and where they conflict with yours. So a commit that a record names can be found after a squash, and so can branches with nothing left in them. A commit from the middle of a branch may have been changed again by later ones, so for it the answer is only which commit brought the branch. A branch that the remote deleted is still answered for if this clone had it, and marked.
 
-Without a name it lists the branches that change the same files as you, committed or not. What you both have, such as a branch that both are built on, does not count, and neither does a branch that the remote deleted. A local branch of your own that was on the remote and is not any more is listed and marked, because it may hold newer work. Conflicts are looked for in what you committed.
+Without a name it lists the branches that change the same files as you, committed or not. What you both have, such as a branch that both are built on, does not count, and neither does a branch that the remote deleted. A local branch of your own that was on the remote and is not any more is listed and marked, because it may hold newer work. Only files of the same name count, not a file where the other side has a folder. Conflicts are looked for in what you committed.
 
 It exits with 0 when all the work is in, or when nobody changes the same files.
 

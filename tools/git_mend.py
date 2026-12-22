@@ -157,10 +157,10 @@ def trace(clone, onto=None, names=()):
     """A line for each name, or for each branch that touches the same files; and whether all is well."""
     base, main, there = clone.fetch(onto)
     known = clone.branches('refs/remotes/%s/' % clone.remote)
-    left = known.keys() - there  # copies of what the remote deleted.  A local branch may hold newer work, so it is only marked
-    ours = clone.text('for-each-ref', '--format=%(refname:lstrip=2) %(upstream)%(upstream:track)', 'refs/heads')
-    gone = left | set(re.findall(r'^(\S+) refs/remotes/%s/\1\[gone\]$' % re.escape(clone.remote), ours, re.M)) - there
-    for name, commit in clone.branches('refs/heads/').items():
+    ours, here = clone.text('for-each-ref', '--format=%(refname:lstrip=2) %(upstream)%(upstream:track)', 'refs/heads'), clone.branches('refs/heads/')
+    gone = {*known, *re.findall(r'^(\S+) refs/remotes/%s/\1\[gone\]$' % re.escape(clone.remote), ours, re.M)} - there
+    left = gone - here.keys()  # only a copy of what the remote deleted.  A local branch may hold newer work, so it is just marked
+    for name, commit in here.items():
         if name not in known:
             known[name] = commit
         elif not clone.has(commit, known[name]):
@@ -191,12 +191,12 @@ def trace(clone, onto=None, names=()):
         whole = brought(clone, commit, main) if names else None
         if whole:
             said.append('a branch that holds it was merged as ' + clone.title(whole))
-        landed = [tip for tip, there, side in ((done, by, head), (start, start_by, commit)) if tip and clone.has(there, side)]
-        clash = clone.conflicts(head, commit, *landed) if own and share else set()
-        if clash - own:  # it renamed a file of mine, or main conflicts with it too
-            before, mains = clone.renamed(share, commit), clone.conflicts(main, commit, *[done] * bool(done)) if fork else set()
-            here = {name: name if name in own else before.get(name, name) for name in clash}
-            clash = {here[name] for name in clash if here[name] in own or name not in mains}
+        clash = clone.conflicts(head, commit, *(tip for tip, there, side in ((done, by, head), (start, start_by, commit)) if tip and clone.has(there, side))) if own and share else set()
+        if clash - (own & both):  # it renamed a file of mine, or main conflicts there with one of us
+            before, others = clone.renamed(share, commit), clone.conflicts(head, main, *[start] * bool(start))
+            others |= clone.conflicts(main, commit, *[done] * bool(done)) if fork else set()
+            called = {name: name if name in own else before.get(name, name) for name in clash}
+            clash = {called[name] for name in clash if called[name] in own & both or name not in others}
         if clash:
             said.append('conflicts with you in ' + plain(*clash))
         if both - clash:
