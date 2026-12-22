@@ -28,7 +28,7 @@ NEEDED = {'name': str, 'source': str}
 OPTIONAL = {'repositories': list, 'limit': (int, float)}
 SOURCES = {'github-actions': {'sample': int, 'prices': dict}, 'claude-reviews': {'renews_on': int, 'reviewer': str}}
 PRICES = [(r'ubuntu-slim', 0.002), (r'ubuntu-(latest|[\d.]+)', 0.006), (r'ubuntu-[\d.]+-arm', 0.005),  # dollars a minute, December 2026
-          (r'windows-(latest|\d+)(-[\w-]+)?', 0.010), (r'macos-(latest|\d+)(-intel)?', 0.062)]
+          (r'windows-(latest|\d+)(-vs\d+)?(-arm)?', 0.010), (r'macos-(latest|\d+)(-intel)?', 0.062)]
 FREE = ('dynamic/pages/', 'dynamic/dependabot/')  # GitHub's own workflows that cost nothing
 USAGE = re.compile(r'^<!-- claude-usage: (\{.*\}) -->$', re.M)
 ROWS = 15  # in each table of details
@@ -186,14 +186,14 @@ def github_actions(budget, repositories, start):
         notes.append('Rounding each job up to a whole minute made %s of the cost, and runs that did not succeed made %s. The day with the most was %s, with %s.' % (
             share(totals['rounding'], used), share(totals['lost'], used), day, money(dollars)))
     if unpriced:
-        notes.append('**No price is known for these runners, so they count as nothing:** %s. Add them to `prices`.' % ', '.join(sorted(unpriced)))
+        failed.append('**No price is known for these runners, so the figures are too low:** %s. Add them to `prices`.' % ', '.join(sorted(unpriced)))
     table = [[*names, *('%d' % round(row[k]) for k in ('runs', 'jobs', 'minutes')), row['dollars']]
              for names, row in sorted(rows.items(), key=lambda r: (-r[1]['dollars'], r[0]))]
     return used, ['Repository', 'Workflow', 'Event', 'Runs', 'Jobs', 'Minutes', 'Cost'], table, failed, notes
 
 
 def claude_reviews(budget, repositories, start):
-    """What the reviews say about themselves.  One that says nothing counts as the average of those that do."""
+    """What the reviews say about themselves.  One that says nothing counts as the average of those that do: what a subscription paid is $0."""
     reviewer = budget.get('reviewer', 'github-actions[bot]')
     rows, silent = collections.defaultdict(collections.Counter), collections.Counter()
 
@@ -211,13 +211,13 @@ def claude_reviews(budget, repositories, start):
                 yield None, {'reviews': 1}
 
     def read(repository):
-        recent = []
+        recent = {}  # by number, as with the runs
         for pull in pages('repos/%s/pulls?state=all&sort=updated&direction=desc' % repository):
             if when(pull['updated_at']) < start:
                 break
-            recent.append(pull)
+            recent[pull['number']] = pull
         with concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
-            for found in pool.map(lambda pull: list(look(repository, pull)), recent):
+            for found in pool.map(lambda pull: list(look(repository, pull)), recent.values()):
                 for who, took in found:
                     if who:
                         rows[(repository, *who)].update(took)
@@ -225,12 +225,12 @@ def claude_reviews(budget, repositories, start):
                         silent[repository] += 1
 
     failed = each(repositories, read)
-    paid = sum((row for (_, _, payer), row in rows.items() if payer == 'api'), collections.Counter())
-    used, notes = paid['dollars'], []
+    known = sum(row['reviews'] for row in rows.values())
+    used, notes = sum(row['dollars'] for (_, _, payer), row in rows.items() if payer == 'api'), []
     if silent:
-        used = used + used / paid['reviews'] * silent.total() if paid else None
+        used = used + used / known * silent.total() if known else None
         notes.append('Reviews that do not say what they took: %s. %s' % (', '.join('%s %d' % found for found in sorted(silent.items())),
-                                                                         'They count as the average of the others.' if paid else 'None does, so the cost is not known.'))
+                                                                         'They count as the average of the others.' if known else 'None does, so the cost is not known.'))
     if any(payer != 'api' for _, _, payer in rows):
         notes.append('What a subscription paid is shown at the prices of the API, and does not count here.')
     table = [[repository, model, payer, *('{:,}'.format(row[k]) for k in ('reviews', 'read', 'written')), row['dollars']]
@@ -259,7 +259,7 @@ def report(budget, warn_at, now):
                *('- ' + ' '.join(note.split()) for note in failed + notes)]
     limit, days = budget.get('limit'), max((now - start).total_seconds() / 86400, 1)
     if used is None:
-        return [budget['name'], 'not known', '', end.strftime('%Y-%m-%d'), 'not known'], details, bool(failed)
+        return [budget['name'], 'not known', '', end.strftime('%Y-%m-%d'), 'not known'], details, bool(failed or limit)
     pace = used / days * max((end - start).total_seconds() / 86400, days)
     said, state = money(used), 'no limit set'
     if limit:

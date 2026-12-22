@@ -86,7 +86,7 @@ def test_a_sample_of_many_runs_stands_for_all(box, run):
 
 
 @pytest.mark.parametrize('labels, dollars', [
-    (['ubuntu-slim'], 0.002), (['ubuntu-24.04'], 0.006), (['ubuntu-24.04-arm'], 0.005), (['Windows-2025'], 0.010), (['macos-15-intel'], 0.062),
+    (['ubuntu-slim'], 0.002), (['ubuntu-24.04'], 0.006), (['ubuntu-24.04-arm'], 0.005), (['Windows-2025'], 0.010), (['windows-11-vs2026-arm'], 0.010), (['windows-latest-8-cores'], None), (['macos-15-intel'], 0.062),
     (['self-hosted', 'linux'], 0), (['macos-15-xlarge'], None), (['big'], 0.5), (['self-hosted', 'big'], 0.5), ([], None)])
 def test_the_price_of_a_runner(labels, dollars):
     assert budget.price(labels, {'big': 0.5}) == dollars
@@ -94,9 +94,10 @@ def test_the_price_of_a_runner(labels, dollars):
 
 def test_a_runner_without_a_price_is_named(box, run):
     runs(box, ({}, [job(2, 'Huge')]))
-    assert 'No price is known' in run(HUB)[3][-1] and 'Huge' in run(HUB)[3][-1]
+    code, rows, _, notes, _ = run(HUB)
+    assert code == 1 and rows[0][1].startswith('at least $0.00') and 'No price is known' in notes[0] and 'Huge' in notes[0]
     code, rows, _, notes, _ = run(HUB + 'prices = { Huge = 1.5 }\n')
-    assert rows[0][1].startswith('about $3.00') and not [n for n in notes if 'price' in n]
+    assert code == 0 and rows[0][1].startswith('about $3.00') and not [n for n in notes if 'price' in n]
 
 
 @pytest.mark.parametrize('minutes, state', [(1283, 'fine'), (1300, 'slow down'), (1617, 'slow down'), (2000, 'used up')])
@@ -157,9 +158,23 @@ def test_reviews_that_say_nothing_count_as_the_average_or_not_at_all(box, run):
     reviews(box, [review(0.2), review(0.4), review()])
     code, rows, _, notes, _ = run(API)
     assert rows[0][1].startswith('about $0.90') and 'say what they took: example/app 1. They count as' in notes[0]
+    reviews(box, [review(0.2), review(0.4), review(0.5, paid='subscription'), review()])
+    assert run(API)[1][0][1].startswith('about $0.80')  # the fourth counts as a third of the $0.60 that the API was paid for three
+    reviews(box, [review(0.5, paid='subscription'), review()])
+    assert run(API)[1][0][1].startswith('about $0.00')
     reviews(box, [review()])
-    code, rows, _, notes, _ = run(API)
-    assert (code, rows[0][1], rows[0][4]) == (0, 'not known', 'not known') and 'the cost is not known' in notes[0]
+    for text, code in ((API, 1), (API.replace('limit = 100\n', ''), 0)):  # a limit that nobody can watch needs a look
+        got, rows, _, notes, _ = run(text)
+        assert (got, rows[0][1], rows[0][4]) == (code, 'not known', 'not known') and 'the cost is not known' in notes[0]
+
+
+def test_a_pull_request_that_moves_to_the_next_page_counts_once(box, run):
+    pulls = [{'number': n, 'updated_at': '2030-05-20T08:00:00Z'} for n in range(1, 101)]
+    box.answer(PULLS % 'example/app', pulls)
+    box.answer((PULLS % 'example/app')[:-1] + '2', pulls[-1:])
+    for n in range(1, 101):
+        box.answer(REVIEWS % ('example/app', n), [review(0.2)] if n == 100 else [])
+    assert run(API)[1][0][1].startswith('about $0.20')
 
 
 @pytest.mark.parametrize('answer, code, why', [({'private': True}, 0, ''), ({'private': False}, 1, 'is public'), (None, 1, 'could not be found out')])

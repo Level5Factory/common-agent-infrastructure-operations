@@ -17,7 +17,7 @@ GitHub Actions since 2030-05-01
 - Rounding each job up to a whole minute made 41% of the cost, and runs that did not succeed made 12%. The day with the most was 2030-05-14, with $0.61.
 ```
 
-It ends with an error when a budget is not `fine` or a repository cannot be read. If you run it on a schedule, GitHub then writes to whoever [last changed that](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs).
+It ends with an error when a budget with a limit is not `fine`, also because its use is not known, and when a repository cannot be read or a runner has no price. If you run it on a schedule, GitHub then writes to whoever [last changed that](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs).
 
 ## First set the limits that hold by themselves
 
@@ -54,7 +54,7 @@ The action looks for its settings in `.github/budgets.toml`, unless you name ano
 ## How it counts
 
 - **GitHub Actions:** GitHub bills each job that got a runner, rounded up to a whole minute, at the [price of its runner](https://docs.github.com/en/billing/reference/actions-runner-pricing). The action does the same sum from the times of the jobs, with the prices of December 2026. Public repositories, Pages, Dependabot's own runs and self-hosted runners count as free. A run counts on the day on which it was first started, and only once it is finished.
-- **Claude's reviews:** the [review action](review-and-merge.md) can write what it took into each review. Reviews that do not say it count as the average of those that do. If none does, as in a public repository without the setting `show-usage: always`, the table says `not known`.
+- **Claude's reviews:** the [review action](review-and-merge.md) can write what it took into each review. Reviews that do not say it count as the average of those that do, where one that a subscription paid counts as $0. If none does, as in a public repository without the setting `show-usage: always`, the table says `not known`.
 
 ## What it does not show
 
