@@ -48,6 +48,8 @@ Each review starts afresh, and its brief is to find the reason why the change mu
 - **The spec:** the title and description, the issues that the description closes (`Closes #12`), and the files that you name under `spec`.
 - **The rules:** every `AGENTS.md`, `CLAUDE.md` and `REVIEW.md`. Put what only a review needs in `REVIEW.md`, such as "Every change to the parser needs a test". If you keep rules in another file, name it under `rules`. If a tool makes other files for agents out of a guide, name only the guide, or the reviewer reads the same text twice. The reviewer is told to take care with a change to a file that you name there. If only a person may merge such a change, name the file under `by-hand` too.
 
+Once a review has asked for changes, the next one also gets its text. In a session, that is the last one from either the session or the workflow. The reviewer checks first whether all of that is mended. An approval never gets there.
+
 A change that moves a submodule, an action or a reusable workflow to another commit shows only the number of that commit, so the reviewer refuses it. Name the repository under `trusted` if its default branch is reviewed already. The reviewer is then told when the commit is on that branch, and what lies between the old and the new one. It also accepts a call that follows that branch. Do not name a private repository there in a public one, because the titles of its commits can show up in the review.
 
 The rules and the files under `spec` are read from the branch that the change goes into, so a pull request cannot loosen its own review.
@@ -65,6 +67,8 @@ Set these under `with:` in the workflow.
 | `review` | `model` | `claude-opus-5-6` with a key, Claude Code's own with a token | The model that reviews. With a key, give its full name |
 | `review` | `effort` | `high` | With a key: how hard the model thinks, from `low` to `max`. More finds more, and costs more |
 | `review` | `careful-model`, `careful-effort` | the same as above | With a key: another model or effort for a change to a file that decides what runs, is trusted or tells agents how to work |
+| `review` | `light` | none | Files that are easy to review, one pattern on each line, such as `*.md` |
+| `review` | `light-model`, `light-effort` | the same as `model` and `effort` | With a key: another model or effort for a change to only `light` files. Where `careful-model` applies, it comes first |
 | `review` | `max-tokens` | `100000` | With a key: how many tokens a review may read and write. Claude is not asked to review a change that needs more |
 | `review` | `show-usage` | `private` | Where to show the tokens and the cost of each review: in `private` repositories, `always` or `never` |
 | `review` | `spec` | none | Files that say what the software must do, one pattern on each line |
@@ -90,12 +94,13 @@ This is only for those who used `merge` before that commit. Three of its default
 
 ## What a review costs
 
-With a key and the usual model, expect about 20 cents for a change of 300 lines (prices of December 2026). To keep that low:
+With a key and the usual model, a review that reads 20,000 tokens and writes 10,000 costs 28 cents (prices of December 2026). What Claude thinks counts as written. To keep that low:
 
+- **Need few rounds.** Each round is a whole review, and what Claude writes costs five times as much as what it reads. So the reviewer names everything at once, and blocks for a case that hardly ever happens only if something is lost or revealed. In the next round it also gets what the last review asked for. You help with a short description, because the reviewer holds the change to every sentence of it. Mend everything in one push, and never push for remarks that are not in the way.
 - The review waits for the checks, and does not start if one fails.
 - What a review asked to change is not reviewed again until something is different: the change with its surroundings, the description, the issues, the rules, what `generated` leaves out, the model or the effort. An approval is not remembered, because a workflow that somebody pushes could post one under the same name. Only `land.py finish` without an answer goes by an approval that was posted, so it trusts everyone who may push to the repository, as it does for its own reviews. If you give `review` a `token` of your own, nothing is remembered, because only reviews by GitHub's own bot count for this.
-- `max-tokens` is a limit for each run, and all its attempts count. One answer, the thinking included, can take 32,000 of them, however high you set the limit. Claude is only asked if that many are left, because an answer that is cut short costs money for nothing. So the usual limit leaves 68,000 for the change and what goes with it, and a second attempt only follows if the first one left enough. An answer that breaks off counts with the most that it could have, so the real cost can be lower than the one shown.
-- A cheaper `model` or a lower `effort` costs less, and can miss more.
+- `max-tokens` is a limit for each run, and all its attempts count. One answer, the thinking included, can take 32,000 of them, or a quarter of a larger limit up to 64,000. A strong model that thinks hard can need that. Claude is only asked if that many are left, because an answer that is cut short costs money for nothing. So the usual limit leaves 68,000 for the change and what goes with it, and a second attempt only follows if the first one left enough. An answer that breaks off counts with the most that it could have, so the real cost can be lower than the one shown.
+- A cheaper `model` or a lower `effort` costs less, and can miss more. `light-model` has it only for the files that you name under `light`.
 - The rules and the spec come before the change, and stay in [Claude's cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) for five minutes. A review in that time, of any pull request into the same branch, reads them for a twentieth with the usual model. It saves little where the rules are short, and it only costs more, a quarter of that part, if less than one review in five follows that soon. The change itself is never put there, because nothing reads it twice.
 - Name under `generated` the files that a tool writes, if they hold hashes or other encoded data. There the reviewer gets a length and the start of a checksum in place of each unbroken run of more than 80 letters, digits and the signs `+/=_-`, if a digit is in it. It is told so. The notes in a [wiki](documentation.md) shrink to less than half this way. Do not name files that run. The check for secrets still reads everything.
 

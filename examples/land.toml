@@ -12,4 +12,5 @@ spec = ["docs/spec/*.md"]                   # unless set: none
 rules = ["docs/agent-guide.md"]             # unless set: only AGENTS.md, CLAUDE.md and REVIEW.md
 trusted = ["your-org/shared"]               # unless set: none
 generated = ["*openwiki/.claims/*"]         # unless set: none
+light = ["*.md"]                            # unless set: none.  A small model is enough for a change to only these
 hold_label = "hold"
