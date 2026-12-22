@@ -10,14 +10,14 @@ python3 tools/audit.py audit.toml
 
 ## The files to expect
 
-By default every repository needs a `README.md`, and a public one also needs a licence file of any kind. If your organization has a rule of its own, name the files in `public_files` and `private_files`. This one asks for two licences in public and a notice in private:
+By default every repository needs a `README.md`, and a public one also needs a licence file of any kind. If your organization has a rule of its own, name the files in `public_files` and `private_files`. This one also asks for a security policy in public, and for owners of the code in private:
 
 ```toml
-public_files = ["README.md", "LICENSE-MIT", "LICENSE-APACHE"]
-private_files = ["README.md", "LICENSE"]
+public_files = ["README.md", "LICENSE*", "SECURITY.md"]
+private_files = ["README.md", "CODEOWNERS"]
 ```
 
-A `*` stands for any text, and ` or ` separates names of which one is enough, as in `"LICENSE* or COPYING*"`. Capital and small letters count as the same.
+A `*` stands for any text, and ` or ` separates names of which one is enough, as in `"LICENSE* or COPYING*"`. Capital and small letters count as the same. `?` and `[...]` are special too, as in a shell, so write `[[]` for a bracket in a name. Only names are compared: the audit does not open a file, and `LICENSE*` also accepts `license_check.py`.
 
 ## What it reports
 
