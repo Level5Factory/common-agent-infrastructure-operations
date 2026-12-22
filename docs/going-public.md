@@ -1,0 +1,68 @@
+# Before anything becomes public
+
+What reaches a public repository can't be taken back: others copy it, and git keeps it. So three checks come first, each by itself. Nothing is pushed or posted unless all three pass. A check that could not run has not passed.
+
+1. **The guard.** [`leaks.py`](leaks.md) compares what goes out with your private lists. It doesn't get tired, but it knows only the terms on the lists.
+2. **Your own reading.** Read everything that goes out once more, only for this. Look past the names: a plan, a decision, a number, a customer, a path on a computer, or an example that comes from real work gives something away too.
+3. **A second reader.** Somebody who didn't write it, and who looks only for leaks. For an agent, that is a new agent that knows nothing of the conversation.
+
+A review on GitHub is none of the three, because it comes after the push.
+
+## What counts as going out
+
+- Files and their names, commit messages, authors, and the names of branches and tags.
+- Issues, pull requests, reviews, comments, releases and wikis, with their titles.
+- What a workflow prints. In a public repository [everybody can see the logs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility). So before you push a workflow, or a script that one runs, ask what it could print.
+
+When in doubt, it is private. What is public already, such as a quote from the same repository, needs no second check.
+
+## Keep it cheap
+
+**The guard comes first.** It costs no tokens, so nobody reads anything before it has passed.
+
+**One read covers a push**: its commits, the name of the branch, and the text of the pull request, here in `description.md`. This puts them into one file, runs the guard on it, and stops at the first step that fails:
+
+```sh
+keep=$(git rev-parse --git-dir)/going-out && mkdir -p "$keep" &&
+{ git branch --show-current &&
+  git log -p --cc --reverse --format='%nauthor %an <%ae>, committer %cn <%ce>%n%B' origin/main..HEAD &&
+  cat description.md; } > "$keep/new" &&
+python3 /path/to/leaks.py - < "$keep/new" &&
+id=$(git hash-object "$keep/new") && mv "$keep/new" "$keep/$id.txt" && ls "$keep/$id".*
+```
+
+It names `<hash>.txt`, which the reader gets, and `<hash>.read` if exactly this was read before. If it names no file, a step failed, and nothing may go out. The files lie in `.git`, so they never go out themselves. After the first push, `origin/<your branch>..HEAD` is enough. A tag with a message needs a read of its own, `git cat-file -p <tag>`. Look at pictures and other files that aren't text yourself.
+
+**The reader is small.** [`examples/leak-reader.md`](../examples/leak-reader.md) says what to look for. Write your own list of what is private into it. In Claude Code, put it into `~/.claude/agents/` before the session starts: it then runs on a small model, with one tool and [without your project's instructions](https://code.claude.com/docs/en/sub-agents). Everywhere else, start a new agent on a small model with the same text first and the path of the file last, so that the part that never changes can be cached.
+
+**Its answer is kept for exactly this content**, beside the file:
+
+```sh
+echo "nothing found, up to commit $(git rev-parse HEAD)" > .git/going-out/<hash>.read
+```
+
+So the same content is never read twice. After a change, have only the new part read, `diff -u` between the old file and the new one, and add `after <old hash>` to the note. A program can follow these notes. Where there is none for exactly what goes out, nothing goes out.
+
+If a check finds something, take it out of every commit that would go out, not only out of the last one, because git sends them all. If the reader is only unsure, look for yourself: a place may stay if the same is public already, or if it is advice that anybody could give.
+
+## Leave it to a verifier
+
+A rule holds better when a program asks for it. If you have a verifier, for example one that also asks for the note of the second reader, name its command in one place:
+
+```sh
+git config leaks.check "my-verifier before-push"
+```
+
+The [hook for each push](leaks.md#set-it-up) then runs it instead of `leaks.py`. The command gets what `leaks.py` gets: `--push`, the remote and its address, with git's lines about the push on its input. Git pushes only if it ends with 0. Check other text, such as a comment, with the verifier's own command for that.
+
+## If something may be out already
+
+Tell the owner at once, in private, where it is. Write nothing about it in public: no commit, issue, pull request or comment, because that shows others where to look. The owner decides what is removed. A key or password counts as known, so revoke it first.
+
+## Make it a rule for your agents
+
+Put this into `AGENTS.md` or the file that your agents read, with your own list of what is private:
+
+```markdown
+**Before anything goes to a public repository, three separate checks pass:** the leak guard, your own reading, and a second reader who looks only for leaks. This holds for code, commits with their messages, names of branches, everything written in issues and pull requests, and what a workflow is written to print or post. If one fails or can't run, push and post nothing. Report a leak that may be out already to the owner in private, never in public.
+```

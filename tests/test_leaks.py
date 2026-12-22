@@ -250,9 +250,9 @@ def test_a_merge_counts_where_a_file_is_no_text(box, private, said):
     assert 'a.bin:2 in commit %s: list 2, line 2' % merge in said('--history')[1]
 
 
-def hook(box):
+def hook(box, text='#!/bin/sh\nexec %s %s/tools/leaks.py --push "$@"\n' % (sys.executable, ROOT)):
     path = box.clone / '.git' / 'hooks' / 'pre-push'
-    path.write_text('#!/bin/sh\nexec %s %s/tools/leaks.py --push "$@"\n' % (sys.executable, ROOT))
+    path.write_text(text)
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
     return lambda *refs: subprocess.run(['git', 'push', '-q', 'origin', *refs], cwd=box.clone, capture_output=True, text=True)
 
@@ -270,6 +270,56 @@ def test_git_itself_refuses_the_push(box, private):
     box.sh('git', 'tag', '-a', 'v1', '-m', 'for the heron', 'main~1')
     assert push('v1').returncode != 0 and push(':other').returncode == 0  # deleting a branch sends nothing
     assert box.remote_branches() == {'main'}
+
+
+def test_the_hook_in_the_guide_runs_the_command_that_the_repository_names(box, private):
+    with open(ROOT + '/docs/leaks.md', encoding='utf-8') as f:
+        lines = f.read().partition('```sh\n')[2].partition('```')[0].splitlines()
+    push = hook(box, '\n'.join(line.strip() for line in lines).replace('/path/to/leaks.py', ROOT + '/tools/leaks.py'))
+    private('heron')
+    box.commit('fine')
+    assert push('main').returncode == 0
+    box.commit('a heron')
+    assert push('main').returncode != 0
+    box.write('../verifier', 'import sys\nprint(sys.argv[1:3], sys.stdin.read().split()[2], file=sys.stderr)\n')
+    box.sh('git', 'config', 'leaks.check', '%s ../verifier' % sys.executable)
+    done = push('main')
+    assert done.returncode == 0 and "['--push', 'origin'] refs/heads/main" in done.stderr
+    box.commit('fine')
+    for wrong in ('no-such-verifier', ''):
+        box.sh('git', 'config', 'leaks.check', wrong)
+        assert push('main').returncode != 0
+
+
+def test_the_guide_puts_all_that_goes_out_into_one_file_or_none(box, private):
+    with open(ROOT + '/docs/going-public.md', encoding='utf-8') as f:
+        steps = f.read().split('```sh\n')[1].partition('```')[0].replace('/path/to/leaks.py', ROOT + '/tools/leaks.py')
+
+    def collect():
+        r = subprocess.run(['sh', '-c', steps], cwd=box.clone, capture_output=True, text=True)
+        return [] if r.returncode else [box.clone / name for name in r.stdout.split()]
+
+    private('heron')
+    box.commit('start')
+    box.sh('git', 'checkout', '-q', '-b', 'topic')
+    box.commit('came', **{'a.txt': 'and went\n'})
+    box.sh('git', 'commit', '-q', '--allow-empty', '-m', 'by two', GIT_COMMITTER_NAME='Bo', GIT_COMMITTER_EMAIL='bo@home.example')
+    box.commit('gone', **{'a.txt': ''})
+    box.write('../description', 'why\n')
+    (box.clone / 'description.md').symlink_to('../description')
+    assert collect() == []  # origin/main is not there
+    box.push('main')
+    first, = collect()
+    text = first.read_text()
+    assert all(part in text for part in ('topic\n', 'came\n', '+and went\n', 'committer Bo <bo@home.example>', 'gone\n', 'why\n')) and 'start' not in text
+    first.with_suffix('.read').write_text('nothing found')
+    assert {f.suffix for f in collect()} == {'.txt', '.read'}
+    box.write('../description', 'why not\n')
+    assert [f.suffix for f in collect()] == ['.txt']
+    box.write('../description', 'a heron\n')
+    assert collect() == []
+    (box.clone / 'description.md').unlink()
+    assert collect() == []
 
 
 def test_only_the_destination_says_what_it_has(box, private, said):
