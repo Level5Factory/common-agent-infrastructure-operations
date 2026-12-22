@@ -38,7 +38,7 @@ CLOSES = re.compile(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b',
 API = 'https://api.anthropic.com/v1/messages'
 MODEL = 'claude-opus-5-6'
 TRIES = 3
-MOST, LEAST = 64000, 4000  # how many tokens an answer may have, and with how few it is not worth asking
+MOST, LEAST = 32000, 4000  # how many tokens an answer may have, and with how few it is not worth asking
 # Dollars for a million tokens, read and written: https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-22
 PRICES = {'claude-fable-5-2': (8, 40), 'claude-opus-5-6': (4, 20), 'claude-opus-5-5': (4, 20), 'claude-opus-4-8': (5, 25),
           'claude-sonnet-5-6': (2, 10), 'claude-sonnet-5-5': (2, 10)}
@@ -217,24 +217,28 @@ def claude(path, body):
 
 
 def one_answer(body, limit, used):
-    """Ask once, with at most `limit` tokens to read and write.  Add what it took to `used`, also when nothing comes of it."""
+    """Ask once, with at most `limit` tokens to read and write.  Add what it took to `used`, also when nothing comes of it.
+
+    Only the end of an answer says how many tokens it has.  One that breaks off counts with as many as it was allowed."""
     with claude('/count_tokens', {k: body[k] for k in ('model', 'system', 'messages')}) as counted:
         size = json.load(counted)['input_tokens']
     if limit - size < LEAST:
         # without the numbers, which not everybody may see: see SHOW_USAGE
         raise NoAnswer('Too few of the tokens that `max-tokens` allows are left for an answer. The change is too large, or attempts before took them.')
-    text = stop = None
+    most, text, stop = min(limit - size, MOST), None, None
     took = {'input_tokens': 0, 'output_tokens': 0}
     try:
-        with claude('', {**body, 'stream': True, 'max_tokens': min(limit - size, MOST)}) as answer:
+        with claude('', {**body, 'stream': True, 'max_tokens': most}) as answer:
             # in pieces, while it is being written, so that a long one does not time out
             for event in (json.loads(line[5:]) for line in answer if line.startswith(b'data:')):
                 kind = event['type']
                 if kind == 'message_start':
                     used['model'] = event['message']['model']
                     took.update({k: event['message']['usage'].get(k) or 0 for k in took})
-                elif kind == 'content_block_start' and event['content_block']['type'] == 'text':
-                    text = ''  # the last text is the answer
+                elif kind == 'content_block_start':
+                    took['output_tokens'] = most
+                    if event['content_block']['type'] == 'text':
+                        text = ''  # the last text is the answer
                 elif kind == 'content_block_delta' and event['delta']['type'] == 'text_delta':
                     text += event['delta']['text']
                 elif kind == 'message_delta':
@@ -248,6 +252,9 @@ def one_answer(body, limit, used):
                 raise NoAnswer('The Claude API broke off its answer.', 20)
     finally:
         used.update({k: used[k] + took[k] for k in took})
+        read, written = PRICES.get(used['model']) or (None, None)  # another model may have answered the time before
+        used['cost_usd'] = None if read is None or used['cost_usd'] is None else round(
+            used['cost_usd'] + (took['input_tokens'] * read + took['output_tokens'] * written) / 1e6, 6)
     if stop != 'end_turn':
         # an answer that did not fit the wanted form can do so the next time
         raise NoAnswer('Claude stopped early: %s.' % stop, 0 if stop == 'schema_enforcement_failed' else None)
@@ -263,7 +270,7 @@ def ask():
             'fallbacks': 'default',  # a safety filter can stop a review of harmless security work: then another model may do it
             'system': BRIEF % 'attached',
             'messages': [{'role': 'user', 'content': [*attached(), {'type': 'text', 'text': 'Review this pull request.'}]}]}
-    used = {'model': body['model'], 'paid_by': 'api', 'input_tokens': 0, 'output_tokens': 0}
+    used = {'model': body['model'], 'paid_by': 'api', 'input_tokens': 0, 'output_tokens': 0, 'cost_usd': 0}
     try:
         for left in reversed(range(TRIES)):
             try:
@@ -276,9 +283,6 @@ def ask():
                     sys.exit(1)
                 time.sleep(e.wait)
     finally:
-        if used['model'] in PRICES:
-            read, written = PRICES[used['model']]
-            used['cost_usd'] = round((used['input_tokens'] * read + used['output_tokens'] * written) / 1e6, 4)
         with open(USAGE, 'w', encoding='utf-8') as f:
             json.dump(used, f)
 

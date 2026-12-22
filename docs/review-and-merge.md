@@ -69,8 +69,8 @@ Set these under `with:` in the workflow.
 With a key and the usual model, expect about 20 cents for a change of 300 lines (prices of December 2026). To keep that low:
 
 - The review waits for the checks, and does not start if one fails.
-- What a review asked to change is not reviewed again until something is different: the change with its surroundings, the description, the issues, the rules, the model or the effort. An approval is not remembered, because a workflow that somebody pushes could post one under the same name.
-- `max-tokens` is a limit for each run, and all its attempts count.
+- What a review asked to change is not reviewed again until something is different: the change with its surroundings, the description, the issues, the rules, the model or the effort. An approval is not remembered, because a workflow that somebody pushes could post one under the same name. If you give `review` a `token` of your own, nothing is remembered, because only reviews by GitHub's own bot count for this.
+- `max-tokens` is a limit for each run, and all its attempts count. An answer that breaks off counts with the most that it could have, so the real cost can be lower than the one shown.
 - A cheaper `model` or a lower `effort` costs less, and can miss more.
 
 In a private repository, the summary of the run and the posted review say what it took. The review also has it in a hidden line for programs, `<!-- claude-usage: {…} -->`, and the action has it as the output `usage`. In a public repository everybody could read that, so only the output has it, unless you set `show-usage` to `always`. Claude Code, which reviews when you use a token, writes its cost into the log in every case.

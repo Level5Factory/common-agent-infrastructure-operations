@@ -159,9 +159,9 @@ def test_nobody_else_can_say_that_it_was_reviewed(pull, digest, forged):
     assert 'verdict=' not in pull.output()
 
 
-def stream(*texts, stop='end_turn', end=True):
+def stream(*texts, stop='end_turn', end=True, model='claude-opus-5-6'):
     """What the Claude API sends for a message with these texts."""
-    sent = [{'type': 'message_start', 'message': {'model': 'claude-opus-5-6', 'usage': {'input_tokens': 9, 'output_tokens': 1}}}, {'type': 'ping'},
+    sent = [{'type': 'message_start', 'message': {'model': model, 'usage': {'input_tokens': 9, 'output_tokens': 1}}}, {'type': 'ping'},
             {'type': 'content_block_start', 'content_block': {'type': 'thinking', 'thinking': ''}},
             {'type': 'content_block_delta', 'delta': {'type': 'signature_delta', 'signature': 'x'}}]
     for text in texts:
@@ -233,7 +233,28 @@ def test_a_review_stays_within_its_tokens(api, pull, monkeypatch):
     api.answers += [stream('no', stop='schema_enforcement_failed'), stream(json.dumps(FINE))]
     rv.ask()
     assert [body['max_tokens'] for _, body in api.requests] == [9000 - 9, 9000 - 9 - 7 - 9]
-    assert took(pull) == {'model': 'claude-opus-5-6', 'paid_by': 'api', 'input_tokens': 18, 'output_tokens': 14, 'cost_usd': 0.0004}
+    assert took(pull) == {'model': 'claude-opus-5-6', 'paid_by': 'api', 'input_tokens': 18, 'output_tokens': 14, 'cost_usd': 0.000352}
+
+
+def test_an_answer_that_breaks_off_counts_with_all_that_it_could_have_taken(api, pull):
+    code, headers, text = stream(json.dumps(FINE))
+    api.answers += [(code, headers, text.split('event: message_delta')[0]), stream(json.dumps(FINE))]
+    rv.ask()
+    assert [body['max_tokens'] for _, body in api.requests] == [rv.MOST, rv.MOST] and took(pull)['output_tokens'] == rv.MOST + 7
+
+
+def test_an_error_before_the_answer_begins_costs_next_to_nothing(api, pull):
+    code, headers, text = stream()
+    api.answers += [(code, headers, text.split('event: ping')[0]), stream(json.dumps(FINE))]
+    rv.ask()
+    assert took(pull)['output_tokens'] == 1 + 7
+
+
+@pytest.mark.parametrize('model, cost', [('claude-sonnet-5-6', 0.000264), ('claude-unknown', None)])
+def test_each_attempt_has_the_price_of_the_model_that_answered(api, pull, model, cost):
+    api.answers += [stream('no', model=model), stream(json.dumps(FINE))]
+    rv.ask()
+    assert took(pull)['cost_usd'] == cost
 
 
 def test_what_is_too_large_is_not_sent(api, pull):
