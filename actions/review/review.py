@@ -226,7 +226,7 @@ def gather(number, old, new, base):
     for issue_number in CLOSES.findall(description):
         parts['spec/issue-%s.md' % issue_number] = issue(issue_number)
     # from the base, so that a change cannot loosen its own review
-    for path in (git('ls-tree', '-r', '-z', '--name-only', base) or '').split('\0'):
+    for path in (git('ls-tree', '--full-tree', '-r', '-z', '--name-only', base) or '').split('\0'):
         for folder, wanted in (('rules', os.path.basename(path) in RULES),
                                ('spec', any(fnmatch.fnmatchcase(path, p.strip()) for p in os.environ['SPEC'].splitlines() if p.strip()))):
             if wanted:

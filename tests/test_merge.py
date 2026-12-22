@@ -86,7 +86,7 @@ def test_a_pull_request_that_is_not_ready_is_left(ready, change, reason):
 
 @pytest.mark.parametrize('file', [
     '.github/workflows/test.yml', {'filename': 'x.yml', 'previous_filename': '.github/workflows/x.yml'}, 'app/package-lock.json', 'uv.lock',
-    'go.sum', 'requirements-dev.txt', 'AGENTS.md', 'lib/agents.md', '.claude/settings.json', 'app/.claude/skills/a/run.py', '.gitleaks.toml', 'app/pytest.ini', 'policy/a.toml'])
+    'go.sum', 'requirements-dev.txt', 'AGENTS.md', 'lib/agents.md', '.claude/settings.json', 'app/.claude/skills/a/run.py', '.gitleaks.toml', '.github/land.toml', 'app/pytest.ini', 'policy/a.toml'])
 def test_a_change_to_workflows_lockfiles_or_agent_policy_is_for_a_person(ready, file):
     ready.set_up(files=['a.py', file])
     assert 'a person merges it' in ready()

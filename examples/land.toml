@@ -6,6 +6,7 @@ reverts = 2                                 # unless set: no limit
 revert_days = 90
 checks = ["build", "tests", "status:scan"]  # unless set: any check
 level = false
+workflow = "review-and-merge.yml"           # the workflow that reviews first, if the repository has one
 spec = ["docs/spec/*.md"]                   # unless set: none
 trusted = ["your-org/shared"]               # unless set: none
 hold_label = "hold"

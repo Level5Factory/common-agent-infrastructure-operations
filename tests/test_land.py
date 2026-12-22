@@ -32,15 +32,22 @@ def repo(box, capsys):
     box.answer(R + '/pulls/5/reviews', {'id': 1})
     box.answer(R + '/pulls/5/merge', {'sha': 'f' * 40})
 
-    def push(files=(('a.txt', 'two\n'),), check='success', base=box.base):
+    def push(files=(('a.txt', 'two\n'),), check='success', base=box.base, status=None, workflow=None):
+        """A new commit on the branch.  `workflow` is how the one that reviews ended, or `running`."""
         box.head = box.commit('change', **dict(files))
         box.push('topic')
         at = '%s/commits/%s/' % (R, box.head)
         ran = [{'id': 1, 'name': 'test', 'conclusion': check, 'details_url': '', 'app': {'slug': 'ci'}, 'check_suite': {'id': 1}}] if check != 'none' else []
-        box.answer(at + 'check-runs?per_page=1', {'total_count': len(ran)})
+        runs = []
+        if workflow:
+            runs = [{'id': 8, 'workflow_id': 80, 'name': 'review and merge', 'path': '.github/workflows/review-and-merge.yml', 'html_url': 'https://example.com/run',
+                     'head_repository': {'full_name': 'example/project'}, 'conclusion': None if workflow == 'running' else workflow}]
+            ran.append({'id': 2, 'name': 'review', 'conclusion': runs[0]['conclusion'], 'details_url': 'https://github.com/example/project/actions/runs/8/job/1',
+                        'app': {'slug': 'github-actions'}, 'check_suite': {'id': 2}})
+            box.answer(R + '/actions/runs/8', runs[0])
         box.answer(at + 'check-runs' + PAGE, {'check_runs': ran})
-        box.answer(at + 'status' + PAGE, {'statuses': []})
-        box.answer('%s/actions/runs?head_sha=%s&per_page=100&page=1' % (R, box.head), {'workflow_runs': []})
+        box.answer(at + 'status' + PAGE, {'statuses': [{'context': 'scan', 'state': status}] if status else []})
+        box.answer('%s/actions/runs?head_sha=%s&per_page=100&page=1' % (R, box.head), {'workflow_runs': runs})
         box.answer('%s/compare/main...%s' % (R, box.head), {'base_commit': {'sha': base}, 'merge_base_commit': {'sha': box.base}})
         box.answer(R + '/pulls/5/files' + PAGE, [{'filename': name} for name in dict(files)])
         box.pull['head'] = {'sha': box.head, 'repo': {'full_name': 'example/project'}}
@@ -120,6 +127,22 @@ def test_an_answer_that_cannot_be_used_is_no_review(repo, text):
     assert not repo.posts() and not repo.merges()
 
 
+def test_a_review_no_longer_counts_once_what_it_read_has_changed(repo):
+    path = repo.review(FINE)
+    repo('finish', path, '--settings', settings(repo, 'checks = ["none"]')[1], fails=True)  # posted, and not merged yet
+    repo.box.answer(R + '/issues/7', {'title': 'Say goodbye', 'body': ''})
+    assert 'changed after the review' in repo('finish', fails=True)
+    assert 'changed after the review' in repo('finish', path, fails=True)
+    assert len(repo.posts()) == 1 and not repo.merges()
+
+
+def test_an_answer_cannot_take_the_place_of_a_later_one(repo):
+    first = repo.review(FINE)
+    repo('finish', repo.review({**FINE, 'findings': [HARM]}), fails=True)
+    assert 'reviewed already, with the verdict `changes`' in repo('finish', first, fails=True)
+    assert len(repo.posts()) == 1 and not repo.merges()
+
+
 def test_a_review_is_only_for_the_commit_that_it_read(repo):
     path = repo.review(FINE)
     old = repo.box.head
@@ -136,15 +159,49 @@ def test_a_mark_counts_only_as_the_last_line_from_somebody_who_may_push(repo, lo
     assert 'No review of' in repo('finish', fails=True) and not repo.merges()
 
 
-@pytest.mark.parametrize('check, reason', [('failure', 'did not pass: test'), (None, 'waiting for test'), ('none', 'No check ran')])
+@pytest.mark.parametrize('check, reason', [
+    ('failure', 'did not pass: test'), (None, 'waiting for test'), ('none', 'waiting for any check that passes'), ('skipped', 'waiting for any check that passes')])
 def test_nothing_is_reviewed_or_merged_before_the_checks_pass(repo, check, reason):
     path = repo.review(FINE)
     repo.push([('a.txt', 'two\n')], check)
     assert reason in repo('start', fails=True)
     about = os.path.join(os.path.dirname(path), 'about.json')
+    pull = {'head': {'sha': repo.box.head}, 'base': {'ref': 'main'}, 'number': 5}
+    read = {'commit': repo.box.head, 'digest': land.material('example/project', pull, land.DEFAULTS)[1]}
     text = open(about).read()
-    open(about, 'w').write(re.sub('"commit": "[^"]*"', '"commit": "%s"' % repo.box.head, text))
+    open(about, 'w').write(json.dumps({**json.loads(text), **read}))
     assert reason in repo('finish', path, fails=True) and not repo.merges()
+
+
+def test_a_commit_status_is_a_check_too(repo):
+    repo.push([('a.txt', 'three\n')], 'none', status='success')
+    assert repo('start')
+    repo.push([('a.txt', 'four\n')], 'none', status='failure')
+    assert 'did not pass: status:scan' in repo('start', fails=True)
+
+
+@pytest.mark.parametrize('ended, posted, said', [
+    ('running', (), 'A workflow reviews this now'),
+    ('failure', ('changes',), 'with the verdict `changes`: https://example.com/2. Mend'),
+    ('success', ('approve',), 'It merges this too, or says why not: https://example.com/run')])
+def test_nothing_is_reviewed_twice_where_a_workflow_reviews(repo, ended, posted, said):
+    repo.push([('a.txt', 'three\n')], workflow=ended)
+    repo.box.reviews = [{'user': {'login': 'github-actions[bot]'}, 'body': 'So.\n' + land.THEIRS % (verdict, 'd'), 'html_url': 'https://example.com/2',
+                         'state': 'COMMENTED', 'commit_id': repo.box.head} for verdict in posted]
+    assert said in repo('start', fails=True) and not repo.posts()
+    assert repo('start', *settings(repo, 'workflow = ""'), fails=True) if ended == 'failure' else True  # then it is a check like any other
+
+
+@pytest.mark.parametrize('login, of', [('eve', 'head'), ('github-actions[bot]', 'base')])
+def test_a_session_does_what_the_workflow_left_undone(repo, login, of):
+    repo.push([('a.txt', 'three\n')], workflow='failure')
+    repo.box.reviews = [{'user': {'login': login}, 'body': land.THEIRS % ('changes', 'd'), 'html_url': 'x', 'state': 'COMMENTED', 'commit_id': getattr(repo.box, of)}]
+    assert 'Merged' in repo('finish', repo.review(FINE))
+
+
+def test_a_workflow_that_failed_counts_unless_it_is_the_one_that_reviews(repo):
+    repo.push([('a.txt', 'three\n')], workflow='failure')
+    assert 'did not pass: review' in repo('start', *settings(repo, 'workflow = "other.yml"'), fails=True)
 
 
 @pytest.mark.parametrize('text, reason', [('max_lines = 1', '2 lines'), ('person = ["*.txt"]', 'It changes a.txt'), ('checks = ["scan"]', 'waiting for scan')])
@@ -169,6 +226,29 @@ def test_a_file_that_decides_what_runs_needs_a_person_and_the_reviewer_is_told(r
     assert 'that you can see: AGENTS.md\n' in open(os.path.join(os.path.dirname(path), 'review.md')).read()
 
 
+def test_a_new_name_does_not_hide_what_a_file_was(repo):
+    repo.box.sh('git', 'mv', 'AGENTS.md', 'notes.txt')
+    repo.push([('a.txt', 'one\n')])
+    path = repo('start', *settings(repo, 'person = []')).split()[-1]
+    assert 'that you can see: AGENTS.md\n' in open(os.path.join(os.path.dirname(path), 'review.md')).read()
+
+
+def test_the_reviewer_gets_all_rules_and_the_spec_wherever_this_runs(repo, monkeypatch):
+    repo.box.sh('git', 'checkout', '-q', 'main')
+    repo.box.commit('spec', **{'docs/spec/greeting.md': 'Politely.\n', 'sub/AGENTS.md': 'Be brief.\n'})
+    repo.box.push('main')
+    repo.box.base = repo.box.sh('git', 'rev-parse', 'HEAD')
+    repo.box.sh('git', 'checkout', '-q', '-B', 'topic')
+    repo.box.sh('git', 'push', '-q', 'origin', ':topic')
+    repo.push([('a.txt', 'three\n'), ('ci.yml', 'uses: example/shared@main\n')], base=repo.box.base)
+    repo.box.answer('repos/example/shared', {'default_branch': 'main'})
+    monkeypatch.chdir(repo.box.clone / 'sub')
+    path = repo('start', *settings(repo, 'spec = ["docs/spec/*"]\ntrusted = ["example/shared"]')).split()[-1]
+    said = open(os.path.join(os.path.dirname(path), 'review.md')).read()
+    assert all(part in said for part in ('rules/AGENTS.md\nBe kind.', 'rules/sub/AGENTS.md\nBe brief.', 'spec/docs/spec/greeting.md\nPolitely.',
+                                         'main is the default branch of example/shared'))
+
+
 @pytest.mark.parametrize('text', ['colour = "red"', 'max_lines = "many"', 'method = "push"', 'method ='])
 def test_settings_that_make_no_sense_stop_it(repo, text):
     assert re.search('unknown or of the wrong kind|to one of these|cannot be read', repo('start', *settings(repo, text), fails=True))
@@ -191,7 +271,11 @@ def test_without_a_method_the_repository_decides_unless_it_allows_several(repo):
 
 
 def test_the_branch_can_have_to_be_level_with_its_base(repo):
-    repo.push([('a.txt', 'three\n')], base='e' * 40)
+    repo.box.sh('git', 'checkout', '-q', 'main')
+    newer = repo.box.commit('newer', **{'b.txt': 'one\n'})
+    repo.box.push('main')
+    repo.box.sh('git', 'checkout', '-q', 'topic')
+    repo.push([('a.txt', 'three\n')], base=newer)
     assert 'does not hold all of main' in repo('start', *settings(repo, 'level = true'), fails=True)
 
 

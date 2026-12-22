@@ -185,7 +185,7 @@ def waiting_for(repo, commit, workflow, needed):
     for a fork that has the same commit do not count either: a stranger can start those.
 
     A commit status is called `status:` and its name here, so that it cannot stand in for a check: a check comes from an app,
-    and a status from anybody who can push."""
+    and a status from anybody who can push.  `*` needs any of the two that has really passed."""
     runs = {r['id']: r for r in every('repos/%s/actions/runs?head_sha=%s' % (repo, commit), 'workflow_runs')}
     ignored = {i for i, r in runs.items() if r['workflow_id'] == workflow or (r['head_repository'] or {}).get('full_name') != repo}
     latest = {}
@@ -200,7 +200,9 @@ def waiting_for(repo, commit, workflow, needed):
     state = [(c['name'], result(c)) for c in latest.values()]
     state = [(name, 'not run' if name in needed and s in ('neutral', 'skipped') else s) for name, s in state]
     state += [('status:' + s['context'], s['state']) for s in every('repos/%s/commits/%s/status' % (repo, commit), 'statuses')]
-    state += [(name, 'pending') for name in needed - {name for name, _ in state}]
+    state += [(name, 'pending') for name in needed - {'*'} - {name for name, _ in state}]
+    if '*' in needed and not {'success', 'pending'} & {s for _, s in state}:
+        state.append(('any check that passes', 'pending'))
     # A run as a whole shows that a job waits for another one before it starts, or that the workflow could not start
     last = {r['workflow_id']: i for i, r in sorted(runs.items()) if i not in ignored}
     state += [(r['name'] or r['path'], result(r)) for i, r in runs.items()
