@@ -265,10 +265,13 @@ def read(path):
         except ValueError:
             import yaml
             try:
-                found = yaml.safe_load(text)
+                loader = yaml.SafeLoader(text)
+                loader.yaml_implicit_resolvers = {  # JSON has no dates, so one stays the text that it is
+                    first: [(tag, form) for tag, form in forms if not tag.endswith(':timestamp')] for first, forms in loader.yaml_implicit_resolvers.items()}
+                found = loader.get_single_data()
             except yaml.YAMLError as e:
                 raise Failed('%s: %s' % (path, e)) from e
-        found = json.loads(json.dumps(found, default=str))  # JSON has no dates, so a value that is one becomes text
+        found = json.loads(json.dumps(found, allow_nan=False))  # refuses what JSON does not have, and makes each name a text
     except (OSError, ImportError, ValueError, TypeError) as e:
         raise Failed('%s: %s' % (path, e)) from e
     if not isinstance(found, dict):

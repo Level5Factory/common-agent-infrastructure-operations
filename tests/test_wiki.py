@@ -248,12 +248,12 @@ def test_what_is_handed_in_may_be_yaml(wiki, monkeypatch):
     wiki('begin')
     wiki.box.write('../plan.yaml', 'pages:\n  - path: a\n')
     assert wiki('plan', '../plan.yaml') == {'pages': [{'path': 'a'}], 'tool': 'submit_plan'}
-    for text in (b'pages: [', b'pages: \xff', b'- path: a', b''):
+    for text in (b'pages: [', b'pages: \xff', b'- path: a', b'', b'pages: !!set {a}', b'pages: !!binary YQ==', b'pages: .nan', b'{"pages": Infinity}'):
         (wiki.box.tmp / 'plan.yaml').write_bytes(text)
         with pytest.raises(SystemExit, match='plan.yaml'):
             wiki('plan', '../plan.yaml')
-    wiki.box.write('../plan.yaml', 'pages: [{title: 2030-01-01, 1: true}]\nrunId: mine\nself: 1\n')
-    assert wiki('plan', '../plan.yaml') == {'pages': [{'title': '2030-01-01', '1': True}], 'self': 1, 'tool': 'submit_plan'}
+    wiki.box.write('../plan.yaml', 'pages: [{title: 2030-01-01, 2030-01-02: 2030-01-01T10:00:00Z, at: 2030-01-01 10:00:00, 1: true}]\nrunId: mine\nself: 1\n')
+    assert wiki('plan', '../plan.yaml') == {'pages': [{'title': '2030-01-01', '2030-01-02': '2030-01-01T10:00:00Z', 'at': '2030-01-01 10:00:00', '1': True}], 'self': 1, 'tool': 'submit_plan'}
     wiki.box.write('../plan.yaml', 'pages: []')
     monkeypatch.setitem(sys.modules, 'yaml', None)
     with pytest.raises(SystemExit, match='yaml'):
