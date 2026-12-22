@@ -1,5 +1,7 @@
 # Documentation
 
+**To update a wiki, do not read this page.** Run `python3 COMMON/tools/wiki.py due` at the top of the repository, where `COMMON` is the folder with this one. It says whether an update is worth it, and then all that you need to know for it. This page is for the first wiki, and for whoever wants to know how it works.
+
 A repository keeps its own documentation, as Markdown. An agent writes a wiki of the code into one folder, `openwiki/`, and that folder meets three things at once:
 
 | What | What it adds |
@@ -61,7 +63,7 @@ Start on a new branch from your main branch, with nothing else in it. OpenWiki r
 4. **Finish:** `wiki.py finish`. The first time, it prints the `namespace` of the wiki. Check it now, because it [must not change later](#merging-it).
 5. **Say what the wiki is about.** Add a `title`, a `description` and a `license` under `okf_version` in `openwiki/index.md`. They stay when the index is written again.
 6. **Check:** `python3 COMMON/actions/check/check.py docs`, after `git add`.
-7. **Read it against the code**, best with a fresh agent that did not write it. The check looks at the format only, and OpenWiki only at whether the cited lines exist. In the wiki of this repository, such a reading found 33 statements in 296 that were wrong, misleading or not shown by their lines, after everything else had passed.
+7. **Read it against the code**, with a fresh agent that did not write it. Its whole task is to run `wiki.py proof` and do what that says: it prints what is new in the pages, and the lines that the statements cite. The check looks at the format only, and OpenWiki only at whether the cited lines exist. Such a reading still finds statements that are wrong, misleading or not shown by their lines, after everything else has passed.
 
 A page starts like this. OpenWiki adds `generated`, `verified` and `sources`, and the tool adds the `id`. Never change an id, even if the page moves. If a page has another id than in the last commit, the tool puts the old one back.
 
@@ -117,20 +119,21 @@ A level is there as soon as it has a wiki. No file lists them.
 
 ## Keep the wiki true
 
-After the first run there are only updates. `init` would delete the wiki, with its ids and links, so `wiki.py` refuses it.
+Run `wiki.py due` once a week or after a larger change, not after each pull request. It takes a second, needs no model and starts nothing. It answers `Not due` if nothing has changed that the wiki rests on, or if the last update is less than 7 days old and fewer than 10 statements are concerned. `due 3` waits only 3 days, and `due 0` not at all. For the wiki of a level, it is `wiki.py --level research due`, and the commands that it prints name the level too.
 
-Update the wiki when a piece of work is finished or before a release, not with every change. `wiki.py begin` compares it with the code, without a model:
+If an update is due, it prints the statements whose lines have changed, how these lines have changed, the new files, and three more steps:
 
-- `noop`: nothing to do.
-- `claimIssues`: the statements whose lines have changed. Plan only those pages, and pages for what is new. If nothing needs writing, hand in `pages: []` and finish.
+1. The agent edits the pages, and writes what it decided about each of these statements into a small file. It opens other code only for what is new.
+2. `wiki.py update <file>` hands it all in at once. If something is wrong, it says so and puts back what it has written.
+3. A fresh agent runs `wiki.py proof`, as in the last step above. After an update that shows only what is new or rests on changed lines.
 
-To change what a page says although the code is the same, edit the page and run `wiki.py begin update`. It then names that page under `pageUpdateWindows`, with `fullReview`. Plan it and hand it in like any other. The same goes for a page that somebody has edited since the last run, and for a new page that you have written before `begin`. Once the update is open, you can plan more new pages, and name pages to delete under `deletePages`.
+To change what a page says although the code is the same, edit it and run `wiki.py update` with a file that holds `{}`, or the corrected statements under `claims`. After the first run there are only updates. `init` would delete the wiki, with its ids and links, so `wiki.py` refuses it.
 
-For a page that is there already, `next` lists the claims to decide on. In `submit`, put the ones that still hold under `confirmedClaimIds`, the ones that are gone under `retractedClaimIds`, and changed ones under `claims` with their `id`.
+`begin update`, `plan`, `next` and `submit` work for an update too. For a page that is there already, `submit` then takes the statements that still hold under `confirmedClaimIds`, those that are gone under `retractedClaimIds`, and changed ones under `claims` with their `id`.
 
 ## What it costs
 
-No key and no bill. The agent that writes the wiki uses its own plan, and most of what it takes is reading the code once. The wiki of this repository took one reading of about 3,000 lines of code, and has six pages. An update takes much less, because `begin` finds the statements to look at again without a model. A check is one short job in GitHub Actions.
+No key and no bill. The agent that writes the wiki uses its own plan, and most of what it takes is reading the code once. A repository of about 3,000 lines gets about six pages. An update takes much less: after a large change, `due` prints about a tenth of the differences, and nothing else of the old code has to be read. A check is one short job in GitHub Actions.
 
 In a pull request with a wiki, two lines in three are OpenWiki's own notes, in `openwiki/.claims/` and two more files with a dot. Nobody has to read those. For the [review](review-and-merge.md), give the setting `generated` the value `"*openwiki/.claims/*"`, for this wiki and those of all levels. Or an update of several pages can be too large for it.
 
@@ -147,7 +150,7 @@ Do not use the scheduled workflow that OpenWiki offers. It runs a model of its o
 
 Once a week, [a workflow here](../.github/workflows/formats.yml) looks for newer versions. If there is one, it writes a small wiki with it, runs the check, and opens a pull request that says how that went. You get the new versions when you move to a newer commit of this repository. Your repositories need no schedule of their own.
 
-`wiki.py begin update` then brings the wiki to the new version at its next update.
+The next update then brings a wiki to the new version.
 
 The version of OpenWiki also fixes what OpenWiki itself is made of: `before` in the file is the moment when that version came out, and npm takes nothing newer.
 
