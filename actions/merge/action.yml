@@ -1,0 +1,30 @@
+name: Merge
+description: Merge the pull request that this runs on once every other check has passed.
+inputs:
+  method:
+    description: "How to merge: `squash`, `merge` or `rebase`."
+    default: squash
+  by-hand:
+    description: Files that only a person may merge a change to, one pattern on each line. `*` matches any text, `/` included.
+    default: .github/workflows/*
+  hold-label:
+    description: A pull request with this label is left alone.
+    default: hold
+  patience:
+    description: How many seconds to wait for the other checks.
+    default: "1200"
+  token:
+    description: A token that may write contents and pull requests, and read checks and statuses.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        MERGE_METHOD: ${{ inputs.method }}
+        MERGE_BY_HAND: ${{ inputs.by-hand }}
+        MERGE_HOLD_LABEL: ${{ inputs.hold-label }}
+        MERGE_PATIENCE: ${{ inputs.patience }}
+        SCRIPT: ${{ github.action_path }}/merge.py
+      run: python3 "$SCRIPT"

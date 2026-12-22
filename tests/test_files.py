@@ -22,6 +22,10 @@ def test_an_action_puts_no_expression_into_a_script(path):
     action = yaml.safe_load(read(path))
     assert action['name'] and action['description'] and all(i['description'] for i in action['inputs'].values())
     for step in action['runs']['steps']:
+        if 'uses' in step:  # somebody else's action, at a fixed commit
+            assert re.fullmatch(r'[\w-]+/[\w-]+@[0-9a-f]{40}', step['uses'])
+            assert set(re.findall(r'inputs\.([\w-]+)', str(step['with']))) <= set(action['inputs'])
+            continue
         assert '${{' not in step['run']
         script = step['env']['SCRIPT'].split('/')[-1]
         assert os.path.isfile(os.path.join(os.path.dirname(path), script))
@@ -56,3 +60,11 @@ def test_the_guides_name_every_setting_and_every_link_leads_somewhere():
     for path in glob.glob(ROOT + '/*.md') + glob.glob(ROOT + '/docs/*.md'):
         for link in re.findall(r'\]\((?!https?:)([^)#]+)', read(path)):
             assert os.path.exists(os.path.join(os.path.dirname(path), link)), '%s: %s' % (path, link)
+
+
+@pytest.mark.parametrize('action', ['review', 'merge'])
+def test_the_guide_to_reviews_names_every_setting(action):
+    inputs = yaml.safe_load(read('%s/actions/%s/action.yml' % (ROOT, action)))['inputs']
+    guide = read(ROOT + '/docs/review-and-merge.md')
+    secrets = {'claude-code-oauth-token': 'CLAUDE_CODE_OAUTH_TOKEN', 'anthropic-api-key': 'ANTHROPIC_API_KEY'}
+    assert not [name for name in inputs if '`%s`' % secrets.get(name, name) not in guide]
