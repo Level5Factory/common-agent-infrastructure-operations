@@ -334,6 +334,12 @@ def test_a_line_about_what_wrote_a_review_can_stand_below_it(repo, below, counts
     assert ('Merged' if counts else 'No review of') in repo('finish', fails=not counts)
 
 
+@pytest.mark.parametrize('step', ['start', 'finish'])
+def test_it_says_when_there_is_nothing_left_to_do(repo, step):
+    repo.box.pull['merged_at'] = '2030-01-02T10:06:00Z'
+    assert 'merged already' in repo(step, fails=True)
+
+
 @pytest.mark.parametrize('change', [{'title': 'Greet twice'}, 'a.txt'])
 def test_another_change_or_description_gets_a_new_review(repo, change):
     repo.push([('a.txt', 'three\n')])

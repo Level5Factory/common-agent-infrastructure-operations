@@ -3,7 +3,7 @@
 
     GITHUB_REPOSITORY, GITHUB_OUTPUT   set by GitHub
     GH_TOKEN                           reads and writes issues
-    TASK                               one of TASKS, or a file of the repository that holds a question of your own, one on each line
+    TASK                               the questions, one on each line: one of TASKS, or a file of the repository that holds one of your own
     SKIP                               files to leave out, one pattern on each line
     MODEL, EFFORT, MAX_TOKENS          the model, how hard it thinks, and how many tokens each question may read and write
     ANTHROPIC_API_KEY                  the key
