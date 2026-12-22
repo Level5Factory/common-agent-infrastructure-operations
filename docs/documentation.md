@@ -29,7 +29,7 @@ A repository describes only itself. What concerns another one goes there.
 
 [`tools/wiki.py`](../tools/wiki.py) runs OpenWiki from inside a coding agent. The agent reads the code and writes the pages itself. It needs Linux or macOS (or WSL), Python 3.11, PyYAML, git and Node.js 22.22 or later, and no key. (Without PyYAML it takes JSON.)
 
-Start on a new branch from your main branch, with nothing else in it, because OpenWiki remembers the commit that it described. Run everything at the top of the repository. `COMMON` stands for the folder where you have this repository.
+Start on a new branch from your main branch, with nothing else in it. OpenWiki remembers the commit that is checked out, and compares the next update with it. A commit of the branch itself is missing from every new clone after a squash merge, and then the next update asks for a full review of each page. Run everything at the top of the repository. `COMMON` stands for the folder where you have this repository.
 
 1. **Start:** `python3 COMMON/tools/wiki.py begin`. If a run was interrupted, this goes on with it.
 2. **Plan.** Read the code first. Then hand in the pages with `wiki.py plan plan.yaml`. Choose them by subject, not by folder, and always include the quickstart. A small repository needs 3 to 6 pages, and one that is almost empty fewer.
@@ -47,7 +47,7 @@ Start on a new branch from your main branch, with nothing else in it, because Op
        seedPaths: [src/orders.py]
    ```
 
-3. **Write each page.** `wiki.py next` names it. Write that file, and then hand it in with `wiki.py submit claims.yaml`, until `next` answers `complete`. The claims are the statements in the page that matter and that the code could prove wrong. Each one cites its lines.
+3. **Write each page.** `wiki.py next` names it. Write that file, and then hand it in with `wiki.py submit claims.yaml`, until `next` answers `complete`. The claims are the statements in the page that matter and that the code could prove wrong. Each one cites its lines, in one range if that is enough, because OpenWiki notes about 700 characters for each range.
 
    ```yaml
    claims:
