@@ -49,7 +49,7 @@ def test_the_example_settings_are_accepted():
     assert [ln['tag'] for ln in load('actions/release/release.py').settings(ROOT + '/examples/release-lines.toml')['line']] == ['library', 'app']
     cleanup = load('actions/branch-cleanup/branch_cleanup.py')
     path = ROOT + '/examples/branch-cleanup.toml'
-    assert cleanup.settings(path) == {**cleanup.DEFAULTS, 'keep': ['release/*']}
+    assert cleanup.settings(path) == {**cleanup.DEFAULTS, 'keep': ['release/*'], 'issue_branches': ['held/issue-{number}'], 'expire_only': ['used/*']}
     assert set(tomllib.loads(read(path))) == set(cleanup.DEFAULTS)
 
 

@@ -63,11 +63,16 @@ def test_closed_without_merging_waits(repo):
     assert repo.run() == {'main', 'fresh'}
 
 
+CLAIMS = 'issue_branches = ["held/issue-{number}"]\nexpire_only = ["used/*"]\n'
+
+
 def test_claims_follow_their_issue(repo):
     for n, state in ((1, 'closed'), (2, 'open')):
         repo.branch('held/issue-%d' % n, days_ago=60)
         repo.answer('repos/{owner}/{repo}/issues/%d' % n, {'state': state})
     repo.branch('held/issue-3', days_ago=60)                   # GitHub does not say: kept
+    assert repo.run() == {'main', 'held/issue-1', 'held/issue-2', 'held/issue-3'}      # no name is special by itself
+    repo.write('.github/branch-cleanup.toml', CLAIMS)
     assert repo.run() == {'main', 'held/issue-2', 'held/issue-3'}
 
 
@@ -75,9 +80,9 @@ def test_reservations_only_expire(repo):
     repo.branch('used/migration/1', empty=True)
     repo.branch('used/migration/2', days_ago=40)
     repo.branch('used/migration/3', days_ago=2)
-    repo.write('.github/branch-cleanup.toml', 'delete_empty = true\nstale_days = 100')
+    repo.write('.github/branch-cleanup.toml', CLAIMS + 'delete_empty = true\nstale_days = 100')
     assert repo.run() == {'main', 'used/migration/1', 'used/migration/2', 'used/migration/3'}
-    repo.write('.github/branch-cleanup.toml', '')
+    repo.write('.github/branch-cleanup.toml', CLAIMS)
     assert repo.run() == {'main', 'used/migration/3'}
 
 
@@ -89,6 +94,18 @@ def test_work_without_a_pull_request_is_safe_by_default(repo):
     assert repo.run() == {'main', 'idea'}
     repo.write('.github/branch-cleanup.toml', 'delete_unmerged = true')
     assert repo.run() == {'main'}
+
+
+def test_an_organizations_settings_apply_until_the_repository_changes_them(repo, capsys):
+    repo.branch('used/migration/1', days_ago=40)
+    repo.branch('empty', empty=True)
+    shared = CLAIMS + 'delete_empty = true'
+    repo.write('.github/branch-cleanup.toml', 'expire_only = []\ndelete_empty = false')
+    assert repo.run('--settings', shared) == {'main', 'used/migration/1', 'empty'}
+    repo.write('.github/branch-cleanup.toml', 'delete_empty = false')
+    assert repo.run('--settings', shared) == {'main', 'empty'}
+    assert repo.run('--settings', 'stale = 3', expect=1) == {'main', 'empty'}
+    assert 'the settings given to the action' in capsys.readouterr().err
 
 
 def test_dry_run_deletes_nothing(repo, capsys):

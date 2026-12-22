@@ -6,7 +6,8 @@ Each part is a release line, listed in `.github/release-lines.toml` with the fil
 line also raises that line's version, and the release is made when it merges.  Nobody pushes a tag by hand.
 
     release.py check <base>          on a pull request: does it leave every line ready to release?  Changes nothing.
-    release.py publish [--dry-run]   on the default branch: make every release that is due, as the tag <line>/v<x.y.z>
+    release.py publish [--dry-run]   on the default branch: make every release that is due, tagged <line>/v<x.y.z> unless
+                                     the settings say otherwise
 
 Python 3.11 or later and git; gh to publish.
 """
@@ -24,10 +25,11 @@ import urllib.parse
 
 VERSION_RE = re.compile(r'(\d+)\.(\d+)\.(\d+)(?:\+[0-9A-Za-z.-]+)?')        # what follows a + is build metadata: ignored
 TAG_RE = re.compile(r'[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*')
+PYTHON = r'^__version__\s*=\s*[\'"]([^\'"]+)[\'"]'
 REQUIRED = {'tag': str, 'title': str, 'paths': list, 'version': str, 'changelog': str}
-OPTIONAL = {'package_version': str, 'requires': list, 'unversioned': list, 'setup': str, 'check': str, 'prepare': str,
-            'package': str, 'archive': str, 'assets': list, 'extra': dict}
-TOP = {'line': list, 'guarded': list, 'allowed': list, 'hooks': dict}
+OPTIONAL = {'version_pattern': str, 'same_version': list, 'package_version': str, 'requires': list, 'unversioned': list,
+            'setup': str, 'check': str, 'prepare': str, 'assets': list, 'archive': str, 'package': str, 'extra': dict}
+TOP = {'line': list, 'guarded': list, 'allowed': list, 'hooks': dict, 'tag_format': str, 'changelog_heading': str}
 HOOKS = ('check', 'publish')
 
 
@@ -59,6 +61,24 @@ def typed(table, kinds, where):
         if not isinstance(v, kinds[k]) or (k in ('paths', 'requires', 'unversioned', 'assets', 'guarded', 'allowed')
                                            and not all(isinstance(s, str) for s in v)):
             raise Failed('%s: %s has a value of the wrong kind' % (where, k))
+        if k == 'same_version':
+            for place in v:
+                if not isinstance(place, dict) or set(place) != {'file', 'pattern'} or not isinstance(place['file'], str):
+                    raise Failed('%s: write each place in same_version as { file = "...", pattern = "..." }' % where)
+                compiled(place['pattern'], where)
+        if k == 'version_pattern':
+            compiled(v, where)
+
+
+def compiled(pattern, where):
+    """A pattern from the settings, which finds a version as its one group."""
+    try:
+        found = re.compile(pattern, re.M)
+    except (re.error, TypeError) as e:
+        raise Failed('%s: %r is not a pattern: %s' % (where, pattern, e))
+    if found.groups != 1:
+        raise Failed('%s: %r must have one group, around the version' % (where, pattern))
+    return found
 
 
 def settings(path):
@@ -86,6 +106,15 @@ def settings(path):
         lines[ln['tag']] = ln
     if not lines:
         raise Failed('%s: no [[line]]' % path)
+    form, heading = conf.get('tag_format', '{line}/v{version}'), conf.get('changelog_heading', '## {version}')
+    if form.count('{version}') != 1 or (len(lines) > 1 and '{line}' not in form):
+        raise Failed('%s: tag_format must hold {version} once, and {line} when there are several lines' % path)
+    if heading.count('{version}') != 1 or not heading.split('{version}')[0].strip():
+        raise Failed('%s: changelog_heading must hold {version} once, after a mark such as ##' % path)
+    for ln in lines.values():
+        ln['form'], ln['heading'] = form, heading
+        if git('check-ref-format', 'refs/tags/' + release_tag(ln, (0, 0, 0)), check=False).returncode != 0:
+            raise Failed('%s: tag_format makes %r, which cannot be a tag' % (path, release_tag(ln, (0, 0, 0))))
     conf['line'] = in_order(lines)
     return conf
 
@@ -134,6 +163,10 @@ def written(v):
     return '%d.%d.%d' % v
 
 
+def release_tag(ln, v):
+    return ln['form'].replace('{line}', ln['tag']).replace('{version}', written(v))
+
+
 def read(path, rev=None):
     """A file's text, from the working tree or at a commit; None if it is not there."""
     if rev is None:
@@ -146,12 +179,17 @@ def read(path, rev=None):
 
 
 def version(ln, rev=None):
-    """The line's version from a plain file or a pyproject.toml; None before the line has started."""
+    """The line's version, from its file; None before the line has started."""
     path = ln['version']
     text = read(path, rev)
     if text is None:
         return None
-    if os.path.basename(path) == 'pyproject.toml':
+    if ln.get('version_pattern'):
+        m = re.search(ln['version_pattern'], text, re.M)
+        if not m:
+            raise Failed('%s: nothing fits version_pattern' % path)
+        text = m.group(1) or ''
+    elif os.path.basename(path) == 'pyproject.toml':
         text = tomllib.loads(text).get('project', {}).get('version')
         if text is None:
             raise Failed('%s: no version under [project]' % path)
@@ -164,13 +202,14 @@ def tag_commit(tag):
 
 
 def changes(ln, v):
-    """The changelog's section for a version: what follows the heading `## x.y.z`, up to the next `## `."""
+    """The changelog's section for a version: what follows its heading, up to the next heading of that kind."""
     text = read(ln['changelog'])
     if text is None:
         raise Failed('%s is missing' % ln['changelog'])
-    m = re.search(r'^## \[?%s\]?(?:[ \t][^\n]*)?$\n?(.*?)(?=^## |\Z)' % re.escape(written(v)), text, re.M | re.S)
+    before, after = map(re.escape, ln['heading'].split('{version}'))
+    m = re.search(r'^%s\[?%s\]?%s(?:[ \t][^\n]*)?$\n?(.*?)(?=^%s|\Z)' % (before, re.escape(written(v)), after, before), text, re.M | re.S)
     if not m:
-        raise Failed('%s has no section "## %s"' % (ln['changelog'], written(v)))
+        raise Failed('%s has no section "%s"' % (ln['changelog'], ln['heading'].replace('{version}', written(v))))
     if not m.group(1).strip():
         raise Failed('%s: the section for %s is empty' % (ln['changelog'], written(v)))
     return m.group(1).strip()
@@ -193,15 +232,15 @@ def examine(ln, lines, made, done, releasing):
     made: tags made in this run.  done: set-up commands already run.  releasing: what it requires must be released too."""
     v = version(ln)
     changes(ln, v)
-    if ln.get('package_version'):
-        m = re.search(r'^__version__\s*=\s*[\'"]([^\'"]+)[\'"]', read(ln['package_version']) or '', re.M)
+    places = [(p['file'], p['pattern']) for p in ln.get('same_version', [])]
+    for path, pattern in places + ([(ln['package_version'], PYTHON)] if ln.get('package_version') else []):
+        m = re.search(pattern, read(path) or '', re.M)
         if not m or m.group(1) != written(v):
-            raise Failed('%s says %s and %s says %s' % (ln['package_version'], m.group(1) if m else 'nothing',
-                                                        ln['version'], written(v)))
+            raise Failed('%s says %s and %s says %s' % (path, m.group(1) if m else 'nothing', ln['version'], written(v)))
     notes = []
     by_tag = {x['tag']: x for x in lines}
     for need, nv in requires(ln):
-        have, tag = version(by_tag[need]), '%s/v%s' % (need, written(nv))
+        have, tag = version(by_tag[need]), release_tag(by_tag[need], nv)
         if have is None or have < nv:
             raise Failed('it requires %s %s, which %s does not reach' % (need, written(nv), by_tag[need]['version']))
         # a version raised in the same pull request is released first, by the same run
@@ -282,7 +321,7 @@ def check(conf, base):
             if old is not None and v < old:
                 raise Failed('the version goes down, from %s to %s' % (written(old), written(v)))
             raised = old is None or v > old
-            if raised and tag_commit('%s/v%s' % (ln['tag'], written(v))):
+            if raised and tag_commit(release_tag(ln, v)):
                 raise Failed('%s is released already: raise the version again' % written(v))
             unreleased = [f for f in files if under(f, ln.get('unversioned', [])) < 0]
             if unreleased and not raised:
@@ -319,7 +358,7 @@ def publish(conf, dry_run):
             if v is None:
                 say(ln['tag'], 'not started')
                 continue
-            tag = '%s/v%s' % (ln['tag'], written(v))
+            tag = release_tag(ln, v)
             at = tag_commit(tag)
             if at and git('merge-base', '--is-ancestor', at, 'HEAD', check=False).returncode != 0:
                 raise Failed('the tag %s is on commit %s, which is not on this branch' % (tag, at[:12]))
@@ -330,7 +369,7 @@ def publish(conf, dry_run):
                 raise Failed('the tag %s stands on an earlier commit and has no release: remove it, or raise the version'
                              % tag)
             for need, nv in requires(ln):               # one that failed in this run is not there either
-                want = '%s/v%s' % (need, written(nv))
+                want = release_tag(next(x for x in lines if x['tag'] == need), nv)
                 if want not in made and not tag_commit(want):
                     raise Failed('it requires %s %s, which is not released' % (need, written(nv)))
             notes = examine(ln, lines, made, done, True)

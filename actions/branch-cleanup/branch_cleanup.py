@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Delete the branches that are done with, and say why for each one.
 
-    branch_cleanup.py [--dry-run] [--config FILE]
+    branch_cleanup.py [--dry-run] [--config FILE] [--settings TEXT]
 
 What happens to a branch, the first rule that fits:
 
@@ -14,7 +14,8 @@ What happens to a branch, the first rule that fits:
 
 A branch is deleted only if it still points at the commit that was looked at, so a push made meanwhile is never lost.
 
-The settings are read from `.github/branch-cleanup.toml` (see docs/branch-cleanup.md).  Python 3.11 or later, git and gh.
+The settings are read from `.github/branch-cleanup.toml` (see docs/branch-cleanup.md).  --settings gives the same as text,
+for an organization that sets them in one place: the file then changes only what it names.  Python 3.11 or later, git and gh.
 """
 import argparse
 import fnmatch
@@ -29,8 +30,8 @@ import tomllib
 DEFAULTS = {
     'stale_days': 30,
     'keep': [],
-    'issue_branches': ['held/issue-{number}'],
-    'expire_only': ['used/*'],
+    'issue_branches': [],
+    'expire_only': [],
     'delete_empty': False,
     'delete_unmerged': False,
 }
@@ -48,13 +49,20 @@ def run(*cmd, check=True):
 
 
 # ---- settings ---------------------------------------------------------------------------------------------------------
-def settings(path):
-    """The settings file over the defaults.  An unknown key or a value of the wrong kind is refused, never ignored."""
-    out = dict(DEFAULTS)
-    if not os.path.isfile(path):
-        return out
-    with open(path, 'rb') as f:
-        given = tomllib.load(f)
+def settings(path, text=''):
+    """The file over the text over the defaults.  An unknown key or a value of the wrong kind is refused, never ignored."""
+    out = overlay(dict(DEFAULTS), text, 'the settings given to the action')
+    if os.path.isfile(path):
+        with open(path, encoding='utf-8') as f:
+            out = overlay(out, f.read(), path)
+    return out
+
+
+def overlay(out, text, path):
+    try:
+        given = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise Failed('%s: %s' % (path, e))
     for k, v in given.items():
         if k not in DEFAULTS:
             raise Failed('%s: unknown setting %r' % (path, k))
@@ -175,9 +183,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--config', default='.github/branch-cleanup.toml')
+    ap.add_argument('--settings', default='', metavar='TEXT', help='settings in TOML, which the file may change')
     a = ap.parse_args(argv)
     try:
-        conf, repo = settings(a.config), Repo()
+        conf, repo = settings(a.config, a.settings), Repo()
         gone = failed = 0
         for b in sorted(repo.branches()):
             sha = repo.tip(b)

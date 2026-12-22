@@ -231,7 +231,54 @@ def test_hooks(repo, capsys):
     ('"lib 1.0.0"', '"core 1.0.0"', 'not a line here'),
     ('archive = "lib"', 'requires = ["app 1.0.0"]', 'require each other'),
     ('guarded = ["plugins/"]', '[hooks]\nbefore = "x"', "unknown hook 'before'"),
+    ('guarded = ["plugins/"]', 'tag_format = "v{version}"', 'tag_format must hold'),
+    ('guarded = ["plugins/"]', 'tag_format = "{line} {version}"', 'cannot be a tag'),
+    ('guarded = ["plugins/"]', 'changelog_heading = "{version}"', 'changelog_heading must hold'),
+    ('archive = "lib"', 'version_pattern = "version"', 'must have one group'),
+    ('archive = "lib"', 'version_pattern = "(version"', 'is not a pattern'),
+    ('archive = "lib"', 'same_version = ["lib/lib.py"]', 'write each place in same_version'),
 ])
 def test_wrong_settings(repo, capsys, old, new, why):
     configure(repo, old, new)
     assert repo.check() == 1 and why in capsys.readouterr().err
+
+
+ONE = '''
+tag_format = "v{version}"
+changelog_heading = "### Version {version}"
+allowed = ["README.md"]
+
+[[line]]
+tag = "tool"
+title = "Tool"
+paths = ["src/", "package.json", "CHANGES.md"]
+version = "package.json"
+version_pattern = \'^  "version": "([^"]+)"\'
+same_version = [{ file = "src/version.h", pattern = \'^#define VERSION "(.+)"\' }]
+changelog = "CHANGES.md"
+prepare = "mkdir -p out && cp src/version.h out/tool.txt"
+assets = ["out/*.txt"]
+'''
+
+
+def tool(v, header=None):
+    return {'package.json': '{\n  "name": "tool",\n  "version": "%s"\n}\n' % v, 'src/version.h': '#define VERSION "%s"\n' % (header or v),
+            'CHANGES.md': '## Changes\n\n### Version %s\n\nFaster.\n\n### Version 0.0.1\n\nThe start.\n' % v}
+
+
+def test_another_language_another_tag_and_another_heading(repo, capsys):
+    repo.commit('one part', **{'.github/release-lines.toml': ONE, **tool('1.0.0')})
+    repo.push('main')
+    assert repo.publish() == 0
+    (made,) = repo.log('releases.jsonl')
+    assert made['tag'] == 'v1.0.0' and made['files'] == ['tool-1.0.0-tool.txt']
+    assert made['notes'].startswith('Faster.') and 'The start.' not in made['notes']
+    repo.sh('git', 'fetch', '-q', '--tags')
+    repo.change({'src/version.h': '#define VERSION "1.0.0"\nint x;\n'})
+    assert repo.check() == 1 and 'the version is still' in capsys.readouterr().out
+    repo.change(tool('1.1.0', header='1.0.0'))
+    assert repo.check() == 1 and 'src/version.h says 1.0.0 and package.json says 1.1.0' in capsys.readouterr().out
+    repo.change(tool('1.1.0'))
+    assert repo.check() == 0
+    repo.merge()
+    assert repo.publish() == 0 and repo.tags() == {'v1.0.0', 'v1.1.0'}

@@ -6,6 +6,7 @@ Deletes branches that are done with. Every run lists each branch with what happe
 
 1. Copy [`examples/branch-cleanup.yml`](../examples/branch-cleanup.yml) to `.github/workflows/`.
 2. If the defaults do not suit you, copy [`examples/branch-cleanup.toml`](../examples/branch-cleanup.toml) to `.github/`.
+   An organization can also give the same settings to all its repositories as text, with `settings:` under `with:`. A repository's own file then changes only what it names.
 3. To try it first, add `dry-run: "true"` under `with:` in the last step.
 
 ## What is deleted
@@ -13,11 +14,13 @@ Deletes branches that are done with. Every run lists each branch with what happe
 | Branch | What happens |
 | --- | --- |
 | The default branch, a branch in `keep`, a branch an open pull request uses | Kept |
-| Tied to an issue by `issue_branches` | Deleted when the issue closes |
+| Tied to an issue by `issue_branches`, such as `"issue-{number}"` | Deleted when the issue closes |
 | Listed in `expire_only` | Deleted after `stale_days` without a commit |
 | Its pull request merged | Deleted at once, unless the branch was used again afterwards |
 | Its pull request closed without merging | Deleted after `stale_days` without a commit |
 | Never had a pull request | Kept |
+
+`issue_branches` and `expire_only` are empty unless you set them. The example file sets them for [agent claims](coordination.md).
 
 Two settings delete more. Both are off unless you turn them on.
 
