@@ -30,8 +30,8 @@ GITLEAKS = '8.30.1'
 GITLEAKS_FILES = {  # of that release, by machine, each with its SHA-256
     ('Linux', 'x86_64'): ('linux_x64', '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'),
     ('Linux', 'aarch64'): ('linux_arm64', 'e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080')}
-# The validators that the makers of the two formats publish, at a commit, with the SHA-256 of each
 SHARED = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../tools/')
+# The validators that the makers of the two formats publish, at a commit, with the SHA-256 of each
 FORMATS = SHARED + 'formats.toml'
 MANIFEST = 'manifest.ai-xf.yaml'
 CODE = ('.py', '.sh', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.go', '.rs', '.java', '.kt', '.rb', '.c', '.cc', '.cpp', '.cs', '.swift')

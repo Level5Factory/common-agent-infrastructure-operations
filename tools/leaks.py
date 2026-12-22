@@ -33,8 +33,15 @@ class Unchecked(Exception):
     """Something could not be checked, so nothing may pass."""
 
 
+def run(*args, given=None):
+    """Git with these arguments.  Where it is sent to another folder (-C), the repository there counts, and not the one that git
+    names in the environment of a hook."""
+    env = {k: v for k, v in os.environ.items() if args[0] != '-C' or k not in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX')}
+    return subprocess.run([*GIT, *args], capture_output=True, input=given, env={**env, 'LC_ALL': 'C'})
+
+
 def git(*args, given=None):
-    r = subprocess.run([*GIT, *args], capture_output=True, input=given)
+    r = run(*args, given=given)
     if r.returncode:
         raise Unchecked('git %s: %s' % (args[0], text_of(r.stderr).strip()))
     return r.stdout
@@ -48,8 +55,7 @@ def text_of(data):
 
 def inside_of(folder):
     """The way from the root of the repository to this folder, with a `/` at its end; nothing where there is no repository."""
-    env = {k: v for k, v in os.environ.items() if k not in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_PREFIX')}  # a hook may get them from git
-    r = subprocess.run([*GIT, '-C', folder, 'rev-parse', '--show-prefix'], capture_output=True, env={**env, 'LC_ALL': 'C'})
+    r = run('-C', folder, 'rev-parse', '--show-prefix')
     if r.returncode and b'not a git repository' not in r.stderr:
         raise Unchecked('git rev-parse: %s' % text_of(r.stderr).strip())
     return os.fsdecode(r.stdout).removesuffix('\n')

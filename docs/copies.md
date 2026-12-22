@@ -18,7 +18,7 @@ Where a call or a link does the job, use that instead. A workflow can [call a sh
 
    | Setting | What it names |
    | --- | --- |
-   | `files` | Whole files, as `path there -> path here`, or one path if both are the same |
+   | `files` | Whole files, as `path there -> path here`, or one path if both are the same. Name each file, not a folder |
    | `blocks` | Files of the source that are only a part of a file here |
 
    Each source has a table of its own.
@@ -49,4 +49,5 @@ To change a shared file, change it in the source, merge that, and run `update` i
 - It reads the source with git, as you. For a private source, a workflow needs access to it. The easiest way is a submodule that the checkout brings along; then name its folder in `from`.
 - What a copy may do is compared too: a script that is executable in the source must be so here.
 - Line ends that git itself converts in your copy make no difference.
+- Both repositories keep their objects by SHA-1, as every repository on GitHub does.
 - A file that the source no longer has stops the check and the update. Take it out of the settings, and decide yourself whether to delete the copy.

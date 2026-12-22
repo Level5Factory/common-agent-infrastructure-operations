@@ -194,9 +194,10 @@ def test_the_folders_of_this_computer_do_not_count(box, private, said, monkeypat
         assert said(path)[1] == [named]  # but those inside the repository do
     monkeypatch.chdir(home / 'blue')
     assert said('heron.md')[1] == said('../blue/heron.md')[1] == [named]
-    monkeypatch.setenv('GIT_DIR', '.git')  # as in a hook
     monkeypatch.chdir(home)
-    assert said('blue/heron.md')[1] == [named]
+    for folder in ('.git', str(home / '.git')):
+        monkeypatch.setenv('GIT_DIR', folder)  # as in a hook
+        assert said('blue/heron.md')[1] == said('blue')[1] == [named]
     monkeypatch.delenv('GIT_DIR')
     monkeypatch.chdir('/')
     (box.tmp / 'blue').mkdir()

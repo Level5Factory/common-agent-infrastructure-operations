@@ -103,6 +103,22 @@ def test_a_file_that_was_there_first_is_not_replaced(box, source, settings, said
     assert said('update')[0] == 1 and (box.clone / 'README.md').read_text() == 'mine'
 
 
+def test_a_file_that_the_source_got_later_is_not_replaced_either(box, source, settings, said):
+    source(**{'new.md': 'theirs'})
+    box.write('copies.toml', settings().replace('"SECURITY.md"', '"SECURITY.md", "new.md"'))
+    box.write('new.md', 'mine')
+    code, out = said('update')
+    assert code == 1 and 'new.md: was changed here, or never came from shared' in out and '--overwrite' in out
+    assert said('update', '--overwrite')[0] == 0 and (box.clone / 'new.md').read_text() == 'theirs'
+
+
+def test_the_settings_keep_their_line_ends(box, source, settings, said):
+    path = box.clone / 'copies.toml'
+    path.write_bytes(path.read_bytes().replace(b'\n', b'\r\n'))
+    before, old, new = path.read_bytes(), tomllib.loads(settings())['shared']['commit'], source()
+    assert said('update')[0] == 0 and path.read_bytes() == before.replace(old.encode(), new.encode())
+
+
 def test_a_block_goes_only_between_its_marks(box, settings, said):
     path = box.clone / 'AGENTS.md'
     path.write_bytes(AGENTS.replace('old\r\n', '').encode())
@@ -111,7 +127,7 @@ def test_a_block_goes_only_between_its_marks(box, settings, said):
     for text in (first, second + '\n' + first, first + '\n' + first + '\n' + second, first + '.bak\n' + second, None):
         path.unlink() if text is None else path.write_text(text)
         code, out = said('update', '--overwrite')
-        assert code == 1 and 'AGENTS.md (rules.md): ' in out and (text is None or path.read_text() == text)
+        assert code == 1 and 'AGENTS.md (rules.md): ' in out and '--overwrite' not in out and (text is None or path.read_text() == text)
 
 
 def test_the_right_to_run_goes_along(box, source, settings, said):
@@ -143,7 +159,8 @@ def test_the_source_may_be_a_submodule_and_a_hook_may_ask(box, source, settings,
     ('"SECURITY.md"', '"../SECURITY.md"', 'outside'), ('"SECURITY.md"', '"SECURITY.md -> .git/config"', 'outside'), ('"SECURITY.md"', '"SECURITY.md -> /tmp/x"', 'outside'),
     ('"SECURITY.md"', '"SECURITY.md -> link/x"', 'behind a link'), ('"SECURITY.md"', '"flows"', 'is no file here'), ('"SECURITY.md"', '"SECURITY.md -> a"', 'is a folder'),
     ('"SECURITY.md"', '"SECURITY.md ->"', 'is not `path`'), ('"SECURITY.md"', '"SECURITY.md -> AGENTS.md"', 'two sources for AGENTS.md'),
-    ('"SECURITY.md"', '"SECURITY.md", "rules.md -> SECURITY.md"', 'two sources for SECURITY.md'), ('files', 'file', 'file'), ('"SECURITY.md"', '1', 'no text'), ('"SECURITY.md"', '"SECURITY.md -> .GIT/x"', 'outside'), ('from', '#', 'needs `from`'),
+    ('"SECURITY.md"', '"SECURITY.md", "rules.md -> SECURITY.md"', 'two sources for SECURITY.md'), ('files', 'file', 'file'), ('"SECURITY.md"', '1', 'no text'), ('"SECURITY.md"', '"flows/ -> b"', 'for a folder'),
+    ('"SECURITY.md"', '"SECURITY.md -> new/"', 'for a folder'), ('"SECURITY.md"', '"./flows/checks.yml"', 'has no file'), ('"SECURITY.md"', '"SECURITY.md -> .GIT/x"', 'outside'), ('from', '#', 'needs `from`'),
     ('commit = "', 'commit = "main', 'a full commit'), ('[shared]', '[a.b]', 'needs `from`'), ('[shared]', 'x = [', 'copies.toml'), ('from = "', 'from = "/nowhere', 'git fetch')])
 def test_settings_that_are_wrong_check_nothing(box, settings, said, old, new, why):
     (box.clone / 'link').symlink_to(box.tmp)

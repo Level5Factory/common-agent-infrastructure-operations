@@ -45,12 +45,18 @@ def place(path):
     return full
 
 
+class Absent(Unchecked):
+    """The source has no such file."""
+
+
 class Copy:
     """A file here that is the same as one in the source, or a block between two marks in a file here."""
 
     def __init__(self, source, entry, block):
         there, arrow, here = (part.strip() for part in entry.partition('->'))
         self.source, self.there, self.here, self.block = source, there, here or there, block
+        if there.endswith('/') or here.endswith('/'):
+            raise Unchecked('[%s] has an entry for a folder: name each file instead of %s' % (source, entry))
         if not there or arrow and not here:
             raise Unchecked('[%s] has an entry that is not `path` or `path there -> path here`: %s' % (source, entry))
         self.full = place(self.here)
@@ -120,7 +126,7 @@ class Source:
         self.copies = [Copy(name, e, block) for block, key in enumerate(('files', 'blocks')) for e in table.get(key, [])]
         if not self.copies:
             raise Unchecked('[%s] names no file' % name)
-        if self.commit and not re.fullmatch('[0-9a-f]{40}|[0-9a-f]{64}', self.commit):
+        if self.commit and not re.fullmatch('[0-9a-f]{40}', self.commit):
             raise Unchecked('[%s] needs a full commit, or `commit = ""` before the first update' % name)
 
     def fetch(self, ref):
@@ -129,15 +135,24 @@ class Source:
         return git('-C', self.store, 'rev-parse', 'FETCH_HEAD^{commit}').decode().strip()
 
     def version(self, copy, commit):
-        row = git('-C', self.store, '--literal-pathspecs', 'ls-tree', '-z', commit, '--', copy.there).decode().partition('\t')[0].split()
-        if not row or row[0] not in ('100644', '100755'):
-            raise Unchecked('%s has no file %s at %s' % (self.name, copy.there, commit[:12]))
-        return row[0], row[2], git('-C', self.store, 'cat-file', 'blob', row[2])
+        rows = git('-C', self.store, '--literal-pathspecs', 'ls-tree', '-z', commit, '--', copy.there).decode().split('\0')
+        about, _, path = rows[0].partition('\t')
+        if path != copy.there or not about.startswith(('100644 ', '100755 ')):  # nothing there, or a link, a folder or a submodule
+            raise Absent('%s has no file %s at %s' % (self.name, copy.there, commit[:12]))
+        mode, _, thing = about.split()
+        return mode, thing, git('-C', self.store, 'cat-file', 'blob', thing)
+
+    def as_noted(self, copy):
+        """Whether the copy is still what the source had at the commit in the settings, so that nothing was changed here."""
+        try:
+            return bool(self.commit) and not copy.differs(self.version(copy, self.commit))
+        except Absent:  # the source got it later
+            return False
 
 
 def read(path, store):
     try:
-        with open(path, encoding='utf-8') as f:
+        with open(path, encoding='utf-8', newline='') as f:
             text = f.read()
         sources = [Source(name, table, store) for name, table in tomllib.loads(text).items()]
     except (OSError, ValueError) as e:
@@ -180,7 +195,7 @@ def noted(text, source, commit):
 
 
 def update(path, text, sources, to, overwrite):
-    todo, edited = [], []
+    todo, unclear, edited = [], [], []
     for s in sources:
         if s.commit:
             s.fetch(s.commit)
@@ -193,17 +208,17 @@ def update(path, text, sources, to, overwrite):
                 continue
             todo.append((c, version))
             if not c.writable():
-                edited.append('%s: %s' % (c.name, problem))
-            elif not (overwrite or problem == 'is missing' or s.commit and not c.differs(s.version(c, s.commit))):
+                unclear.append('%s: %s' % (c.name, problem))
+            elif not (overwrite or problem == 'is missing' or s.as_noted(c)):
                 edited.append('%s: was changed here, or never came from %s' % (c.name, s.name))
-    if edited:
-        print('\n'.join(edited))
-        print('Nothing was updated. Take a change made here to the source first, or lose it with --overwrite.')
+    if unclear or edited:
+        print('\n'.join(unclear + edited))
+        print('Nothing was updated.' + ' Take a change made here to the source first, or lose it with --overwrite.' * bool(edited))
         return 1
     for c, version in todo:
         c.write(version)
         print('%s: updated' % c.name)
-    with open(path, 'w', encoding='utf-8') as f:
+    with open(path, 'w', encoding='utf-8', newline='') as f:
         f.write(text)
     print('%d of %d copies were updated.' % (len(todo), sum(len(s.copies) for s in sources)))
     return 0
@@ -221,7 +236,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         with tempfile.TemporaryDirectory() as store:
-            git('init', '-q', '--bare', store)
+            git('init', '-q', '--bare', '--object-format=sha1', store)
             text, sources = read(a.settings, store)
             if a.command == 'check':
                 return check(sources, a.latest)
