@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      issues: read
       pull-requests: write
     outputs:
       verdict: ${{ steps.review.outputs.verdict }}
@@ -41,8 +42,18 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+      issues: write # so that the merge closes the issues that it names
       pull-requests: write
       checks: read
       statuses: read
     steps:
       - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@COMMIT
+        with:
+          # the job that covers each kind, by the name that GitHub shows; one job may cover several
+          checks: |
+            build: build
+            types: types
+            tests: test
+            lint: lint
+            secrets: secrets
+            security: security

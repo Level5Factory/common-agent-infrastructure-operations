@@ -1,6 +1,6 @@
 # Review and merge
 
-Claude reviews each pull request. If the review approves it and every other check passes, it merges without anybody pressing a button.
+Claude reviews each pull request. If the review approves it, and the build, the types, the tests, the linter and the scans for secrets and security holes all pass, it is squashed and merges without anybody pressing a button.
 
 ## Set it up
 
@@ -8,6 +8,7 @@ Claude reviews each pull request. If the review approves it and every other chec
 2. Add one secret for GitHub Actions. For an organisation, add it once in the organisation's settings. On GitHub's free plan, private repositories cannot read those, so each private repository needs its own.
    - `CLAUDE_CODE_OAUTH_TOKEN` uses a Claude subscription. Run `claude setup-token` to make one.
    - `ANTHROPIC_API_KEY` uses the Claude API, and is billed there.
+3. Under `checks`, name the job that covers each of `build`, `types`, `tests`, `lint`, `secrets` and `security`. One job may cover several. Until all six are named, pull requests are reviewed but none merges by itself.
 
 Without a secret nothing is reviewed and nothing merges. The run shows a warning that says so.
 
@@ -16,20 +17,29 @@ Without a secret nothing is reviewed and nothing merges. The run shows a warning
 | Pull request | What happens |
 | --- | --- |
 | A draft | Nothing, until it is marked ready |
-| The review approves it, and the other checks pass | It merges |
+| The review approves it, and all checks pass | It is squashed and merges |
 | The review finds something that would do harm | The findings are posted, and the `review` check fails. The next push is reviewed afresh |
-| Another check fails, or it conflicts | It stays open |
+| A check fails, or one that you named is skipped or never runs | It stays open, whatever the review says |
+| It conflicts | It stays open |
 | A person asked for changes and has not approved since | It stays open |
 | It has the label `hold` | It is reviewed but stays open |
-| It changes a file in `.github/workflows/` | It is reviewed, and a person merges it, because such a change could switch the review off |
+| It changes more than 300 lines | It is reviewed, and a person merges it |
+| It changes a workflow, a lockfile, or a file that tells agents how to work, such as `AGENTS.md` or `.claude/` | It is reviewed, and a person merges it. The full list is `BY_HAND` in [`merge.py`](../actions/merge/merge.py) |
+| Two changes for the same issue were reverted in the last 90 days | It is reviewed, and a person merges it. If it names no issue, any two reverts count |
 | It comes from a fork | A person reviews and merges it. GitHub gives such runs no secrets |
 | A bot opened it | The review refuses to run, so a person reviews and merges it |
 
-Only the commit that was reviewed can merge. If a newer one arrives in between, that one is reviewed first.
+Only the commit that was reviewed and checked can merge. If a newer one arrives in between, that one is reviewed first.
 
-## Tell the reviewer what matters to you
+## What the reviewer sees
 
-The reviewer follows `AGENTS.md` and `CLAUDE.md`. Put what only a review needs in `REVIEW.md` at the root, such as "Every change to the parser needs a test". All three are read from the branch that the change goes into, so a pull request cannot loosen its own review.
+Each review starts afresh, and its brief is to find the reason why the change must not merge. It sees three things and nothing else of the repository:
+
+- **The change**, with 20 lines around each part of it.
+- **The spec:** the title and description, the issues that the description closes (`Closes #12`), and the files that you name under `spec`.
+- **The rules:** every `AGENTS.md`, `CLAUDE.md` and `REVIEW.md`. Put what only a review needs in `REVIEW.md`, such as "Every change to the parser needs a test".
+
+The rules and the files under `spec` are read from the branch that the change goes into, so a pull request cannot loosen its own review.
 
 ## Settings
 
@@ -38,13 +48,16 @@ Set these under `with:` in the workflow.
 | Action | Setting | Default | What it does |
 | --- | --- | --- | --- |
 | `review` | `model` | Claude Code's own | The model that reviews |
-| `merge` | `method` | `squash` | `squash`, `merge` or `rebase` |
-| `merge` | `by-hand` | `.github/workflows/*` | Files that only a person may merge a change to, one pattern on each line |
+| `review` | `spec` | none | Files that say what the software must do, one pattern on each line |
+| `merge` | `checks` | none | The check that covers each kind, as `kind: name`, one on each line. The name is the one that GitHub shows |
+| `merge` | `max-lines` | `300` | How many lines may change, added and deleted ones together |
+| `merge` | `by-hand` | none | More files that only a person may merge a change to, one pattern on each line |
 | `merge` | `hold-label` | `hold` | The label that keeps a pull request open |
 | `merge` | `patience` | `1200` | How many seconds to wait for the other checks |
 
 ## Know before you rely on it
 
-- **A review can miss things.** Anybody who can push a branch can get a change merged if the reviewer sees nothing wrong with it. Keep real tests beside it, and list in `by-hand` whatever must never merge unseen.
+- **A review can miss things.** Anybody who can push a branch can get a change merged if the reviewer sees nothing wrong with it. Keep real tests beside it, and list in `by-hand` whatever must never merge unseen, such as the settings of your linter and scanners.
 - **The reviewer can only read.** It has no shell and no web access, and the job that merges runs without it.
+- **A revert counts if git or GitHub wrote its title**, as in `Revert "Add a greeting"`. A change taken back in other words is not seen.
 - **A merge made this way starts no other workflow.** GitHub does this for everything done with its built-in token. If a workflow must run on the push to your main branch, such as a release, give `merge` a `token` from a GitHub App of your own.
