@@ -47,6 +47,7 @@ MOST = 32000  # how many tokens an answer may have. Without that many left Claud
 PRICES = {'claude-fable-5-2': (8, 40), 'claude-opus-5-6': (4, 20), 'claude-opus-5-5': (4, 20), 'claude-opus-4-8': (5, 25),
           'claude-sonnet-5-6': (2, 10), 'claude-sonnet-5-5': (2, 10)}
 BOT = 'github-actions[bot]'  # who a review posted with GitHub's own token is from
+BEFORE = 'Reviewed before'  # the title of the note on a job that found a refusal of the same change
 USAGE = os.path.join(FOLDER, 'usage.json')
 
 # what a review looks at, one after the other
@@ -254,8 +255,8 @@ def prepare():
     before = refused(pull['number'], digest)
     if before:
         output('verdict', 'changes')
-        sys.exit('::error title=Reviewed before::Claude has asked for changes in exactly this already: %s. Push a commit, or change the '
-                 'description and run the job again, to have it reviewed again.' % before)
+        sys.exit('::error title=%s::Claude has asked for changes in exactly this already: %s. Push a commit, or change the '
+                 'description and run the job again, to have it reviewed again.' % (BEFORE, before))
     output('digest', digest)
     # Take the rest out of sight, unless it has changes of its own. `git sparse-checkout disable` brings it back
     git('sparse-checkout', 'set', '--no-cone', '!/*')

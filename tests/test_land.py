@@ -41,10 +41,11 @@ def repo(box, capsys):
         runs = []
         if workflow:
             runs = [{'id': 8, 'workflow_id': 80, 'name': 'review and merge', 'path': '.github/workflows/review-and-merge.yml', 'html_url': 'https://example.com/run',
-                     'head_repository': {'full_name': 'example/project'}, 'conclusion': None if workflow == 'running' else workflow}]
+                     'head_repository': {'full_name': 'example/project'}, 'conclusion': None if workflow == 'running' else workflow, 'run_started_at': '2030-01-02T10:00:00Z'}]
             ran.append({'id': 2, 'name': 'review', 'conclusion': runs[0]['conclusion'], 'details_url': 'https://github.com/example/project/actions/runs/8/job/1',
                         'app': {'slug': 'github-actions'}, 'check_suite': {'id': 2}})
             box.answer(R + '/actions/runs/8', runs[0])
+            box.answer(R + '/check-runs/2/annotations' + PAGE, [{'title': '', 'message': 'Process completed with exit code 1.'}])
         box.answer(at + 'check-runs' + PAGE, {'check_runs': ran})
         box.answer(at + 'status' + PAGE, {'statuses': [{'context': 'scan', 'state': status}] if status else []})
         box.answer('%s/actions/runs?head_sha=%s&per_page=100&page=1' % (R, box.head), {'workflow_runs': runs})
@@ -117,7 +118,7 @@ def test_another_description_can_be_reviewed_for_the_same_commit(repo):
     assert 'Merged' in repo('finish', repo.review(FINE))
 
 
-@pytest.mark.parametrize('text', ['', '{"verdict": "approve"}', '[]', None])
+@pytest.mark.parametrize('text', ['', '{"verdict": "approve"}', '[]', None, json.dumps({**FINE, 'findings': [{**HARM, 'severity': 'Blocking'}]}), json.dumps({**FINE, 'verdict': 'yes'})])
 def test_an_answer_that_cannot_be_used_is_no_review(repo, text):
     path = repo.review(FINE)
     os.remove(path)
@@ -134,6 +135,24 @@ def test_a_review_no_longer_counts_once_what_it_read_has_changed(repo):
     assert 'changed after the review' in repo('finish', fails=True)
     assert 'changed after the review' in repo('finish', path, fails=True)
     assert len(repo.posts()) == 1 and not repo.merges()
+
+
+def test_a_review_is_only_for_the_branch_that_it_was_made_for(repo):
+    path = repo.review(FINE)
+    repo.box.sh('git', 'push', '-q', 'origin', 'main:release')
+    repo.box.answer('%s/compare/release...%s' % (R, repo.box.head), repo.box.answers['%s/compare/main...%s' % (R, repo.box.head)])
+    repo.box.pull['base'] = {'ref': 'release'}
+    assert 'the branch that it goes into changed' in repo('finish', path, fails=True) and not repo.posts()
+
+
+def test_what_changes_during_the_wait_for_the_checks_counts_too(repo, monkeypatch):
+    path, ready = repo.review(FINE), land.ready
+
+    def slow(*args):
+        ready(*args)
+        repo.box.answer(R + '/issues/7', {'title': 'Say goodbye', 'body': ''})
+    monkeypatch.setattr(land, 'ready', slow)
+    assert 'changed after the review' in repo('finish', path, fails=True) and not repo.merges()
 
 
 def test_an_answer_cannot_take_the_place_of_a_later_one(repo):
@@ -173,6 +192,11 @@ def test_nothing_is_reviewed_or_merged_before_the_checks_pass(repo, check, reaso
     assert reason in repo('finish', path, fails=True) and not repo.merges()
 
 
+def test_no_setting_lets_a_commit_merge_that_nothing_checked(repo):
+    repo.push([('a.txt', 'three\n')], 'none')
+    assert 'waiting for any check that passes' in repo('start', *settings(repo, 'checks = []'), fails=True)
+
+
 def test_a_commit_status_is_a_check_too(repo):
     repo.push([('a.txt', 'three\n')], 'none', status='success')
     assert repo('start')
@@ -187,15 +211,21 @@ def test_a_commit_status_is_a_check_too(repo):
 def test_nothing_is_reviewed_twice_where_a_workflow_reviews(repo, ended, posted, said):
     repo.push([('a.txt', 'three\n')], workflow=ended)
     repo.box.reviews = [{'user': {'login': 'github-actions[bot]'}, 'body': 'So.\n' + land.THEIRS % (verdict, 'd'), 'html_url': 'https://example.com/2',
-                         'state': 'COMMENTED', 'commit_id': repo.box.head} for verdict in posted]
+                         'state': 'COMMENTED', 'commit_id': repo.box.head, 'submitted_at': '2030-01-02T10:03:00Z'} for verdict in posted]
     assert said in repo('start', fails=True) and not repo.posts()
-    assert repo('start', *settings(repo, 'workflow = ""'), fails=True) if ended == 'failure' else True  # then it is a check like any other
 
 
-@pytest.mark.parametrize('login, of', [('eve', 'head'), ('github-actions[bot]', 'base')])
-def test_a_session_does_what_the_workflow_left_undone(repo, login, of):
+def test_what_a_workflow_has_refused_stays_refused_under_another_commit(repo):
     repo.push([('a.txt', 'three\n')], workflow='failure')
-    repo.box.reviews = [{'user': {'login': login}, 'body': land.THEIRS % ('changes', 'd'), 'html_url': 'x', 'state': 'COMMENTED', 'commit_id': getattr(repo.box, of)}]
+    repo.box.answer(R + '/check-runs/2/annotations' + PAGE, [{'title': 'Reviewed before', 'message': 'Refused already: https://example.com/2'}])
+    assert 'Refused already: https://example.com/2' in repo('start', fails=True)
+
+
+@pytest.mark.parametrize('login, of, at', [('eve', 'head', 'T10:03:00Z'), ('github-actions[bot]', 'base', 'T10:03:00Z'), ('github-actions[bot]', 'head', 'T09:59:00Z')])
+def test_a_session_does_what_the_last_run_of_the_workflow_left_undone(repo, login, of, at):
+    repo.push([('a.txt', 'three\n')], workflow='failure')
+    repo.box.reviews = [{'user': {'login': login}, 'body': land.THEIRS % ('changes', 'd'), 'html_url': 'x', 'state': 'COMMENTED',
+                         'commit_id': getattr(repo.box, of), 'submitted_at': '2030-01-02' + at}]
     assert 'Merged' in repo('finish', repo.review(FINE))
 
 

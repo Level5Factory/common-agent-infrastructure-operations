@@ -16,7 +16,7 @@ Run it in a clone of the repository that the pull request belongs to. It needs P
 3. **Give that task to an agent with a fresh context.** In Claude Code this is a subagent, elsewhere a new session. Say nothing else about the work, or it starts to see it as you do. It only has to read one file and write one. The fewer other tools it gets, the less the review costs.
 4. **`finish` posts the answer** on the pull request and merges. The merge names the commit that was reviewed, so nothing newer can slip in. `--message FILE` gives the commit message, title first.
 
-If the review asks for changes, mend them, push once, and begin again. One commit with one description is only reviewed once. If a finding is wrong, show why in the description: that counts as something new to review. So a review no longer counts either once the description, an issue that it closes, the rules or the base have changed.
+If the review asks for changes, mend them, push once, and begin again. One commit with one description is only reviewed once. If a finding is wrong, show why in the description: that counts as something new to review. So a review no longer counts either once the description, an issue that it closes, the rules or the branch that it goes into have changed. A newer commit on that branch does not matter, unless you set `level`.
 
 ## Beside the workflow
 
@@ -25,7 +25,7 @@ Where a repository has the workflow of [Review and merge](review-and-merge.md), 
 | The workflow, for this commit | What `start` does |
 | --- | --- |
 | still runs | It says so. Come back only if it ends without a review |
-| has reviewed | It gives the verdict. If that is an approval, the workflow merges too, or says why not |
+| has reviewed, or refused the same change before | It gives the verdict. If that is an approval, the workflow merges too, or says why not |
 | ended without a review, for example because the API credit is used up | It goes on, and does not count the workflow as a failed check |
 | did not run | It goes on |
 
@@ -50,7 +50,7 @@ Every setting has a default that fits any repository. An organization keeps its 
 | `max_lines` | `0`, no limit | A change with more lines, added and deleted ones together, needs a person's yes |
 | `person` | what runs checks, pins packages or tells agents how to work: `BY_HAND` in [`merge.py`](../actions/merge/merge.py) | Patterns of files that need a person's yes. `[]` for none. The reviewer is told to take care with the default ones in any case |
 | `reverts`, `revert_days` | `0`, no limit, and `90` | After that many reverts for the same issue in that many days, the next change for it needs a person's yes |
-| `checks` | `["*"]`, any check | The names of the checks that must have passed, `status:name` for a commit status. All others that ran must have passed too, except those that were skipped |
+| `checks` | `["*"]`, any check | The names of the checks that must have passed, `status:name` for a commit status. One has to pass in any case. All others that ran must have passed too, except those that were skipped |
 | `workflow` | `review-and-merge.yml` | The file name of the workflow that reviews first. `""` if there is one of that name that does something else |
 | `level` | `false` | Whether the branch must hold all of the branch that it goes into |
 | `spec` | none | Patterns of files that say what the software must do, for the reviewer |
@@ -59,6 +59,6 @@ Every setting has a default that fits any repository. An organization keeps its 
 
 ## Good to know
 
-- **It shows what was done, and does not prove it.** The review is a comment, and whoever can write to the repository can write one. On a public repository, comments by others do not count. What an agent merges without this tool, nobody checks. A ruleset for the main branch can at least ask for the pull request and the checks.
+- **It shows what was done, and does not prove it.** The review is a comment, and whoever can write to the repository can write one. Comments by others do not count, so gh must be signed in as an account that may write to the repository. What an agent merges without this tool, nobody checks. A ruleset for the main branch can at least ask for the pull request and the checks.
 - **A review can miss things.** Keep real tests beside it, and list under `person` what must never merge unseen.
 - **Nothing private leaves by itself, but the review is public where the repository is.** The reviewer only gets what belongs to the pull request.

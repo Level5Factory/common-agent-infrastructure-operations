@@ -38,7 +38,7 @@ DEFAULTS = {
     'reverts': 0,               # after so many reverts for the same issue the next change needs a person's yes.  0: no limit
     'revert_days': 90,          # how long a revert counts
     'person': merge.BY_HAND,    # patterns of files that need a person's yes
-    'checks': ['*'],            # the names of the checks that must have passed, `status:name` for a commit status.  `*`: any check
+    'checks': ['*'],            # the names of the checks that must have passed, `status:name` for a commit status.  Any one has to in any case
     'workflow': 'review-and-merge.yml',  # the workflow that reviews first, if the repository has one
     'level': False,             # whether the branch must hold all of the branch that it goes into
     'spec': [],                 # patterns of files that say what the software must do
@@ -53,7 +53,7 @@ These files decide what runs, what is trusted or how agents work. Say in your su
 refuse it if a check gets weaker or somebody gains a right without a reason that you can see: %s
 """
 
-CHANGED = 'The base, the description, an issue or a rule changed after the review, so that it no longer counts. Start again.'
+CHANGED = 'The description, an issue, a rule or the branch that it goes into changed after the review, so that it no longer counts. Start again.'
 
 ANSWER = """
 Write your answer to %s, as JSON that fits the schema below. Use nothing but this file, run nothing, and change nothing
@@ -98,18 +98,25 @@ def marked(repo, number, mark):
 
 
 def left_undone(repo, pull, workflow):
-    """Raise Leave if the workflow reviews this commit or has done so.  Return one of its runs, or None if it did not run."""
+    """Raise Leave if the workflow reviews this commit or has done so.  Return its last run, or None if it did not run."""
     commit = pull['head']['sha']
     runs = [r for r in merge.every('repos/%s/actions/runs?head_sha=%s' % (repo, commit), 'workflow_runs')
             if workflow and r['path'].split('@')[0].endswith('/' + workflow) and (r['head_repository'] or {}).get('full_name') == repo]
-    for r in runs:
-        if not r['conclusion']:
-            raise Leave('A workflow reviews this now: %s. Come back only if it ends without a review.' % r['html_url'])
-    for (verdict, _), posted in marked(repo, pull['number'], THEIRS) if runs else ():
-        if posted['commit_id'] == commit and (posted['user'] or {}).get('login') == review.BOT:
+    if not runs:
+        return None
+    last = max(runs, key=lambda r: r['run_started_at'])
+    if not last['conclusion']:
+        raise Leave('A workflow reviews this now: %s. Come back only if it ends without a review.' % last['html_url'])
+    for (verdict, _), posted in marked(repo, pull['number'], THEIRS):
+        if posted['commit_id'] == commit and posted['submitted_at'] >= last['run_started_at'] and (posted['user'] or {}).get('login') == review.BOT:
             raise Leave('A workflow has reviewed this, with the verdict `%s`: %s. %s' % (verdict, posted['html_url'], (
-                'It merges this too, or says why not: ' + runs[-1]['html_url']) if verdict == 'approve' else 'Mend what it found.'))
-    return runs[-1]['id'] if runs else None
+                'It merges this too, or says why not: ' + last['html_url']) if verdict == 'approve' else 'Mend what it found.'))
+    for check in merge.every('repos/%s/commits/%s/check-runs' % (repo, commit), 'check_runs'):
+        if '/runs/%d/' % last['id'] in (check['details_url'] or '') and check['conclusion'] == 'failure':
+            for note in merge.every('repos/%s/check-runs/%d/annotations' % (repo, check['id'])):
+                if note['title'] == review.BEFORE:  # the same change under another commit is still refused
+                    raise Leave(note['message'])
+    return last['id']
 
 
 def ready(repo, pull, settings, options, ends):
@@ -118,7 +125,7 @@ def ready(repo, pull, settings, options, ends):
     run = left_undone(repo, pull, settings['workflow'])
     if settings['level'] and ends[0] != ends[1]:
         raise Leave('The branch does not hold all of %s. Bring it up to date first.' % base)
-    merge.wait(repo, commit, run, set(settings['checks']),
+    merge.wait(repo, commit, run, {'*', *settings['checks']},
                lambda: merge.in_the_way(repo, number, commit, base, settings['hold_label']), options.wait)
     if options.agreed:
         return
@@ -148,7 +155,7 @@ def last_review(repo, number):
 
 
 def material(repo, pull, settings):
-    """What a reviewer reads, a name for exactly that, and the commits that it is between.
+    """What a reviewer reads, a name for exactly that and the branch that it is for, and the commits that it is between.
 
     These are the newest one of the base, and the one where the branch left it."""
     commit = pull['head']['sha']
@@ -157,7 +164,7 @@ def material(repo, pull, settings):
     git('fetch', '-q', '--no-tags', 'origin', base, old, commit)
     os.environ.update(GITHUB_REPOSITORY=repo, SPEC='\n'.join(settings['spec']), TRUSTED=' '.join(settings['trusted']))
     parts = review.gather(pull['number'], old, commit, base)
-    return parts, hashlib.sha256(json.dumps(sorted(parts.items())).encode()).hexdigest()[:16], (base, old)
+    return parts, hashlib.sha256(json.dumps([pull['base']['ref'], sorted(parts.items())]).encode()).hexdigest()[:16], (base, old)
 
 
 def not_yet(repo, pull, digest):
@@ -195,7 +202,10 @@ def post(repo, pull, path, digest):
             about = json.load(f)
         with open(path, encoding='utf-8') as f:
             answer = json.load(f)
-        approved = answer['verdict'] == 'approve' and not [f for f in answer['findings'] if f['severity'] == 'blocking']
+        found = {f['severity'] for f in answer['findings']}
+        if answer['verdict'] not in ('approve', 'changes') or found - {'blocking', 'minor'}:
+            raise ValueError('a verdict or a severity that the schema does not know')
+        approved = answer['verdict'] == 'approve' and 'blocking' not in found
         text = review.comment('approve' if approved else 'changes', answer)
     except (OSError, ValueError, TypeError, KeyError) as e:
         raise Leave('There is no answer that can be used, so nothing counts as reviewed: %r' % e)
@@ -223,6 +233,8 @@ def finish(repo, pull, settings, options):
     if verdict != 'approve':
         raise Leave('The review asked for changes: %s' % where)
     ready(repo, pull, settings, options, ends)
+    if material(repo, pull, settings)[1] != digest:  # that may have waited
+        raise Leave(CHANGED)
     message = []
     if options.message:
         with open(options.message, encoding='utf-8') as f:
