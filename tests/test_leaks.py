@@ -1,5 +1,6 @@
 import io
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -300,6 +301,7 @@ def test_the_guide_puts_all_that_goes_out_into_one_file_or_none(box, private):
         return [] if r.returncode else [box.clone / name for name in r.stdout.split()]
 
     private('heron')
+    box.sh('git', 'config', 'color.ui', 'always')
     box.commit('start')
     box.sh('git', 'checkout', '-q', '-b', 'topic')
     box.commit('came', **{'a.txt': 'and went\n'})
@@ -432,8 +434,51 @@ def test_the_list_that_is_named_closest_counts(box, private, said, monkeypatch):
     assert said('--list', 'nowhere', '-')[0] == 2
 
 
+def test_the_script_in_the_guide_hands_a_push_to_a_verifier(box, private):
+    with open(ROOT + '/docs/going-public.md', encoding='utf-8') as f:
+        script = next(part.partition('```')[0] for part in f.read().split('```sh\n') if part.startswith('#!/bin/sh'))
+    checker, verify, said = box.tmp / 'checker', box.tmp / 'bin' / 'verify', box.tmp / 'said'
+    checker.write_text(script)
+    verify.write_text('#!/bin/sh\n{ echo "$AGENT_VERIFIER_DISCLOSURE"; echo "$@"; cat; } > "%s"\n! grep -q refs/heads/no "%s"\n' % (said, said))
+    for file in (checker, verify):
+        file.chmod(0o755)
+    for path in ('/one', '/two'):
+        box.sh('git', 'config', '--add', 'leaks.list', path)
+    push = hook(box, '#!/bin/sh\nexec "%s" --push "$@"\n' % checker)
+    commit = box.commit('start')
+    assert push('main').returncode == 0
+    assert said.read_text().splitlines() == [
+        '/one:/two', '--config /path/to/that/folder run going-out --quiet --push origin %s' % box.remote, 'refs/heads/main %s refs/heads/main %s' % (commit, '0' * 40)]
+    said.unlink()
+    assert push('main').returncode == 0 and not said.exists()  # it is there already
+    assert push('main:refs/heads/no').returncode != 0
+
+
 def test_what_is_not_there_does_not_pass(box, private, said):
     private('heron')
     assert said('--push', 'origin', str(box.remote), given='refs/heads/a %s refs/heads/a %s' % ('1' * 40, '0' * 40))[0] == 2
     assert said('--push', 'origin', str(box.remote), given='something else')[0] == 2
     assert said('no such file')[0] == 2 and said('--history')[0] == 0
+
+
+def test_the_colours_of_a_terminal_hide_nothing(box, private, said):
+    private('Red Apple')
+    box.commit('start', **{'a.txt': 'one\n'})
+    box.write('a.txt', 'one\nRed Apple\n')
+    shown = box.sh('git', '-c', 'color.ui=always', 'diff')
+    assert '\x1b[32mRed Apple' in shown
+    assert said('-', given=shown)[0] == said('-', given='Red \x1b[1;31m\x1b[KApple\x1b[m')[0] == 1
+
+
+def test_a_history_counts_only_if_git_can_say_where_the_clone_stands(box, private, said):
+    private('apple')
+    assert said('--history')[0] == 0  # no commit yet
+    box.commit('start')
+    box.sh('git', 'checkout', '-q', '--detach')
+    box.commit('an apple')  # on no branch
+    assert said('--history')[0] == 1
+    broken = box.tmp / 'bin' / 'git'
+    broken.write_text('#!/bin/sh\ncase "$*" in *"--verify HEAD") echo broken >&2; exit 128;; esac\nexec %s "$@"\n' % shutil.which('git'))
+    broken.chmod(0o755)
+    code, out, err = said('--history')
+    assert (code, out) == (2, []) and 'broken' in err

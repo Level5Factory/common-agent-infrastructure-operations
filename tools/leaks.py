@@ -48,9 +48,11 @@ def git(*args, given=None):
 
 
 def text_of(data):
-    """The text in one form, whatever editor wrote it: no mark at the start, plain line ends, and each letter as one sign."""
+    """The text in one form, whatever wrote it: no mark at the start, plain line ends, no colours of a terminal, and each letter
+    as one sign."""
     text = data.decode('utf-16', 'replace') if data[:2] in (b'\xff\xfe', b'\xfe\xff') else data.decode('utf-8', 'or-latin-1')
-    return unicodedata.normalize('NFC', re.sub('\r\n?', '\n', text.removeprefix('\ufeff')))
+    text = re.sub(r'\x1b\[[\d;:]*[mK]', '', text.removeprefix('\ufeff'))
+    return unicodedata.normalize('NFC', re.sub('\r\n?', '\n', text))
 
 
 def inside_of(folder):
@@ -273,8 +275,10 @@ class Search:
         if git('rev-parse', '--is-shallow-repository').strip() != b'false':
             raise Unchecked('older commits are missing in this clone: get them with `git fetch --unshallow`')
         rows = [row.split(' ', 1) for row in text_of(git('for-each-ref', '--format=%(objectname) %(refname)')).split('\n') if row]
-        here = subprocess.run(['git', 'rev-parse', '-q', '--verify', 'HEAD'], capture_output=True, text=True).stdout.split()
-        self.commits([self.reference(name, thing) for thing, name in rows] + here)
+        here = run('rev-parse', '-q', '--verify', 'HEAD')  # it ends with 1 where there is no commit yet
+        if here.returncode not in (0, 1):
+            raise Unchecked('git rev-parse: %s' % text_of(here.stderr).strip())
+        self.commits([self.reference(name, thing) for thing, name in rows] + here.stdout.decode().split())
 
     def push(self, url, rows):
         """What git tells its pre-push hook: `<local ref> <local object> <remote ref> <remote object>` in each row.

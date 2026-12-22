@@ -25,7 +25,7 @@ When in doubt, it is private. What is public already, such as a quote from the s
 ```sh
 keep=$(git rev-parse --git-dir)/going-out && mkdir -p "$keep" &&
 { git branch --show-current &&
-  git log -p --cc --reverse --format='%nauthor %an <%ae>, committer %cn <%ce>%n%B' origin/main..HEAD &&
+  git log -p --no-color --cc --reverse --format='%nauthor %an <%ae>, committer %cn <%ce>%n%B' origin/main..HEAD &&
   cat description.md; } > "$keep/new" &&
 python3 /path/to/leaks.py - < "$keep/new" &&
 id=$(git hash-object "$keep/new") && mv "$keep/new" "$keep/$id.txt" && ls "$keep/$id".*
@@ -56,6 +56,37 @@ git config leaks.check "my-verifier before-push"
 ```
 
 The [hook for each push](leaks.md#set-it-up) then runs it instead of `leaks.py`. The command gets what `leaks.py` gets: `--push`, the remote and its address, with git's lines about the push on its input. Git pushes only if it ends with 0. Check other text, such as a comment, with the verifier's own command for that.
+
+Any program will do. `leaks.py` stays the choice that needs nothing installed. One that has been tried in its place is [Agent Verifier](https://github.com/Level5Factory/agent-verifier), at commit `4be49e8`. Its pack `disclosure` reads the same lists, and its pack `readings` holds a push until each reader has left a note. Install it with both packs, and write a `verifier.toml` in a folder of its own:
+
+```toml
+[pack.readings]
+settings = { by = ["leaks/author", "leaks/reader"] }
+
+[suite.leaks]
+all = ["disclosure"]
+
+[suite.going-out]
+gate = ["suite:leaks", "readings"]
+```
+
+Then name this script in `leaks.check`:
+
+```sh
+#!/bin/sh
+sent=$(cat)
+[ -n "$sent" ] || exit 0  # nothing to push, where the verifier says that nothing was checked
+export AGENT_VERIFIER_DISCLOSURE="$(git config --path --get-all leaks.list | paste -s -d : -)"
+printf '%s\n' "$sent" | verify --config /path/to/that/folder run going-out --quiet "$@"
+```
+
+The notes take the place of the `.read` files. Git keeps them in your clone, one for each commit, and the one on the last commit also names the branch:
+
+```sh
+git notes --ref=leaks/reader add -m "nothing found, my-branch too" HEAD
+```
+
+`leaks/author` is for the author's own reading. A note with any other words holds the push. A note proves that somebody wrote it, not that they read. For another text, put the note on `git hash-object -w FILE`, and run `verify run going-out --message FILE`. In that version, leave out the colours of a terminal, because it doesn't find a term right behind one.
 
 ## If something may be out already
 
