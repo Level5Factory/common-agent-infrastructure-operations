@@ -2,6 +2,7 @@ import hashlib
 import http.server
 import json
 import threading
+import time
 
 import pytest
 from conftest import load
@@ -353,6 +354,11 @@ def test_the_reviewer_gets_what_the_last_review_asked_for(pull):
                            'submitted_at': '2030-01-0%dT10:00:00Z' % day} for who, verdict, day, text in said])
     rv.prepare()
     assert (pull.clone / '.review/earlier.md').read_text() == rv.EARLIER + 'Mend `a`.\n'
+
+
+def test_a_review_of_only_empty_lines_takes_no_time():
+    begun = time.monotonic()
+    assert not list(rv.marked([{'body': '\n' * 60000 + 'x', 'user': None}], rv.MARK)) and time.monotonic() - begun < 1
 
 
 def test_without_the_earlier_reviews_nothing_is_reviewed(pull):

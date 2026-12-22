@@ -40,7 +40,7 @@ jobs:
       verdict: ${{ steps.review.outputs.verdict }}
     steps:
       # no review where a check has failed
-      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@0d871853e90161ef50e1a834ea5f317d723fc188
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@df8d452f915e981eadeb388c1d9586ffe09b2965
         with:
           only-wait: true
           checks: ${{ env.CHECKS }}
@@ -49,11 +49,18 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - id: review
-        uses: Level5Factory/common-agent-infrastructure-operations/actions/review@0d871853e90161ef50e1a834ea5f317d723fc188
+        uses: Level5Factory/common-agent-infrastructure-operations/actions/review@df8d452f915e981eadeb388c1d9586ffe09b2965
         with:
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           effort: medium
+          light: | # what the wiki's tool writes, but not the page that agents read first
+            *openwiki/index.md
+            *openwiki/*/*.md
+            *openwiki/manifest.ai-xf.yaml
+            *openwiki/.*.json
+          light-model: claude-haiku-5-5
+          light-effort: high
           careful-effort: high # for a change to what runs checks, pins packages or tells agents how to work
           trusted: ${{ github.repository }} # so that the reviewer knows which commits of these actions have been merged
 
@@ -70,9 +77,8 @@ jobs:
       checks: read
       statuses: read
     steps:
-      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@0d871853e90161ef50e1a834ea5f317d723fc188
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@df8d452f915e981eadeb388c1d9586ffe09b2965
         with:
           checks: ${{ env.CHECKS }}
-          by-hand: |
-            default
-            actions/*
+          by-hand: none # green checks and a passing review are enough for every file
+          method: squash

@@ -308,6 +308,8 @@ def main(argv=None):
         about = github('repos/' + '/'.join(re.split('[/:]', url)[-2:]))
         repo = about['full_name']
         pull = github('repos/%s/pulls/%d' % (repo, options.number))
+        if pull.get('merged_at'):
+            raise Leave('It is merged already.')
         base = 'refs/remotes/origin/' + pull['base']['ref']
         git('fetch', '-q', '--no-tags', 'origin', '+refs/heads/%s:%s' % (pull['base']['ref'], base))  # and not a tag of that name
         settings = read_settings(options.settings, about, base)

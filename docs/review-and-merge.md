@@ -29,7 +29,7 @@ A review that did not happen never looks like one that approved: without a secre
 | It conflicts | It is not reviewed, and stays open |
 | A run is repeated after the review asked for changes, and nothing has changed | The review counts again. Push a commit, or change the description and run the job again, to get a new one |
 | It now goes into another branch than the one it was reviewed for | It stays open until a new commit is pushed, so that everything runs again |
-| It changes a file in `.github/workflows/`, and `by-hand` lets it | It is reviewed. GitHub's built-in token may not change workflows, so [a session merges it](land.md), or `merge` needs a `token` of your own that may |
+| It changes a file in `.github/workflows/`, and `by-hand` lets it | It is reviewed. GitHub can refuse this to its built-in token. Then [a session merges it](land.md), or `merge` needs a `token` of your own that may |
 | A person asked for changes and has not approved since | It is not reviewed, and stays open |
 | It has the label `hold` | It is not reviewed, and stays open. Take the label off and run the job again |
 | It changes more lines than `max-lines` | It is reviewed, and a person merges it |
