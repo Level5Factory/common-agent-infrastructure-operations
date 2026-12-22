@@ -69,6 +69,11 @@ def test_names_that_only_the_remote_has(work, capsys):
     assert trace(capsys, '-C', str(work.tmp / 'bare'), 'main') == (0, 'main: in main\n')
     work.sh('git', 'checkout', '-q', '--orphan', 'new')
     assert trace(capsys, 'main')[0] == 0
+    work.commit('new', a='new\n')
+    work.write('a', 'newer\n')
+    assert 'fix: 2 commits not in main; also changes a (' in trace(capsys, 'fix')[1]
+    work.sh('git', 'tag', 'file', by + ':b', cwd=work.remote)
+    assert trace(capsys, 'tags/*')[0] == 0 and 'knows tags/file' in trace(capsys, 'tags/file')[1]
     assert 'knows z*, y.' in trace(capsys, 'z*', 'b' * 40, 'y')[1]
 
 
@@ -155,8 +160,11 @@ def test_who_else_changes_the_same_files(work, capsys):
     work.sh('git', 'merge', '-q', '--no-edit', 'origin/main')
     status, said = trace(capsys)
     assert 'fix: 1 commit not in main; ' in said and ' a (' in said and 'mine' not in said and ' b' not in said  # b is main's
+    work.sh('git', 'branch', '-q', '-u', 'origin/fix', 'fix')
     work.sh('git', 'branch', '-q', '-D', 'fix', cwd=work.remote)
     assert trace(capsys)[0] == 0
+    work.sh('git', 'remote', 'prune', 'origin')
+    assert trace(capsys)[0] == 0 and 'no longer on origin' in trace(capsys, 'fix')[1]
 
 
 def test_what_both_have_is_not_a_change_of_the_other(work, capsys):
@@ -165,6 +173,16 @@ def test_what_both_have_is_not_a_change_of_the_other(work, capsys):
     work.sh('git', 'reset', '-q', '--hard', work.second)
     work.commit('ours', b='B\n')
     assert trace(capsys) == (0, 'no other branch changes the same files\n')  # `a` is in all three, by the same commits
+    work.sh('git', 'push', '-q', 'origin', 'fix:on-top')
+    work.sh('git', 'reset', '-q', '--hard', work.second)
+    assert trace(capsys)[0] == 0  # they went on from my last commit, in other files
+    work.sh('git', 'checkout', '-q', '--detach')
+    work.commit('again', a='two\n')
+    work.sh('git', 'push', '-q', 'origin', 'HEAD:on-top', '--force')
+    work.sh('git', 'checkout', '-q', 'fix')
+    assert trace(capsys)[1].startswith('on-top: 3 commits not in main; also changes a (')
+    work.sh('git', 'push', '-q', 'origin', ':on-top')
+    work.commit('ours', b='B\n')
     work.write('c', 'C\n')
     said = trace(capsys)[1]
     assert said.count('3 commits not in main; also changes c (') == 2 and 'fix: ' in said and 'next: ' in said

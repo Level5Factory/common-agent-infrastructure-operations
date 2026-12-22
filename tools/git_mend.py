@@ -157,7 +157,8 @@ def trace(clone, onto=None, names=()):
     """A line for each name, or for each branch that touches the same files; and whether all is well."""
     base, main, there = clone.fetch(onto)
     known = clone.branches('refs/remotes/%s/' % clone.remote)
-    gone = set(known) - there
+    stale = clone.text('for-each-ref', '--format=%(refname:lstrip=2)%(upstream:track)', 'refs/heads')
+    gone = {*known, *re.findall(r'^(\S+)\[gone\]$', stale, re.M)} - there
     for name, commit in clone.branches('refs/heads/').items():
         if name not in known:
             known[name] = commit
@@ -166,12 +167,11 @@ def trace(clone, onto=None, names=()):
     head, lines, well = clone.commit('HEAD'), [], True
     edits = clone.changes() if clone.text('rev-parse', '--is-inside-work-tree') == 'true' else set()
     fork = head and clone.text('merge-base', main, head, ok=(0, 1))
-    own = clone.files(fork, head) & clone.files(clone.landed(head, main)[0] or fork, head) if fork else set()
+    mine = edits | (clone.files(fork, head) & clone.files(clone.landed(head, main)[0] or fork, head) if fork else set())
     for name, commit in (find(clone, names, known) if names else {name: known[name] for name in known if name not in gone}).items():
         fork, share = clone.text('merge-base', main, commit, ok=(0, 1)), head and clone.text('merge-base', head, commit, ok=(0, 1))
-        theirs = clone.files(fork, commit) if fork else set()
-        mine = edits | (own & clone.files(share, head) if share else own)
-        both = mine & theirs & clone.files(share, commit) if share else mine & theirs  # what we both have is no news
+        both = mine & clone.files(fork, commit) if fork else set()
+        both &= clone.files(share, commit) if share else both  # what we both have is no news
         if not names and not both:
             continue
         done, by = clone.landed(commit, main)
@@ -189,7 +189,7 @@ def trace(clone, onto=None, names=()):
         if whole:
             said.append('a branch that holds it was merged as ' + clone.title(whole))
         # main may conflict with it too, but in files that are not mine
-        conflicts = mine & set(clone.merged(head, commit, done if done and clone.has(by, head) else None)[1]) if both and head else set()
+        conflicts = mine & set(clone.merged(head, commit, done if done and clone.has(by, head) else None)[1]) if both and share else set()
         if conflicts:
             said.append('conflicts with you in ' + ', '.join(sorted(conflicts)))
         if both - conflicts:
@@ -212,19 +212,25 @@ def find(clone, names, known):
         there = clone.online('ls-remote', '--refs', clone.remote, *['refs/' + name for name in missing]).stdout.splitlines()
         more = {ref.removeprefix('refs/'): commit for commit, ref in (line.split('\t') for line in there)}
         more.update({name: name for name in missing if re.fullmatch('[0-9a-f]{40,}', name)})
-        unknown = [name for name in missing if not fnmatch.filter(more, name)]
-        if unknown:
-            raise Failed('neither this clone nor %s knows %s. A commit that is not here needs its full name' % (clone.remote, ', '.join(unknown)))
+
+        def check():
+            unknown = [name for name in missing if not fnmatch.filter(more, name)]
+            if unknown:
+                raise Failed('neither this clone nor %s knows %s. A commit that is not here needs its full name' % (clone.remote, ', '.join(unknown)))
+
+        check()
         clone.online('fetch', '-q', '--no-tags', '--no-recurse-submodules', clone.remote, *more.values())
-        found.update({name: clone.commit(commit) for name, commit in more.items()})  # a tag's own object becomes its commit
+        more = {name: clone.commit(commit) for name, commit in more.items() if clone.commit(commit)}  # a tag may name something else
+        check()
+        found.update(more)
     return found
 
 
 def brought(clone, commit, main):
     """The commit of the main branch that brought a branch with this commit.  Later commits there may have changed or taken back
     what this one did, so that alone does not say that its work is in."""
-    for tip in set(clone.text('for-each-ref', '--contains', commit, '--format=%(objectname)').split()) - {commit}:
-        done, by = clone.landed(clone.commit(tip), main)
+    for tip in dict.fromkeys(clone.text('for-each-ref', '--contains', commit, '--format=%(objectname)').split()):
+        done, by = clone.landed(clone.commit(tip), main) if tip != commit else (None, None)
         if done != by and clone.has(commit, done):
             return by
     return None
