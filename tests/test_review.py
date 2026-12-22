@@ -6,10 +6,10 @@ import pytest
 from conftest import load
 
 rv = load('actions/review/review.py')
-FINE = {'verdict': 'approve', 'summary': 'It adds a greeting.', 'findings': []}
-MINOR = {'severity': 'minor', 'path': 'a.txt', 'line': 3, 'text': 'Ask @sam\nabout this.'}
+FINE = {'verdict': 'approve', 'summary': 'It adds a greeting.', 'findings': [], 'not_checked': []}
+MINOR = {'severity': 'minor', 'area': 'quality', 'path': 'a.txt', 'line': 3, 'text': 'Ask @sam\nabout this.'}
 REVIEWS = 'repos/example/project/pulls/5/reviews?per_page=100&page=1'
-BLOCKING = {'severity': 'blocking', 'path': 'b.txt', 'line': 0, 'text': 'It loses the file.'}
+BLOCKING = {'severity': 'blocking', 'area': 'corner cases', 'path': 'b.txt', 'line': 0, 'text': 'It loses the file.'}
 
 
 @pytest.fixture
@@ -32,6 +32,7 @@ def pull(box, monkeypatch):
     monkeypatch.setenv('GITHUB_REPOSITORY', 'example/project')
     monkeypatch.setenv('HAS_KEY', 'true')
     monkeypatch.setenv('SPEC', '')
+    monkeypatch.setenv('TRUSTED', '')
     monkeypatch.setenv('EFFORT', 'high')
     monkeypatch.setenv('DIGEST', 'd1')
     monkeypatch.setenv('SHOW_USAGE', 'private')
@@ -73,6 +74,69 @@ def test_the_spec_is_the_issues_it_closes_and_the_files_named(pull, monkeypatch)
     spec = pull.clone / '.review' / 'spec'
     assert (spec / 'issue-7.md').read_text() == '# Say two\n\n(no description)\n' and (spec / 'docs/spec.md').read_text() == 'Two.\n'
     assert not (spec / 'issue-8.md').exists()
+
+
+OLD, NEW = 'a' * 40, 'b' * 40
+
+
+@pytest.fixture
+def moves(pull, monkeypatch):
+    """A change that moves a submodule and an action of one repository from OLD to NEW."""
+    pull.sh('git', 'checkout', '-q', 'main')
+    pull.write('tools/.keep', '')
+    for branch, commit in (('main', OLD), ('move', NEW)):
+        pull.sh('git', 'checkout', '-q', '-B', branch)
+        pull.sh('git', 'rm', '-q', '--cached', '--ignore-unmatch', 'tools')
+        (pull.clone / 'tools' / '.keep').unlink(missing_ok=True)
+        pull.write('ci.yml', 'uses: Shop/tools/actions/x@%s\nuses: shop/tools-old/x@%s\n' % (commit, commit))
+        pull.write('.gitmodules', '[submodule "t"]\n\tpath = tools\n\turl = https://github.com/shop/tools.git\n')
+        pull.sh('git', 'update-index', '--add', '--cacheinfo', '160000,%s,tools' % commit)
+        pull.head = pull.commit('tools')
+    pull.sh('git', 'checkout', '-q', 'main')
+    pull.sh('git', 'merge', '-q', '--no-ff', '-m', 'trial', 'move')
+    event = json.loads((pull.tmp / 'event.json').read_text())
+    event['pull_request']['head']['sha'] = pull.head
+    (pull.tmp / 'event.json').write_text(json.dumps(event))
+    monkeypatch.setenv('TRUSTED', 'shop/tools\n')
+
+    def run(**statuses):
+        pull.answer('repos/shop/tools', {'default_branch': 'trunk'})
+        for path, status in statuses.items():
+            first, last = {'to_trunk': (NEW, 'trunk'), 'step': (OLD, NEW)}[path]
+            pull.answer('repos/shop/tools/compare/%s...%s' % (first, last), {'status': status, 'commits': [{'commit': {'message': 'Sharpen\n\nMore'}}]})
+        rv.prepare()
+        found = pull.clone / '.review' / 'elsewhere.md'
+        return found.read_text() if found.exists() else None
+    return run
+
+
+@pytest.mark.parametrize('status', ['ahead', 'identical'])
+def test_what_a_trusted_repository_has_on_its_branch_counts_as_reviewed(moves, status):
+    assert moves(to_trunk=status, step='ahead') == (
+        '- %s is on trunk of shop/tools.\n  Compared with %s, which it takes the place of, it is newer, by these commits:\n  - Sharpen\n' % (NEW, OLD))
+
+
+def test_a_step_back_is_named_as_one(moves):
+    assert 'it is OLDER' in moves(to_trunk='ahead', step='behind')
+
+
+@pytest.mark.parametrize('status', ['behind', 'diverged', None])
+def test_but_not_what_is_elsewhere(moves, status):
+    assert moves(**{'to_trunk': status} if status else {}) is None
+
+
+@pytest.mark.parametrize('ref, listed', [('trunk', True), ('trunk-2', False), ('v1', False), (NEW[:12], False)])
+def test_a_call_may_follow_the_branch_that_is_trusted_and_no_other(pull, monkeypatch, ref, listed):
+    monkeypatch.setenv('TRUSTED', 'shop/tools')
+    pull.answer('repos/shop/tools', {'default_branch': 'trunk'})
+    assert list(rv.elsewhere('+    uses: shop/tools/.github/workflows/x.yml@%s\n' % ref)) == [
+        '- trunk is the default branch of shop/tools. What it holds when a workflow runs is what runs.'] * listed
+
+
+@pytest.mark.parametrize('trusted', ['', 'shop/tool', 'other/tools', 'tools'])
+def test_nor_what_nobody_trusts(moves, monkeypatch, trusted):
+    monkeypatch.setenv('TRUSTED', trusted)
+    assert moves(to_trunk='ahead') is None
 
 
 def test_without_the_issue_there_is_no_review(pull):
@@ -152,6 +216,13 @@ def test_other_material_or_another_reviewer_gets_a_review_of_its_own(pull, diges
     assert 'verdict=' not in pull.output() and 'digest=' in pull.output()
 
 
+def test_the_usual_model_is_the_same_by_its_name(pull, digest, monkeypatch):
+    before(pull, 'changes', digest)
+    monkeypatch.setenv('MODEL', rv.MODEL)
+    with pytest.raises(SystemExit, match='exactly this already'):
+        rv.prepare()
+
+
 @pytest.mark.parametrize('forged', [{'user': 'sam'}, {'user': 'other[bot]'}, {'after': '\nmore'}])
 def test_nobody_else_can_say_that_it_was_reviewed(pull, digest, forged):
     before(pull, 'changes', digest, **forged)
@@ -179,11 +250,12 @@ def failure(code, message, **headers):
 def api(pull, monkeypatch):
     """A stand-in for the Claude API on this machine: it gives the answers of a list in turn, and keeps the requests."""
     class Api(http.server.BaseHTTPRequestHandler):
-        answers, requests, waits, size = [], [], [], [9]
+        answers, requests, counted, waits, size = [], [], [], [], [9]
 
         def do_POST(self):
             request = dict(self.headers.items()), json.loads(self.rfile.read(int(self.headers['content-length'])))
             if self.path.endswith('/count_tokens'):
+                self.counted.append(request[1])
                 code, headers, text = 200, {}, json.dumps({'input_tokens': self.size[0]})
             else:
                 self.requests.append(request)
@@ -219,8 +291,10 @@ def test_the_api_gets_the_brief_and_every_file_apart_from_it(api, pull):
     *files, last = body['messages'][0]['content']
     assert {f['title'] for f in files} == {'changes.diff', 'pull-request.md', 'rules/REVIEW.md', 'rules/lib/AGENTS.md'}
     assert '-one\n+two' in files[0]['source']['data'] and last['type'] == 'text'
+    assert all('- %s: ' % area in body['system'] for area in rv.AREAS) and '%' not in body['system']
     assert body['system'].startswith('Find the reason') and body['model'] == rv.MODEL and 'tools' not in body
     assert {k.lower(): v for k, v in headers.items()}['x-api-key'] == 'key'
+    assert api.counted == [{k: v for k, v in body.items() if k not in ('stream', 'max_tokens', 'fallbacks')}]  # all that Claude reads
     assert pull.output() == 'review=%s\n' % json.dumps(FINE)
 
 
@@ -269,7 +343,7 @@ def test_another_model_can_be_named_and_an_empty_file_is_left_out(api, pull, mon
     pull.write('.review/rules/empty/AGENTS.md', '\n')
     api.answers.append(stream(json.dumps(FINE)))
     rv.ask()
-    assert api.requests[0][1]['model'] == 'claude-other' and 'empty' not in json.dumps(api.requests)
+    assert api.requests[0][1]['model'] == 'claude-other' and 'rules/empty' not in json.dumps(api.requests)
 
 
 def test_the_last_text_is_the_answer(api, pull):
@@ -330,12 +404,17 @@ def test_an_approval_is_posted_as_a_comment_on_the_reviewed_commit(pull, monkeyp
     out, ended, (post,) = publish(pull, monkeypatch, {**FINE, 'findings': [MINOR]})
     assert out == 'verdict=approve\n' and ended is None
     assert post['event'] == 'COMMENT' and post['commit_id'] == pull.head
-    assert '`a.txt:3`: Ask @\u200bsam about this.' in post['body']
+    assert '`a.txt:3` (quality): Ask @\u200bsam about this.' in post['body'] and 'Not checked' not in post['body']
+
+
+def test_it_says_what_it_could_not_check(pull, monkeypatch):
+    _, _, (post,) = publish(pull, monkeypatch, {**FINE, 'not_checked': ['What greet() does\nwith @sam.']})
+    assert 'Not checked' in post['body'] and '\n- What greet() does with @\u200bsam.\n' in post['body']
 
 
 def test_a_blocking_finding_outweighs_an_approval(pull, monkeypatch):
     out, ended, (post,) = publish(pull, monkeypatch, {**FINE, 'findings': [BLOCKING]})
-    assert out == 'verdict=changes\n' and ended and '`b.txt`: It loses the file.' in post['body']
+    assert out == 'verdict=changes\n' and ended and '`b.txt` (corner cases): It loses the file.' in post['body']
 
 
 @pytest.mark.parametrize('answer', ['', 'null', '{"verdict": "approve"}', 'approve', '[]'])

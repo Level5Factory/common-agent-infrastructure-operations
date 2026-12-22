@@ -43,7 +43,11 @@ Each review starts afresh, and its brief is to find the reason why the change mu
 - **The spec:** the title and description, the issues that the description closes (`Closes #12`), and the files that you name under `spec`.
 - **The rules:** every `AGENTS.md`, `CLAUDE.md` and `REVIEW.md`. Put what only a review needs in `REVIEW.md`, such as "Every change to the parser needs a test".
 
+A change that moves a submodule, an action or a reusable workflow to another commit shows only the number of that commit, so the reviewer refuses it. Name the repository under `trusted` if its default branch is reviewed already. The reviewer is then told when the commit is on that branch, and what lies between the old and the new one. It also accepts a call that follows that branch.
+
 The rules and the files under `spec` are read from the branch that the change goes into, so a pull request cannot loosen its own review.
+
+It goes through eight areas one after the other: correctness, corner cases, tests, security, secrecy, rules, performance and quality. Each finding names its area. The review also lists what it could not judge from what it saw.
 
 ## Settings
 
@@ -56,6 +60,7 @@ Set these under `with:` in the workflow.
 | `review` | `max-tokens` | `100000` | With a key: how many tokens a review may read and write. A change that needs more waits for a person |
 | `review` | `show-usage` | `private` | Where to show the tokens and the cost of each review: in `private` repositories, `always` or `never` |
 | `review` | `spec` | none | Files that say what the software must do, one pattern on each line |
+| `review` | `trusted` | none | Other repositories, as `owner/name`, one on each line, whose default branch counts as reviewed |
 | `merge` | `method` | `squash` | `squash`, `merge` or `rebase` |
 | `merge` | `checks` | none | The check that covers each kind, as `kind: name`, one on each line. The name is the one that GitHub shows |
 | `merge` | `max-lines` | `300` | How many lines may change, added and deleted ones together |
@@ -70,7 +75,7 @@ With a key and the usual model, expect about 20 cents for a change of 300 lines 
 
 - The review waits for the checks, and does not start if one fails.
 - What a review asked to change is not reviewed again until something is different: the change with its surroundings, the description, the issues, the rules, the model or the effort. An approval is not remembered, because a workflow that somebody pushes could post one under the same name. If you give `review` a `token` of your own, nothing is remembered, because only reviews by GitHub's own bot count for this.
-- `max-tokens` is a limit for each run, and all its attempts count. An answer that breaks off counts with the most that it could have, so the real cost can be lower than the one shown.
+- `max-tokens` is a limit for each run, and all its attempts count. One answer, the thinking included, has 32,000 of them at most, however high you set the limit. An answer that breaks off counts with the most that it could have, so the real cost can be lower than the one shown.
 - A cheaper `model` or a lower `effort` costs less, and can miss more.
 
 In a private repository, the summary of the run and the posted review say what it took. The review also has it in a hidden line for programs, `<!-- claude-usage: {…} -->`, and the action has it as the output `usage`. In a public repository everybody could read that, so only the output has it, unless you set `show-usage` to `always`. Claude Code, which reviews when you use a token, writes its cost into the log in every case.
@@ -84,5 +89,5 @@ In a private repository, the summary of the run and the posted review say what i
 - **Some organizations need another model.** `claude-opus-5-6` is not there for an organization that lets Anthropic keep no data, unless Anthropic has allowed it. Name another one under `model`.
 - **A safety filter can stop a review**, most likely of code about security. With a key, the API then has another model do it where it can. If that does not help, the change counts as not approved, and a person looks at it.
 - **A revert counts if git or GitHub wrote its title**, as in `Revert "Add a greeting"`. A change taken back in other words is not seen. With `rebase` or `merge`, each commit that is taken back counts as one.
-- **Protect your main branch too.** GitHub runs the workflows of a branch as they are on that branch. So whoever can push one can also push a workflow that merges without any review, or that reads your secrets. These actions cannot stop that. A ruleset for the main branch that asks for a pull request, and for the checks and the `review` to pass, stops everything short of a forgery. On GitHub's free plan only public repositories can have one.
+- **Protect your main branch too.** GitHub runs the workflows of a branch as they are on that branch. So whoever can push one can also push a workflow that merges without any review, or that reads your secrets. These actions cannot stop that. A ruleset for the main branch that asks for a pull request, and for the checks and the `review` to pass, stops everything short of a forgery. A `review` without a secret passes as well, although nothing was reviewed, so add the secret first. On GitHub's free plan only public repositories can have one.
 - **A merge made this way starts no other workflow.** GitHub does this for everything done with its built-in token. If a workflow must run on the push to your main branch, such as a release, give `merge` a `token` from a GitHub App of your own.

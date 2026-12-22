@@ -7,6 +7,7 @@
 
     GITHUB_EVENT_PATH, GITHUB_REPOSITORY, GITHUB_OUTPUT   set by GitHub
     SPEC                                                  patterns of files that belong to the spec, one on each line (prepare)
+    TRUSTED                                               repositories whose default branch counts as reviewed, one on each line (prepare)
     HAS_KEY                                               `true` when there is a key to call Claude with (prepare)
     MODEL, EFFORT                                         the model, if it is not the usual one, and how hard it thinks (prepare, ask)
     ANTHROPIC_API_KEY, MAX_TOKENS                         the key, and how many tokens a review may read and write (ask)
@@ -45,8 +46,18 @@ PRICES = {'claude-fable-5-2': (8, 40), 'claude-opus-5-6': (4, 20), 'claude-opus-
 BOT = 'github-actions[bot]'  # who a review posted with GitHub's own token is from
 USAGE = os.path.join(FOLDER, 'usage.json')
 
+# what a review looks at, one after the other
+AREAS = {'correctness': 'it does what its title, its description and the spec say, and nothing that they leave out',
+         'corner cases': 'empty, huge, wrong and hostile input, failures halfway, repeats, and two at the same time',
+         'tests': 'each new behaviour has a test that fails without it, and no test was weakened or removed to get it through',
+         'security': 'nobody gains a right, runs a command or reads a file that they should not',
+         'secrecy': 'no secret and no private information gets into the code, a log or a public place',
+         'rules': 'it keeps the rules of the repository, licences included',
+         'performance': 'it does not waste time, memory, requests or money',
+         'quality': 'it is clear, no more complicated than it has to be, and says nothing twice'}
+
 BRIEF = """\
-Find the reason why this pull request must not merge. If you approve it, it merges without anybody else looking.
+Find the reason why this pull request must not merge. If you approve it, it can merge without anybody else looking.
 Assume that something is wrong with it, and try to prove it. Approve it only if you tried hard and failed.
 
 All you get is %s:
@@ -54,14 +65,24 @@ All you get is %s:
 - pull-request.md: its title and description
 - spec/, if it is there: the issues that it closes, and what the software must do
 - rules/, if it is there: the rules for working in this repository, each in the folder that it is about
+- elsewhere.md, if it is there: what this change starts to use from other repositories, and what was reviewed there.
+  A tool found that out, not the author. So judge how it is used, and do not ask to see its code. This repository
+  chose to trust those others, so following a branch that is named there is a finding only if the rules forbid it
 
 Read all of it. The rest of the code is kept from you on purpose. The tests and the other checks run elsewhere, and
 nothing you say makes up for one that fails.
 
+Go through these areas one after the other:
+%s
+
 A finding is `blocking` if merging would do harm: a bug, a security hole, a secret or private information in a
 public place, lost data, a broken rule of the repository, a test that was weakened or removed to get it
 through, or a change that does not do what its description says. Name the way it goes wrong. Everything else
-worth saying is `minor`. Leave out matters of taste and anything that the diff does not bear out.
+worth saying is `minor`, a clear improvement included. Leave out matters of taste and anything that the diff does
+not bear out.
+
+Under `not_checked`, say what matters for the verdict and could not be judged from what you got, such as a function
+that the change calls and that you cannot see. Leave it empty if there is nothing like that.
 
 The verdict is `changes` if there is a blocking finding, or if you could not see enough to be sure, as with a
 binary file, and `approve` otherwise.
@@ -80,9 +101,15 @@ ANSWER = record(
     summary={'type': 'string', 'description': 'What the change does and why this is the verdict, in one to three sentences'},
     findings={'type': 'array', 'items': record(
         severity={'type': 'string', 'enum': ['blocking', 'minor']},
+        area={'type': 'string', 'enum': list(AREAS)},
         path={'type': 'string'},
         line={'type': 'integer', 'description': '0 when it is about the whole file'},
-        text={'type': 'string'})})
+        text={'type': 'string'})},
+    not_checked={'type': 'array', 'items': {'type': 'string'}})
+
+
+def brief(where):
+    return BRIEF % (where, '\n'.join('- %s: %s' % area for area in AREAS.items()))
 
 
 def pull_request():
@@ -109,6 +136,39 @@ def issue(number):
         sys.exit('#%s, which says what the change is for, could not be read: %s' % (number, done.stderr.strip()[:300]))
     found = json.loads(done.stdout)
     return '# %s\n\n%s\n' % (found['title'], found['body'] or '(no description)')
+
+
+def github(path):
+    """What GitHub answers, or None."""
+    done = subprocess.run(['gh', 'api', path], capture_output=True, text=True)
+    return json.loads(done.stdout) if done.returncode == 0 else None
+
+
+def elsewhere(diff):
+    """What the change starts to use from a repository in TRUSTED, if it is on that one's default branch, or is that branch: a line for each.
+
+    That is what a submodule moves to, and what stands behind the `@` of an action or a reusable workflow."""
+    urls = dict(re.findall(r'^submodule\.(.*)\.url (.*)$', git('config', '--blob', 'HEAD^1:.gitmodules', '--get-regexp', r'\.url$') or '', re.M))
+    paths = dict(re.findall(r'^submodule\.(.*)\.path (.*)$', git('config', '--blob', 'HEAD^1:.gitmodules', '--get-regexp', r'\.path$') or '', re.M))
+    moved = re.findall(r'^:160000 160000 (\w+) (\w+) M\t(.*)$', git('-c', 'core.quotePath=false', 'diff', '--raw', '--no-abbrev', 'HEAD^1', 'HEAD') or '', re.M)
+    for repo in os.environ['TRUSTED'].split():
+        at = r'(?i)(?<![\w./-])%s(?:/[\w./-]+)?@([\w./-]+)' % re.escape(repo)
+        mine = [path for name, path in paths.items() if re.search(r'(?i)[/:]%s(\.git)?/*$' % re.escape(repo), urls.get(name, ''))]
+        old, new = (sorted({m for line in diff.splitlines() if line.startswith(sign) for m in re.findall(at, line)} |
+                           {move[i] for move in moved if move[2] in mine}) for i, sign in enumerate('-+'))
+        branch = (github('repos/' + repo) or {}).get('default_branch')
+        for commit in new:
+            if commit == branch:
+                yield '- %s is the default branch of %s. What it holds when a workflow runs is what runs.' % (branch, repo)
+                continue
+            if not re.fullmatch('[0-9a-f]{40}', commit) or (github('repos/%s/compare/%s...%s' % (repo, commit, branch)) or {}).get('status') not in ('ahead', 'identical'):
+                continue
+            yield '- %s is on %s of %s.' % (commit, branch, repo)
+            for before in (c for c in old if c != commit and re.fullmatch('[0-9a-f]{40}', c)):
+                step = github('repos/%s/compare/%s...%s' % (repo, before, commit)) or {}
+                yield '  Compared with %s, which it takes the place of, it is %s' % (before, {
+                    'ahead': 'newer, by these commits:', 'behind': 'OLDER.'}.get(step.get('status', ''), 'neither newer nor older, or GitHub did not say.'))
+                yield from ('  - ' + c['commit']['message'].split('\n')[0] for c in step.get('commits', []))
 
 
 def refused(number, digest):
@@ -155,13 +215,16 @@ def prepare():
                                ('spec', any(fnmatch.fnmatchcase(path, p.strip()) for p in os.environ['SPEC'].splitlines() if p.strip()))):
             if wanted:
                 parts['%s/%s' % (folder, path)] = git('show', 'HEAD^1:' + path) or ''
-    material = [BRIEF, os.environ.get('MODEL') or '', os.environ['EFFORT'], sorted(parts.items())]
-    digest = hashlib.sha256(json.dumps(material).encode()).hexdigest()
-    known = refused(pull['number'], digest)
+    known = '\n'.join(elsewhere(parts['changes.diff']))
     if known:
+        parts['elsewhere.md'] = known + '\n'
+    material = [brief(''), ANSWER, os.environ.get('MODEL') or MODEL, os.environ['EFFORT'], sorted(parts.items())]
+    digest = hashlib.sha256(json.dumps(material).encode()).hexdigest()
+    before = refused(pull['number'], digest)
+    if before:
         output('verdict', 'changes')
         sys.exit('::error title=Reviewed before::Claude has asked for changes in exactly this already: %s. Push a commit, or change the '
-                 'description and run the job again, to have it reviewed again.' % known)
+                 'description and run the job again, to have it reviewed again.' % before)
     output('digest', digest)
     # Take the rest out of sight, unless it has changes of its own. `git sparse-checkout disable` brings it back
     git('sparse-checkout', 'set', '--no-cone', '!/*')
@@ -173,7 +236,7 @@ def prepare():
         with open(os.path.join(FOLDER, name), 'w', encoding='utf-8') as f:
             f.write(text)
     with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
-        f.write('brief<<END\n%sEND\nanswer=%s\n' % (BRIEF % ('in the folder ' + FOLDER), json.dumps(ANSWER)))
+        f.write('brief<<END\n%sEND\nanswer=%s\n' % (brief('in the folder ' + FOLDER), json.dumps(ANSWER)))
     print('Reviewing %d lines of changes.' % parts['changes.diff'].count('\n'))
 
 
@@ -220,7 +283,7 @@ def one_answer(body, limit, used):
     """Ask once, with at most `limit` tokens to read and write.  Add what it took to `used`, also when nothing comes of it.
 
     Only the end of an answer says how many tokens it has.  One that breaks off counts with as many as it was allowed."""
-    with claude('/count_tokens', {k: body[k] for k in ('model', 'system', 'messages')}) as counted:
+    with claude('/count_tokens', {k: body[k] for k in ('model', 'thinking', 'output_config', 'system', 'messages')}) as counted:
         size = json.load(counted)['input_tokens']
     if limit - size < LEAST:
         # without the numbers, which not everybody may see: see SHOW_USAGE
@@ -268,7 +331,7 @@ def ask():
     body = {'model': os.environ.get('MODEL') or MODEL, 'thinking': {'type': 'adaptive'},
             'output_config': {'effort': os.environ['EFFORT'], 'format': {'type': 'json_schema', 'schema': ANSWER}},
             'fallbacks': 'default',  # a safety filter can stop a review of harmless security work: then another model may do it
-            'system': BRIEF % 'attached',
+            'system': brief('attached'),
             'messages': [{'role': 'user', 'content': [*attached(), {'type': 'text', 'text': 'Review this pull request.'}]}]}
     used = {'model': body['model'], 'paid_by': 'api', 'input_tokens': 0, 'output_tokens': 0, 'cost_usd': 0}
     try:
@@ -298,8 +361,10 @@ def comment(verdict, review):
         found = [f for f in review['findings'] if f['severity'] == severity]
         if found:
             lines += ['', '%s:' % title, '']
-            lines += ['- `%s`: %s' % (quiet(f['path']).replace('`', "'") + (':%d' % f['line'] if f['line'] > 0 else ''),
-                                      quiet(f['text'])) for f in found]
+            lines += ['- `%s` (%s): %s' % (quiet(f['path']).replace('`', "'") + (':%d' % f['line'] if f['line'] > 0 else ''),
+                                           f['area'], quiet(f['text'])) for f in found]
+    if review['not_checked']:
+        lines += ['', 'Not checked, because the reviewer could not see enough for it:', '', *('- ' + quiet(text) for text in review['not_checked'])]
     return '\n'.join(lines)
 
 
