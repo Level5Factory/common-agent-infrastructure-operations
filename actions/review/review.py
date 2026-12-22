@@ -47,7 +47,6 @@ MOST = 32000  # how many tokens an answer may have. Without that many left Claud
 PRICES = {'claude-fable-5-2': (8, 40), 'claude-opus-5-6': (4, 20), 'claude-opus-5-5': (4, 20), 'claude-opus-4-8': (5, 25),
           'claude-sonnet-5-6': (2, 10), 'claude-sonnet-5-5': (2, 10)}
 BOT = 'github-actions[bot]'  # who a review posted with GitHub's own token is from
-BEFORE = 'Reviewed before'  # the title of the note on a job that found a refusal of the same change
 USAGE = os.path.join(FOLDER, 'usage.json')
 
 # what a review looks at, one after the other
@@ -204,7 +203,7 @@ def refused(number, digest):
         for review in reviews:
             # its last line, because what comes before it may repeat words of the pull request
             last = (review['body'] or '').rstrip().rsplit('\n', 1)[-1]
-            if last == '<!-- claude-review: changes %s -->' % digest and (review['user'] or {}).get('login') == BOT:
+            if last.startswith('<!-- claude-review: changes %s ' % digest) and (review['user'] or {}).get('login') == BOT:
                 found = review['html_url']
         if len(reviews) < 100:
             return found
@@ -238,6 +237,12 @@ def gather(number, old, new, base):
     return parts
 
 
+def name_of(parts):
+    """A name for what a change does and how it is described, which stays the same when the branch that it goes into moves on."""
+    lines = [line for line in parts['changes.diff'].split('\n') if line.startswith(('diff ', '+', '-'))]
+    return hashlib.sha256(json.dumps([parts['pull-request.md'], lines]).encode()).hexdigest()[:16]
+
+
 def prepare():
     if os.environ.get('HAS_KEY') != 'true':
         print('::warning title=Not reviewed::There is no key to call Claude with, so nothing was reviewed. '
@@ -255,9 +260,9 @@ def prepare():
     before = refused(pull['number'], digest)
     if before:
         output('verdict', 'changes')
-        sys.exit('::error title=%s::Claude has asked for changes in exactly this already: %s. Push a commit, or change the '
-                 'description and run the job again, to have it reviewed again.' % (BEFORE, before))
-    output('digest', digest)
+        sys.exit('::error title=Reviewed before::Claude has asked for changes in exactly this already: %s. Push a commit, or change the '
+                 'description and run the job again, to have it reviewed again.' % before)
+    output('digest', digest + ' ' + name_of(parts))
     # Take the rest out of sight, unless it has changes of its own. `git sparse-checkout disable` brings it back
     git('sparse-checkout', 'set', '--no-cone', '!/*')
     left = [f for f in git('ls-files', '-z').split('\0') if f and shows(f)]

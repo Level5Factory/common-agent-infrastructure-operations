@@ -25,7 +25,8 @@ Where a repository has the workflow of [Review and merge](review-and-merge.md), 
 | The workflow, for this commit | What `start` does |
 | --- | --- |
 | still runs | It says so. Come back only if it ends without a review |
-| has reviewed, or refused the same change before | It gives the verdict. If that is an approval, the workflow merges too, or says why not |
+| has approved | It says so. The workflow merges too, or says why not |
+| has refused this change, also under an earlier commit | It names that review. Only another change or another description gets a new one |
 | ended without a review, for example because the API credit is used up | It goes on, and does not count the workflow as a failed check |
 | did not run | It goes on |
 
@@ -51,7 +52,7 @@ Every setting has a default that fits any repository. An organization keeps its 
 | `person` | what runs checks, pins packages or tells agents how to work: `BY_HAND` in [`merge.py`](../actions/merge/merge.py) | Patterns of files that need a person's yes. `[]` for none. The reviewer is told to take care with the default ones in any case |
 | `reverts`, `revert_days` | `0`, no limit, and `90` | After that many reverts for the same issue in that many days, the next change for it needs a person's yes |
 | `checks` | `["*"]`, any check | The names of the checks that must have passed, `status:name` for a commit status. One has to pass in any case. All others that ran must have passed too, except those that were skipped |
-| `workflow` | `review-and-merge.yml` | The file name of the workflow that reviews first. `""` if there is one of that name that does something else |
+| `workflow` | `review-and-merge.yml` | The file name of the workflow that reviews first. Its checks do not count, so name no other one here. `""` if there is one of that name that does something else |
 | `level` | `false` | Whether the branch must hold all of the branch that it goes into |
 | `spec` | none | Patterns of files that say what the software must do, for the reviewer |
 | `trusted` | none | Other repositories, as `owner/name`, whose default branch counts as reviewed |

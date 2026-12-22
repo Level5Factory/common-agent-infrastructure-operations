@@ -242,6 +242,14 @@ def test_changes_that_were_asked_for_are_still_needed_and_not_reviewed_twice(pul
     assert pull.output() == 'verdict=changes\n'
 
 
+def test_a_change_keeps_its_name_when_only_the_branch_that_it_goes_into_moves_on():
+    def name(text, about='# Greet'):
+        return rv.name_of({'pull-request.md': about, 'changes.diff': text})
+    change = 'diff --git a/a b/a\nindex 1..2 100644\n@@ -1,2 +1,2 @@\n one\n-two\n+three\n'
+    assert name(change) == name(change.replace('1..2', '3..4').replace('-1,2 +1,2', '-9,2 +9,2').replace(' one', ' zero'))
+    assert len({name(change), name(change.replace('+three', '+four')), name(change.replace('b/a', 'b/c')), name(change, '# Wave')}) == 4
+
+
 def test_but_an_approval_is_not_remembered_because_a_pushed_workflow_could_post_one(pull, digest):
     before(pull, 'approve', digest)
     rv.prepare()
