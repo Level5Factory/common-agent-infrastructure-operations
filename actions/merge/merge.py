@@ -301,8 +301,9 @@ def main():
     except Leave as e:
         # land.py goes by these titles: it merges what GitHub refused here, and asks a person about everything else
         done, title = False, 'Not reviewed' if only_wait else 'Not merged' if isinstance(e, Refused) else 'Left open'
-        said = '%s. %s' % (title, e)
-        print('::%s title=%s::%s' % ('error' if only_wait else 'notice', title, e))
+        why = ' '.join(str(e).split())  # one line, because for GitHub each line is an entry of its own
+        said = '%s. %s' % (title, why)
+        print('::%s title=%s::%s' % ('error' if only_wait else 'notice', title, why.replace('%', '%25')))
     print(said)
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:

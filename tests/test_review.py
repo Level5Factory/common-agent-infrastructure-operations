@@ -36,6 +36,7 @@ def pull(box, monkeypatch):
     monkeypatch.setenv('MORE_RULES', '')
     monkeypatch.setenv('TRUSTED', '')
     monkeypatch.setenv('EFFORT', 'high')
+    monkeypatch.setenv('LIGHT', '')
     monkeypatch.setenv('DIGEST', 'd1')
     monkeypatch.setenv('SHOW_USAGE', 'private')
     monkeypatch.setenv('GITHUB_STEP_SUMMARY', str(box.tmp / 'summary'))
@@ -309,7 +310,7 @@ def test_claude_code_gets_its_brief_and_the_form_of_the_answer(pull):
 def before(pull, verdict, digest, user='github-actions[bot]', after=''):
     """A review that is already there."""
     body = '**Review.** Text\n\n<!-- claude-review: %s %s -->%s' % (verdict, digest, after)
-    pull.answer(REVIEWS, [{'user': {'login': user}, 'body': body, 'html_url': 'https://example.com/1'}])
+    pull.answer(REVIEWS, [{'user': {'login': user}, 'body': body, 'html_url': 'https://example.com/1', 'submitted_at': '2030-01-02T10:00:00Z'}])
 
 
 @pytest.fixture
@@ -343,6 +344,22 @@ def test_the_mark_says_what_the_change_was_held_to(digest):
     rules = {'rules/REVIEW.md': 'Be strict.\n', 'rules/lib/AGENTS.md': 'Test it.\n'}
     assert digest.split()[2] == rv.held_to({'changes.diff': 'x', **rules}, 'main') != rv.held_to(rules, 'dev')
     assert len({rv.held_to(parts, 'main') for parts in (rules, {**rules, 'rules/REVIEW.md': ''}, {**rules, 'spec/a.md': ''})}) == 3
+
+
+def test_the_reviewer_gets_what_the_last_review_asked_for(pull):
+    said = [('github-actions[bot]', 'changes', 1, 'Old.'), ('github-actions[bot]', 'changes', 3, 'Mend `a`.'), ('github-actions[bot]', 'changes', 2, 'Older.'),
+            ('github-actions[bot]', 'approve', 4, 'Fine.'), ('ann', 'changes', 5, 'Mine.')]
+    pull.answer(REVIEWS, [{'user': {'login': who}, 'body': '%s\n\n<!-- claude-usage: {} -->\n\n<!-- claude-review: %s d -->' % (text, verdict), 'html_url': 'x',
+                           'submitted_at': '2030-01-0%dT10:00:00Z' % day} for who, verdict, day, text in said])
+    rv.prepare()
+    assert (pull.clone / '.review/earlier.md').read_text() == rv.EARLIER + 'Mend `a`.\n'
+
+
+def test_without_the_earlier_reviews_nothing_is_reviewed(pull):
+    del pull.answers[REVIEWS]
+    pull.answer('other', {})
+    with pytest.raises(SystemExit, match='The earlier reviews cannot be read'):
+        rv.prepare()
 
 
 def test_but_an_approval_is_not_remembered_because_a_pushed_workflow_could_post_one(pull, digest):
@@ -466,9 +483,17 @@ def test_what_the_cache_gives_and_takes_counts(api, pull, monkeypatch):
 def test_the_tokens_from_the_cache_count_for_the_limit(api):
     code, headers, text = stream('approve')
     api.answers.append((code, headers, text.replace('"input_tokens": 9', '"input_tokens": 9, "cache_read_input_tokens": 60000')))
-    body = {'model': rv.MODEL, 'thinking': {}, 'output_config': {}, 'system': '', 'messages': []}
+    body = {'model': rv.MODEL, 'thinking': {}, 'output_config': {}, 'system': '', 'messages': [], 'max_tokens': rv.MOST}
     with pytest.raises(rv.NoAnswer, match='not asked again'):
         rv.answered(body, 9 + rv.MOST + 59999, rv.unused(body))
+
+
+@pytest.mark.parametrize('limit, most', [(100000, 32000), (200000, 50000), (400000, 64000)])
+def test_a_larger_limit_leaves_room_for_a_longer_answer(api, pull, monkeypatch, limit, most):
+    monkeypatch.setenv('MAX_TOKENS', str(limit))
+    api.answers.append(stream(json.dumps(FINE)))
+    rv.ask()
+    assert api.requests[0][1]['max_tokens'] == most
 
 
 def test_a_request_can_allow_a_longer_answer(api):
@@ -526,15 +551,17 @@ def test_another_model_can_be_named_and_an_empty_file_is_left_out(api, pull, mon
     assert api.requests[0][1]['model'] == 'claude-other' and 'rules/empty' not in json.dumps(api.requests)
 
 
-@pytest.mark.parametrize('risky, asked', [(True, ('claude-careful', 'max')), (False, ('claude-other', 'high'))])
-def test_a_change_that_needs_care_can_have_another_model_and_effort(api, pull, monkeypatch, risky, asked):
-    for name, value in (('MODEL', 'claude-other'), ('CAREFUL_MODEL', 'claude-careful'), ('CAREFUL_EFFORT', 'max')):
+@pytest.mark.parametrize('risky, light, asked', [
+    (True, '*', ('claude-careful', 'max')), (False, '', ('claude-other', 'high')), (False, 'b.txt', ('claude-other', 'high')),
+    (False, 'b.txt\n*.txt', ('claude-small', 'high'))])
+def test_the_files_of_a_change_decide_on_model_and_effort(pull, monkeypatch, risky, light, asked):
+    for name, value in (('MODEL', 'claude-other'), ('CAREFUL_MODEL', 'claude-careful'), ('CAREFUL_EFFORT', 'max'), ('LIGHT', light), ('LIGHT_MODEL', 'claude-small')):
         monkeypatch.setenv(name, value)
     if not risky:
-        (pull.clone / '.review/care.md').unlink()
-    api.answers.append(stream(json.dumps(FINE)))
-    rv.ask()
-    assert (api.requests[0][1]['model'], api.requests[0][1]['output_config']['effort']) == asked
+        monkeypatch.setattr(rv, 'BY_HAND', [])
+        monkeypatch.setattr(rv, 'changed', lambda old, new: ['a.txt'])
+    rv.prepare()
+    assert 'model=%s\neffort=%s\n' % asked in pull.output()
 
 
 def test_the_last_text_is_the_answer(api, pull):

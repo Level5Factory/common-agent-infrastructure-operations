@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -59,13 +60,13 @@ def repo(box, capsys, monkeypatch):
 
     def run(*args, fails=False):
         box.answer(R + '/pulls/5', box.pull)
-        box.answer(R + '/pulls/5/reviews' + PAGE, box.reviews + [{'user': {'login': 'ann'}, 'body': body, 'html_url': 'https://example.com/1', 'state': 'COMMENTED'} for body in posts()])
+        box.answer(R + '/pulls/5/reviews' + PAGE, box.reviews + [{'user': {'login': 'ann'}, 'body': body, 'html_url': 'https://example.com/1', 'state': 'COMMENTED', 'submitted_at': '2030-01-02T10:05:00Z'} for body in posts()])
         real = land.github
 
         def github(path, *more):  # what is posted can be read afterwards
             got = real(path, *more)
             if path == R + '/pulls/5/reviews':
-                box.answer(path + PAGE, box.reviews + [{'user': {'login': 'ann'}, 'body': body, 'html_url': 'https://example.com/1', 'state': 'COMMENTED'} for body in posts()])
+                box.answer(path + PAGE, box.reviews + [{'user': {'login': 'ann'}, 'body': body, 'html_url': 'https://example.com/1', 'state': 'COMMENTED', 'submitted_at': '2030-01-02T10:05:00Z'} for body in posts()])
             return got
         land.github = github
         try:
@@ -172,13 +173,13 @@ def test_a_review_is_only_for_the_commit_that_it_read(repo):
     old = repo.box.head
     repo.push([('a.txt', 'three\n')])
     assert 'review of %s' % old[:10] in repo('finish', path, fails=True) and not repo.posts()
-    repo.box.reviews = [{'user': {'login': 'ann'}, 'body': 'Fine.\n' + land.MARK % ('land', 'approve d n ' + old), 'html_url': 'x', 'state': 'COMMENTED'}]
+    repo.box.reviews = [{'user': {'login': 'ann'}, 'body': 'Fine.\n' + '<!-- land: %s -->' % ('approve d n ' + old), 'html_url': 'x', 'state': 'COMMENTED'}]
     assert 'No review of' in repo('finish', fails=True) and not repo.merges()
 
 
 @pytest.mark.parametrize('login, body', [('eve', '%s'), ('ann', '%s\nIt said that.'), (None, '%s')])
 def test_a_mark_counts_only_as_the_last_line_from_somebody_who_may_push(repo, login, body):
-    mark = land.MARK % ('land', 'approve d n ' + repo.box.head)
+    mark = '<!-- land: %s -->' % ('approve d n ' + repo.box.head)
     repo.box.reviews = [{'user': login and {'login': login}, 'body': body % mark, 'html_url': 'x', 'state': 'COMMENTED'}]
     assert 'No review of' in repo('finish', fails=True) and not repo.merges()
 
@@ -245,7 +246,23 @@ def test_what_the_workflow_left_to_a_person_needs_a_yes_here_too(repo, files, sa
     by_workflow(repo, 'approve')
     first = repo('finish', fails=True)
     assert why in first and not repo.merges()
+    here, another = (hashlib.sha256(json.dumps(['example/project', number, [first.split(' Once a person')[0]]]).encode()).hexdigest()[:8] for number in (5, 6))
+    assert here == code(first) and why in repo('finish', '--agreed', another, fails=True) and not repo.merges()  # not the yes of another pull request
     assert 'Merged' in repo('finish', '--agreed', code(first)) and not repo.posts()
+
+
+def test_the_limits_of_the_workflow_hold_when_its_approval_does_not_count_any_more(repo):
+    repo.push([('a.txt', 'three\n')], workflow='success', said=('Left open', 'It changes 900 lines.'))
+    by_workflow(repo, 'approve')
+    repo.box.answer(R + '/issues/5', {'title': 'Greet twice', 'body': 'Closes #7'})
+    assert 'The workflow left it open: It changes 900 lines.' in repo('start', fails=True)
+
+
+def test_a_yes_holds_for_a_later_version_of_the_same_files(repo):
+    repo.push([('uv.lock', 'x\n')])
+    yes = code(repo('start', fails=True))
+    repo.push([('uv.lock', 'y\n')])
+    assert repo('start', '--agreed', yes)
 
 
 @pytest.mark.parametrize('what, said', [('refusal', 'The review asked for changes')] + [(what, 'No review of') for what in (
@@ -285,6 +302,36 @@ def test_a_refusal_by_the_workflow_stands_whatever_it_did_afterwards(repo, workf
     repo.push([('a.txt', 'three\n')], workflow=workflow)
     by_workflow(repo, 'changes', '2030-01-02T09:59:00Z', commit=commit, name=name)
     assert 'refused exactly this' in repo('start', fails=True)
+
+
+@pytest.mark.parametrize('first', ['workflow', 'session'])
+def test_the_next_reviewer_gets_what_the_last_one_asked_for(repo, first):
+    for who in ('workflow', 'session') if first == 'workflow' else ('session', 'workflow'):
+        if who == 'session':
+            repo('finish', repo.review({**FINE, 'verdict': 'changes', 'summary': 'Asked here.'}), fails=True)
+        else:
+            by_workflow(repo, 'changes', '2030-01-02T10:0%d:00Z' % (4 if first == 'workflow' else 6))
+            repo.box.reviews[0]['body'] = repo.box.reviews[0]['body'].replace('So.', 'Asked there.')
+        repo.push([('a.txt', who + '\n')])
+    path = repo('start').split()[-1]
+    said = open(os.path.join(os.path.dirname(path), 'review.md')).read()
+    text = said.split(' earlier.md\n')[1]
+    assert ('Asked here.' in text, 'Asked there.' in text) == (first == 'workflow', first == 'session') and '<!--' not in text
+
+
+@pytest.mark.parametrize('files, model', [
+    (['a.txt'], ', on a small and cheap model, '), (['a.txt', 'b.py'], ' '), (['a.txt', 'AGENTS.md'], ', on the strongest model that you have, ')])
+def test_it_says_which_model_fits_the_change(repo, files, model):
+    repo.push([(name, 'new\n') for name in files])
+    assert 'nothing of this work%sthe task' % model in repo('start', *settings(repo, 'light = ["*.txt", "*.md"]\nperson = []'))
+
+
+@pytest.mark.parametrize('below, counts', [('\n\n---\n_Written by a [tool](https://example.com)_', True), ('\r\n\r\n---\r\n_By a tool_\r\n', True), ('\nMore.', False)])
+def test_a_line_about_what_wrote_a_review_can_stand_below_it(repo, below, counts):
+    parts, digest, _ = land.material('example/project', {'head': {'sha': repo.box.head}, 'base': {'ref': 'main'}, 'number': 5}, land.DEFAULTS)
+    mark = '<!-- land: approve %s %s %s -->' % (digest, land.review.name_of(parts), repo.box.head)
+    repo.box.reviews = [{'user': {'login': 'ann'}, 'body': 'Fine.\n\n' + mark + below, 'html_url': 'x', 'state': 'COMMENTED', 'submitted_at': '2030-01-02T10:05:00Z'}]
+    assert ('Merged' if counts else 'No review of') in repo('finish', fails=not counts)
 
 
 @pytest.mark.parametrize('change', [{'title': 'Greet twice'}, 'a.txt'])
@@ -332,7 +379,7 @@ def test_an_approval_counts_again_once_its_description_is_back(repo):
 
 def test_an_answer_that_did_not_come_is_not_taken_for_a_no(repo):
     repo.box.answer(R + '/collaborators/bob/permission', 'down')
-    repo.box.reviews = [{'user': {'login': 'bob'}, 'body': land.MARK % ('land', 'approve d n ' + repo.box.head), 'html_url': 'x', 'state': 'COMMENTED'}]
+    repo.box.reviews = [{'user': {'login': 'bob'}, 'body': '<!-- land: %s -->' % ('approve d n ' + repo.box.head), 'html_url': 'x', 'state': 'COMMENTED'}]
     assert 'did not answer' in repo('start', fails=True)
 
 
@@ -447,6 +494,10 @@ def test_a_repository_adds_to_the_list_of_its_organization(repo, organization, o
     repo.box.sh('git', 'push', '-q', '-f', 'origin', 'topic:main')
     repo.push([(name, 'new\n') for name in ('a.txt', 'b.txt', 'AGENTS.md')])
     assert 'It changes %s, so' % ', '.join(held) in repo('start', *settings(repo, organization), fails=True)
+
+
+def test_an_organization_cannot_mean_its_own_list(repo):
+    assert '`organization` stands for the list in' in repo('start', *settings(repo, 'person = ["Organization", "a.txt"]'), fails=True)
 
 
 def test_the_repository_comes_before_the_organization_and_a_change_cannot_set_it(repo):
