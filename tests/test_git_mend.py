@@ -127,6 +127,24 @@ def test_a_conflict_changes_nothing_but_the_work_is_safe(work, capsys):
     assert work.sh('git', 'rev-parse', 'fix', cwd=work.remote) == work.sh('git', 'rev-parse', 'HEAD')
 
 
+@pytest.mark.parametrize('later', ['uno', '1'])  # a new line, or back to the first one
+@pytest.mark.parametrize('other', ['main', 'fix'])
+def test_a_merge_by_hand_shows_the_real_conflicts_only(work, capsys, tmp_path, later, other):
+    shutil.copytree(work.clone, tmp_path / 'two')
+    on_main(work, 'Fix (#1)', squash='fix')
+    on_main(work, a=later + '\n2\n3\n', **({'c': 'main\n'} if other == 'main' else {}))
+    if other == 'fix':
+        work.commit('third', c='fix\n')
+        assert sync(capsys)[0] == 0
+        work.clone = tmp_path / 'two'
+    work.commit('mine', c='mine\n')
+    status, said = sync(capsys, '-C', str(work.clone))
+    assert status == 1 and 'conflict' in said and 'Fix (#1)' in said and 'git merge origin/%s' % other in said
+    with pytest.raises(AssertionError):
+        work.sh('git', 'merge', 'origin/' + other)
+    assert work.sh('git', 'diff', '--name-only', '--diff-filter=U') == 'c' and (work.clone / 'a').read_text() == later + '\n2\n3\n'
+
+
 def test_somebody_else_pushed_to_the_branch(work, capsys):
     theirs = work.commit('theirs', c='c\n')
     work.push('fix')
@@ -183,6 +201,7 @@ def test_a_new_branch_and_several_clones_at_once(work, capsys, tmp_path):
     assert 'there is work on main itself' in sync(capsys, '-m', 'New', '--onto', 'fix')[1]
     work.write('.env', 'KEY=1\n')
     work.write('server.PEM', 'x\n')
+    assert 'origin has a branch fix already' in sync(capsys, '-m', 'New', '--branch', 'fix')[1]
     status, said = sync(capsys, '-m', 'New', '--branch', 'new')
     assert status == 1 and '.env, server.PEM' in said and log(work, 'HEAD') == ['start']
     (work.clone / 'server.PEM').unlink()
@@ -212,6 +231,54 @@ def test_a_hook_that_stops_the_merge(work, capsys):
     status, said = sync(capsys)
     assert status == 1 and 'not pushed: git commit: not today' in said and work.sh('git', 'rev-parse', 'HEAD') == before
     assert not work.sh('git', 'status', '--porcelain') and not (work.clone / '.git' / 'MERGE_HEAD').exists()
+
+
+def test_a_submodule_goes_along(work, capsys):
+    """Git does not move it, so the next commit would take back what main records"""
+    lib, seen = work.tmp / 'lib', []
+    with open(work.tmp / 'gitconfig', 'a') as f:
+        f.write('[protocol "file"]\nallow = always\n')
+    work.sh('git', 'init', '-q', str(lib))
+    for text in 'xyz':
+        work.sh('git', 'commit', '-q', '--allow-empty', '-m', text, cwd=lib)
+        seen.append(work.sh('git', 'rev-parse', 'HEAD', cwd=lib))
+    work.sh('git', 'submodule', '--quiet', 'add', str(lib), 'lib')
+
+    def record(commit, branch='main'):
+        """Somebody else records another commit of the submodule in main"""
+        here = work.sh('git', 'branch', '--show-current')
+        work.sh('git', 'checkout', '-q', '-B', branch, 'origin/main')
+        work.sh('git', 'update-index', '--cacheinfo', '160000,%s,lib' % commit)
+        work.sh('git', 'commit', '-qm', 'raise lib')
+        work.push(branch)
+        work.sh('git', 'checkout', '-q', here)
+
+    def recorded_and_checked_out():
+        return work.sh('git', 'rev-parse', 'HEAD:lib'), work.sh('git', 'rev-parse', 'HEAD', cwd=work.clone / 'lib')
+    work.sh('git', 'checkout', '-q', seen[0], cwd=work.clone / 'lib')
+    work.commit('add lib')
+    work.push('fix', 'fix:main')
+    work.commit('third', c='c\n')
+    for commit in (seen[1], seen[0]):  # to a newer one, and back
+        record(commit)
+        for name in 'de':
+            work.write(name, commit)
+            assert sync(capsys, '-C', 'lib/..', '-m', name)[0] == 0 and recorded_and_checked_out() == (commit, commit)
+    record(seen[1])
+    work.sh('git', 'merge', '-q', 'origin/main')
+    work.write('f', 'f\n')
+    status, said = sync(capsys, '-m', 'f')
+    assert status == 1 and said.startswith('submodule lib lacks the commit that is recorded for it') and recorded_and_checked_out() == (seen[1], seen[0])
+    work.sh('git', 'add', 'lib')  # as the message says, if it is meant
+    assert sync(capsys, '-m', 'f')[0] == 0 and recorded_and_checked_out() == (seen[0], seen[0])
+    work.sh('git', 'config', 'submodule.lib.update', 'none')
+    record(seen[2])
+    work.sh('git', 'checkout', '-q', '-B', 'main', 'origin/main~1')
+    work.sh('git', 'checkout', '-q', seen[1], cwd=work.clone / 'lib')
+    assert sync(capsys)[1].endswith('raise lib; submodule lib is not at the commit recorded for it: its settings keep it where it is\n')
+    work.sh('git', 'config', '--unset', 'submodule.lib.update')
+    work.sh('git', 'submodule', '--quiet', 'update')
+    assert sync(capsys)[0] == 0 and recorded_and_checked_out() == (seen[2], seen[2])
 
 
 def test_a_tag_with_the_name_of_the_branch(work, capsys):
