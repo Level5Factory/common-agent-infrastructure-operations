@@ -27,9 +27,9 @@ It changes no file. Check a finding against the code before you mend it, because
 | --- | --- | --- |
 | `task` | `bugs` | `bugs`, `docs`, or a file with a question of your own. For several, one on each line |
 | `skip` | none | Files to leave out, one pattern on each line, such as generated ones |
-| `vendor` | none | Who reads with `api-key`, which needs this, as in the [reviews](review-and-merge.md#settings). So far there is only `claude`, for the Claude API |
+| `vendor` | none | Who reads with `api-key`, which needs this, one of [these vendors](review-and-merge.md#choose-a-vendor) |
 | `api-key` | none | The key for that vendor's API, from a secret. `anthropic-api-key` is the older way to say `vendor: claude` and this in one |
-| `model` | `claude-opus-5-6`, as in the [reviews](review-and-merge.md) | The full name of the model |
+| `model` | the one that the vendor's file names: `claude-opus-5-6` for `claude` | The full name of the model |
 | `effort` | `high` | How hard the model thinks, from `low` to `max`. More finds more, and costs more |
 | `max-tokens` | `300000` | How many tokens each question may read and write. A repository that needs more is not read, and the run says so |
 | `private-terms` | none | Words that must not become public, from a secret. [The leak guard](review-and-merge.md#what-a-review-may-say-in-public) looks for them in each issue |

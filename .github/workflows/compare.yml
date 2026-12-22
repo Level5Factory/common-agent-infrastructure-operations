@@ -1,0 +1,46 @@
+# Has another model or vendor review finished changes whose faults are known. It posts nothing and decides nothing.
+# Guide: https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/compare.md
+name: compare
+
+on:
+  workflow_dispatch:
+    inputs:
+      vendor:
+        description: Who reviews
+        type: choice
+        options: [gemini, cloudflare, kilo, claude]
+        required: true
+      model:
+        description: The full name of the model, if it is not the usual one
+      effort:
+        description: How hard it thinks
+        type: choice
+        options: [medium, low, high, xhigh, max]
+      only:
+        description: The numbers of the pull requests, if not all of them
+
+permissions: {}
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./actions/compare
+        with:
+          cases: .github/compare.toml
+          only: ${{ inputs.only }}
+          vendor: ${{ inputs.vendor }}
+          # only the key of the vendor who is asked. Kilo needs none
+          api-key: ${{ inputs.vendor == 'gemini' && secrets.GEMINI_API_KEY || inputs.vendor == 'claude' && secrets.ANTHROPIC_API_KEY || inputs.vendor == 'cloudflare' && format('{0}:{1}', secrets.CLOUDFLARE_ACCOUNT_ID, secrets.CLOUDFLARE_API_TOKEN) || '' }}
+          model: ${{ inputs.model }}
+          effort: ${{ inputs.effort }}
+          private-terms: ${{ secrets.PRIVATE_TERMS }}

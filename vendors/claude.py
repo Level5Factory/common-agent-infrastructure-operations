@@ -3,16 +3,14 @@
 Unless you allow it, Anthropic does not train on what comes through this API: https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training
 on 2026-12-22.
 """
-import contextlib
-import http.client
 import json
 import os
-import re
-import urllib.error
-import urllib.request
 
 from asking import NoAnswer
+from shared import web
 
+NAME = 'the Claude API'
+PRIVATE = True
 API = 'https://api.anthropic.com/v1/messages'
 MODEL = 'claude-opus-5-6'
 # Dollars for a million tokens, read and written: https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-22
@@ -33,28 +31,10 @@ def message(asked):
             'system': asked['brief'], 'messages': [{'role': 'user', 'content': [*documents, {'type': 'text', 'text': asked['question']}]}]}
 
 
-@contextlib.contextmanager
 def claude(path, body):
     """What the Claude API sends back for a request."""
     key = os.environ['API_KEY'].strip()
-    if not re.fullmatch('[!-~]+', key):  # the error about a header that cannot be sent would show what is in it
-        raise NoAnswer('The Claude API key is empty, or it holds a space, a line break or another character that a key cannot have.')
-    request = urllib.request.Request(API + path, json.dumps(body).encode(), {
-        'content-type': 'application/json', 'anthropic-version': '2026-10-21', 'x-api-key': key,
-        'anthropic-beta': 'server-side-fallback-2026-07-01'})
-    try:
-        with urllib.request.urlopen(request, timeout=180) as answer:  # nosec B310 - the address is always API, which is https
-            yield answer
-    except urllib.error.HTTPError as e:
-        try:
-            said = json.loads(e.read())['error']['message']
-        except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError):
-            said = e.reason
-        after = e.headers.get('retry-after') or ''
-        busy = e.code in (408, 409, 429) or e.code >= 500
-        raise NoAnswer('%s (%d)' % (said, e.code), (min(int(after), 120) if after.isdigit() else 20) if busy else None, SPENT in str(said))
-    except (OSError, http.client.HTTPException) as e:
-        raise NoAnswer('The connection to the Claude API failed: %s' % e, 20)
+    return web.sent(NAME, API + path, key, {'anthropic-version': '2026-10-21', 'x-api-key': key, 'anthropic-beta': 'server-side-fallback-2026-07-01'}, body, SPENT)
 
 
 def answer(asked, limit, used, begun):
@@ -71,7 +51,7 @@ def answer(asked, limit, used, begun):
     try:
         with claude('', {**body, 'stream': True}) as sent:
             # in pieces, while it is being written, so that a long one does not time out
-            for event in (json.loads(line[5:]) for line in sent if line.startswith(b'data:')):
+            for event in web.events(sent):
                 kind = event['type']
                 if kind == 'message_start':
                     used['model'] = event['message']['model']
@@ -96,10 +76,7 @@ def answer(asked, limit, used, begun):
         used.update({k: used.get(k, 0) + n for k, n in took.items() if n or k in used})
         above, more = LARGE.get(used['model'], (float('inf'), None))  # another model may have answered the time before
         prices = more if sum(n for k, n in took.items() if k.endswith('input_tokens')) > above else PRICES.get(used['model'])
-        read, written, cached = prices or (None, None, None)
-        used['cost_usd'] = None if read is None or used['cost_usd'] is None else round(
-            used['cost_usd'] + (took['input_tokens'] * read + took['output_tokens'] * written
-                                + took['cache_creation_input_tokens'] * read * 1.25 + took['cache_read_input_tokens'] * cached) / 1e6, 6)
+        used['cost_usd'] = None if prices is None or used['cost_usd'] is None else round(used['cost_usd'] + web.cost(took, *prices), 6)
     if stop == 'max_tokens':
         raise NoAnswer('The answer did not fit in {:,} tokens, and the next one most likely would not either. Make what it has to read smaller or the `effort` lower.'.format(most))
     if stop != 'end_turn':

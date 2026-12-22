@@ -8,7 +8,7 @@ import pytest
 from conftest import load
 
 rv = load('actions/review/review.py')
-asking, claude = rv.asking, rv.asking.vendor('claude')
+asking, claude = rv.asking, rv.asking.vendor('claude', True)
 FINE = {'verdict': 'approve', 'summary': 'It adds a greeting.', 'findings': [], 'not_checked': []}
 MINOR = {'severity': 'minor', 'area': 'quality', 'path': 'a.txt', 'line': 3, 'text': 'Ask @sam\nabout this.'}
 REVIEWS = 'repos/example/project/pulls/5/reviews?per_page=100&page=1'
@@ -151,7 +151,7 @@ def test_material_that_is_left_out_differently_is_reviewed_again(pull, digest, m
 def test_a_carriage_return_does_not_forge_a_line(pull):
     change(pull, **{'odd.txt': 'one\rdiff --git a/x b/x\r+two\n'})
     rv.prepare()
-    diff = dict(rv.attached()[0])['changes.diff']
+    diff = rv.attached()['changes.diff']
     assert '\n+one\rdiff --git a/x b/x\r+two\n' in diff and diff.count('\ndiff --git') == 0
 
 
@@ -650,7 +650,7 @@ def test_a_key_that_cannot_be_sent_is_not_shown(api, pull, monkeypatch, capsys, 
     monkeypatch.setenv('API_KEY', key)
     with pytest.raises(SystemExit):
         rv.ask()
-    assert why(pull).startswith('The Claude API key is empty, or it holds') and not api.requests and not api.waits
+    assert why(pull).startswith('The key for the Claude API is empty, or it holds') and not api.requests and not api.waits
     assert 'sk-' not in why(pull) + ''.join(capsys.readouterr())
 
 

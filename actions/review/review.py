@@ -394,35 +394,42 @@ def prepare():
     print('Reviewing %d lines of changes.' % parts['changes.diff'].count('\n'))
 
 
-def attached():
-    """What `prepare` laid out, as the name and text of each file, and how many of them are the same for the next change.
+def ordered(parts):
+    """The parts as the name and text of each file, and how many of them are the same for the next change.
 
     Those come first, the rules and the spec, so that a review soon after this one finds them in the cache.  Any other order
-    would put the diff, which is always new, before them."""
-    files = sorted((not re.match(r'rules/|spec/(?!issue-)', name), name) for name in
-                   (os.path.relpath(os.path.join(at, name), FOLDER) for at, _, names in os.walk(FOLDER) for name in names))
-    found = []
-    for new, name in files:
-        with open(os.path.join(FOLDER, name), encoding='utf-8', newline='') as f:  # a carriage return stays one, and starts no line
-            text = f.read()
-        if text.strip():  # there is nothing to read, and not every vendor takes an empty file
-            found.append((new, name, text))
-    return [(name, text) for _, name, text in found], sum(not new for new, *_ in found)
+    would put the diff, which is always new, before them.  In an empty file there is nothing to read, and not every vendor takes one."""
+    files = sorted((not re.match(r'rules/|spec/(?!issue-)', name), name, text) for name, text in parts.items() if text.strip())
+    return [(name, text) for _, name, text in files], sum(not new for new, *_ in files)
+
+
+def attached():
+    """What `prepare` laid out."""
+    parts = {}
+    for name in (os.path.join(at, name) for at, _, names in os.walk(FOLDER) for name in names):
+        with open(name, encoding='utf-8', newline='') as f:  # a carriage return stays one, and starts no line
+            parts[os.path.relpath(name, FOLDER)] = f.read()
+    return parts
+
+
+def request(who, parts, limit):
+    """What to ask about a change with these parts, in the words of vendors/asking.py."""
+    files, same = ordered(parts)
+    return {'brief': brief('attached'), 'files': files, 'same': same, 'question': 'Review this pull request.', 'form': ANSWER,
+            'model': os.environ.get('MODEL') or who.MODEL, 'effort': os.environ['EFFORT'], 'most': max(MOST, min(2 * MOST, limit // 4))}
 
 
 def reviewer():
     """The part that asks the vendor named in the settings."""
     try:
-        return asking.vendor(os.environ['VENDOR'])
+        return asking.vendor(os.environ['VENDOR'], private())
     except asking.NoAnswer as e:
         sys.exit('::error title=Not reviewed::%s' % quiet(str(e)))
 
 
 def ask():
     who, limit = reviewer(), int(os.environ['MAX_TOKENS'])
-    files, same = attached()
-    asked = {'brief': brief('attached'), 'files': files, 'same': same, 'question': 'Review this pull request.', 'form': ANSWER,
-             'model': os.environ.get('MODEL') or who.MODEL, 'effort': os.environ['EFFORT'], 'most': max(MOST, min(2 * MOST, limit // 4))}
+    asked = request(who, attached(), limit)
     used = asking.unused(os.environ['VENDOR'], asked)
     try:
         answer = asking.answered(who, asked, limit, used)

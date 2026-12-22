@@ -20,10 +20,12 @@ asks once and returns the text of the answer.  It reads the key from API_KEY, an
 - calls `begun` when the answer begins: from then on, another question finds in a cache what this one put there.
 
 It can hand the files to a model as they are, or put them into a folder for an agent.  If it cannot count what there is to read, it
-takes a guess that is rather too high.  Under LACKS it names what its vendor has nothing for, out of WITHOUT below.
+takes a guess that is rather too high.  Under LACKS it names what its vendor has nothing for, out of WITHOUT below, and
+under EFFORTS the levels that it knows, if not all of those below.
 
-What it gets can be private.  So its first lines say whether the vendor trains on what it gets, and where the vendor says so.  If it does, or
-that is unclear, it may only be asked about public repositories.
+What it gets can be private.  So its first lines say whether the vendor trains on what it gets, or lets people read it, and where the vendor says
+so.  Only if it surely does neither, the file has PRIVATE = True.  All others are only asked about public repositories.  What several vendors have
+in common is in `shared/`.
 """
 import functools
 import importlib.util
@@ -38,6 +40,7 @@ WITHOUT = {  # what a vendor may lack, and what happens then. Nothing here may w
     'form': 'It is told in words how to answer, and the answer is checked here as always.',
     'effort': 'It thinks as hard as it usually does.',
     'same': 'It reads all files anew for each question.'}
+EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 KINDS = {'object': dict, 'array': list, 'string': str, 'integer': int, 'boolean': bool}
 
 
@@ -53,11 +56,15 @@ def known():
     return sorted(name[:-3] for name in os.listdir(HERE) if name.endswith('.py') and name != os.path.basename(__file__))
 
 
-def vendor(name):
-    """The file of a vendor.  The name comes from the settings, so it must be one of those that are there."""
+def vendor(name, private):
+    """The file of a vendor, for a question about a `private` repository or a public one.  The name comes from the settings, so it must be one of
+    those that are there."""
     if name not in known():
         raise NoAnswer('%s There is a part for: %s.' % ('The setting `vendor` names `%s`.' % name if name else 'Name whose key this is under `vendor`.', ', '.join(known())))
-    return load(os.path.join(HERE, name + '.py'))
+    who = load(os.path.join(HERE, name + '.py'))
+    if private and not getattr(who, 'PRIVATE', False):
+        raise NoAnswer('The vendor `%s` is not asked about a private repository, because it is not sure that it leaves what it gets alone. Its file says why.' % name)
+    return who
 
 
 @functools.lru_cache(None)
@@ -93,6 +100,12 @@ def fitting(who, asked):
         print('This vendor has nothing for `%s`. %s' % (name, WITHOUT[name]))
     if 'form' in lacks:
         asked = {**asked, 'brief': '%s\n\nAnswer with nothing but JSON of this form, a JSON Schema:\n%s' % (asked['brief'], json.dumps(asked['form']))}
+    levels = getattr(who, 'EFFORTS', None)
+    if levels and asked['effort'] in EFFORTS:
+        fits = [level for level in EFFORTS[:EFFORTS.index(asked['effort']) + 1] if level in levels] or levels
+        if fits[-1] != asked['effort']:
+            print('This vendor has no effort `%s`, so it gets `%s`.' % (asked['effort'], fits[-1]))
+        asked = {**asked, 'effort': fits[-1]}
     return {name: one for name, one in asked.items() if name not in lacks}
 
 
