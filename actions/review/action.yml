@@ -19,8 +19,17 @@ inputs:
   careful-effort:
     description: "With a key: another effort for such a change."
     default: ""
+  light:
+    description: "Files that are easy to review, one pattern on each line, such as `*.md`. `*` matches any text, `/` included. A change to only such files gets `light-model` and `light-effort`, unless it needs care as above."
+    default: ""
+  light-model:
+    description: "With a key: another model for a change to only `light` files."
+    default: ""
+  light-effort:
+    description: "With a key: another effort for such a change."
+    default: ""
   max-tokens:
-    description: How many tokens a review may read and write in all, with a key. An answer can take 32,000 of them, and Claude is only asked if that many are left. A change that is too large for that is not reviewed and costs nothing, and a person looks at it.
+    description: How many tokens a review may read and write in all, with a key. An answer can take 32,000 of them, or a quarter of a larger limit up to 64,000, and Claude is only asked if that many are left. A change that is too large for that is not reviewed and costs nothing, and a person looks at it.
     default: "100000"
   show-usage:
     description: "Where to show the tokens and the cost of a review: `private` shows them in private repositories only, because everybody can read the reviews and logs of a public one. `always` and `never` do what they say."
@@ -62,6 +71,9 @@ runs:
         EFFORT: ${{ inputs.effort }}
         CAREFUL_MODEL: ${{ inputs.careful-model }}
         CAREFUL_EFFORT: ${{ inputs.careful-effort }}
+        LIGHT: ${{ inputs.light }}
+        LIGHT_MODEL: ${{ inputs.light-model }}
+        LIGHT_EFFORT: ${{ inputs.light-effort }}
         HAS_KEY: ${{ inputs.claude-code-oauth-token != '' || inputs.anthropic-api-key != '' }}
         SCRIPT: ${{ github.action_path }}/review.py
       run: python3 "$SCRIPT" prepare
@@ -86,10 +98,8 @@ runs:
       shell: bash
       env:
         ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
-        MODEL: ${{ inputs.model }}
-        EFFORT: ${{ inputs.effort }}
-        CAREFUL_MODEL: ${{ inputs.careful-model }}
-        CAREFUL_EFFORT: ${{ inputs.careful-effort }}
+        MODEL: ${{ steps.prepare.outputs.model }}
+        EFFORT: ${{ steps.prepare.outputs.effort }}
         MAX_TOKENS: ${{ inputs.max-tokens }}
         SCRIPT: ${{ github.action_path }}/review.py
       run: python3 "$SCRIPT" ask

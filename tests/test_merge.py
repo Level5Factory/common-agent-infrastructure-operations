@@ -328,6 +328,12 @@ def test_it_names_every_reason_for_a_person_that_it_finds_in_the_change(ready):
     assert ready() == 'It changes 1099 lines, and more than 300 are for a person. It changes policy/b, uv.lock, so a person merges it.'
 
 
+def test_a_file_name_gives_github_no_command(ready, main):
+    ready.set_up(files=['policy/a\n::error::b%0A'])
+    main(MERGE_BY_HAND='policy/*')
+    assert '\n::error' not in main.log and 'policy/a ::error::b%250A, so' in main.log
+
+
 def test_a_method_that_github_does_not_know_is_reported_at_once(ready, main):
     assert '"Squash", and it has to be one of squash, merge, rebase' in main(MERGE_METHOD='Squash')
 
