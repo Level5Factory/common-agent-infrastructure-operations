@@ -31,6 +31,8 @@ def do(tool, a):
             open(flow, 'w').write('theirs')
         os.makedirs(home, exist_ok=True)
         open('AGENTS.md', 'a').write('\\n<!-- OPENWIKI:START -->\\nSee ' + home + '\\n<!-- OPENWIKI:END -->\\n')
+        if (text('.git/info/exclude') or '').endswith('openwiki/quiet\\n') and not a['force']:
+            return {'status': 'noop'}
         json.dump({'mode': a['mode']}, open(state, 'w'))
         seen = subprocess.run(['git', 'ls-files', '-o', '--exclude-standard'], capture_output=True, text=True).stdout.split('\\n')
         return dict(runId='r', status='active', mode=a['mode'],
@@ -336,7 +338,8 @@ CHANGED = ''.join(['# The shop\n', *CODE[:4], '    if order.paid:\n', '        r
 def test_an_update_waits_until_it_is_worth_it_and_then_shows_what_changed_and_no_more(wiki):
     written(wiki)
     assert wiki('due', '0').startswith('Not due: 0 of 4 statements rest on lines that have changed, and 0 files are new. The last update was 1 days ago.')
-    wiki.box.commit(**{'shop.py': CHANGED, 'new/tool.py': 'a\nb\n', 'new/secret.py': 'a\n', 'sub/openwiki/page.md': 'a\n', '.openwikiignore': 'secret.py\n'})
+    wiki.box.commit(**{'shop.py': CHANGED, 'new/tool.py': 'a\nb\n', 'new/secret.py': 'a\n', 'openwiki/new.md': TEXT, '.openwikiignore': 'secret.py\n',
+                           'sub/openwiki/.last-update.json': '{}', 'sub/x.py': 'a\n', 'sub/README.md': 'a\n'})
     os.remove('old.py')
     said = wiki('due')
     assert said.startswith('Not due: 2 of 4 statements') and 'due 0' in said and 'shop.py' not in said
@@ -347,7 +350,7 @@ def test_an_update_waits_until_it_is_worth_it_and_then_shows_what_changed_and_no
         'openwiki/parts/stock.md\n- cb2b2b2b: x is one.\n  old.py#L1-L1 (gone)',
         'old.py, for cb2b2b2b\nThese lines are gone, or can be in several places. Look for yourself.',
         'shop.py, for ca2a2a2a\n def cancel(order):\n+    if order.paid:\n+        return\n     order.gone = True']
-    assert 'New files, with their number of lines: .openwikiignore (1), new/tool.py (2)\n' in said
+    assert 'New files, with their number of lines: .openwikiignore (1), new/tool.py (2), sub/README.md (1)\n' in said
 
 
 def test_a_larger_change_does_not_wait_and_an_unknown_commit_is_no_reason_to_be_silent(wiki, monkeypatch):
@@ -359,6 +362,24 @@ def test_a_larger_change_does_not_wait_and_an_unknown_commit_is_no_reason_to_be_
     wiki.box.write('openwiki/.last-update.json', json.dumps({**last, 'gitHead': '1' * 40}))
     with pytest.raises(SystemExit, match='--unshallow'):
         wiki('due')
+    with pytest.raises(SystemExit, match='a number of days, not soon'):
+        wiki('due', 'soon')
+
+
+def test_lines_that_openwiki_remembers_in_another_way_are_compared_with_the_commit(wiki):
+    written(wiki)
+    path = 'openwiki/.claims/orders.json'
+    wiki.box.write(path, (wiki.box.clone / path).read_text().replace('repo-lines-v1', 'v2'))
+    wiki.box.write('openwiki/.claims/parts/stock.json', json.dumps({'claims': [
+        {'id': 'claim_f', 'statement': 'The whole.', 'evidence': [{'resource': 'repo://old.py', 'version': 'sha256:1'}]},
+        {'id': 'claim_g', 'statement': 'Elsewhere.', 'evidence': [{'resource': 'https://example.com/', 'version': '1'}]}]}))
+    said = wiki('due', '0')
+    assert said.startswith('Due: 1 of 4') and 'cg: Elsewhere.\n  https://example.com/ (gone)' in said
+    wiki.box.commit(**{'shop.py': CHANGED, 'old.py': 'x = 2\n'})
+    said = wiki('due', '0')
+    assert said.startswith('Due: 3 of 4') and 'cf: The whole.\n  old.py (now L1-L1)' in said and 'ca2a2a2a: ' in said and 'ca1a1a1a: ' not in said
+    os.remove('old.py')
+    assert 'cf: The whole.\n  old.py (gone)' in wiki('due', '0')
 
 
 @pytest.mark.parametrize('new, first, last, where, said', [
@@ -376,11 +397,11 @@ def test_an_update_is_handed_in_at_once_and_what_is_not_said_stays_as_it_was(wik
     wiki.box.write(ORDERS, TEXT.replace('type', 'id: orders\ntype') + 'Not once it is paid.\n')
     wiki.box.write('openwiki/new.md', TEXT)
     answer = wiki('update', '-', given={'confirmed': ['ca2a2a2a'], 'retracted': ['claim_' + 'b2' * 16], 'claims': [
-        {'id': 'cb1', 'statement': 'It is marked.'}, {'page': 'openwiki/new.md', 'statement': 'New.', 'evidence': ['shop.py#L1-L2']}]})
+        {'id': 'cb1', 'statement': 'It is marked.'}, {'page': 'openwiki/new.md', 'statement': 'New.', 'evidence': ['shop.py#L1-L2', {'resource': 'repo://old.py#L1'}, 'a (b)/ä%.py#L3']}]})
     assert 'namespace' in answer and not os.path.exists('openwiki/.run.json')
     assert [p['path'] for p in handed(wiki, 'submit_plan')[0]['pages']] == ['/openwiki/new.md', '/' + ORDERS, '/' + STOCK]
     new, orders, stock = handed(wiki, 'submit_page')
-    assert new['claims'] == [{'statement': 'New.', 'evidence': [{'resource': 'repo://shop.py#L1-L2'}]}]
+    assert [e['resource'] for e in new['claims'][0]['evidence']] == ['repo://shop.py#L1-L2', 'repo://old.py#L1', 'repo://a%20(b)/%C3%A4%25.py#L3']
     assert orders['claims'] == [{'id': 'claim_' + 'a2' * 16, 'statement': 'An order can be cancelled.', 'evidence': [{'resource': 'repo://shop.py#L5-L8'}]}]
     assert stock['claims'] == [{'id': 'claim_' + 'b1' * 16, 'statement': 'It is marked.', 'evidence': [{'resource': 'repo://shop.py#L10-L11'}]}]
     assert stock['retractedClaimIds'] == ['claim_' + 'b2' * 16]
@@ -391,6 +412,7 @@ def test_an_update_is_handed_in_at_once_and_what_is_not_said_stays_as_it_was(wik
     ({}, 'Not decided yet:\nca2a2a2a: An order can be cancelled.\ncb2b2b2b: x is one.$'), ({'confirmed': ['cb2']}, 'cb2b2b2b rests on lines that are gone'), ({'confirmed': ['ca2a2a2a'], 'pages': []}, 'nothing else'),
     ({'confirmed': ['ca2a2a2a', 'cff']}, 'cff: There is no such'), ({'confirmed': ['ca2', 'ca2a']}, 'ca2a: It is there twice'),
     ({'confirmed': ['ca2'], 'retracted': ['cb2'], 'claims': [{'statement': 'New.', 'page': 'openwiki/no.md', 'evidence': ['shop.py#L1']}]}, 'openwiki/no.md is not written yet'),
+    ({'confirmed': ['ca2'], 'retracted': ['cb2'], 'claims': [{'statement': 'New.', 'page': STOCK, 'evidence': 3}]}, 'is a list of places'), ({'claims': ['New.']}, 'its own names'),
     ({'retracted': ['ca']}, 'ca: This can be claim_a1.* or claim_a2'), ({'confirmed': ['ca2'], 'claims': [{'statement': 'New.', 'page': STOCK}]}, 'needs `page`')])
 def test_what_is_not_decided_or_not_clear_opens_no_run(wiki, given, said):
     written(wiki)
@@ -405,16 +427,28 @@ def test_an_update_that_fails_changes_nothing_and_a_deleted_page_needs_no_decisi
     written(wiki)
     wiki.box.commit(**{'shop.py': CHANGED})
     wiki.box.write(STOCK, TEXT + 'Mine.\n')
-    before = wiki.box.sh('git', 'status', '--short', '-uall', 'openwiki')
-    bad, good = ({'deletePages': [ORDERS], 'claims': [{'page': STOCK, 'statement': 'No.', 'evidence': [where]}]} for where in ('no.py#L1', 'shop.py#L1'))
+    before = wiki.box.sh('git', 'status', '--short', '-uall')
+    bad, good = ({'deletePages': [ORDERS], 'retracted': ['ca1'], 'claims': [{'page': STOCK, 'statement': 'No.', 'evidence': [where]}]} for where in ('no.py#L1', 'shop.py#L1'))
     with pytest.raises(SystemExit, match='no.py is not there'):
         wiki('update', '-', given=bad)
-    assert (wiki.box.clone / STOCK).read_text() == TEXT + 'Mine.\n' and wiki.box.sh('git', 'status', '--short', '-uall', 'openwiki') == before
+    assert (wiki.box.clone / STOCK).read_text() == TEXT + 'Mine.\n' and wiki.box.sh('git', 'status', '--short', '-uall') == before
     assert wiki('update', '-', given=good)['tool'] == 'finish'
     assert [plan['deletePages'] for plan in handed(wiki, 'submit_plan')] == [['/' + ORDERS]] * 2
     wiki('begin')
     with pytest.raises(SystemExit, match='A run is open'):
         wiki('update', '-', given=good)
+
+
+def test_a_correction_is_taken_in_while_the_code_is_as_it_was(wiki):
+    written(wiki)
+    with open('.git/info/exclude', 'a') as f:  # tells the stand-in that it finds nothing to do
+        f.write('openwiki/quiet\n')
+    assert wiki('update', '-', given={}) == {'status': 'noop'} and not os.path.exists('openwiki/.run.json')
+    wiki('update', '-', given={'claims': [{'id': 'ca1', 'statement': 'It can be paid.'}]})
+    assert handed(wiki, 'submit_page')[0]['claims'][0]['statement'] == 'It can be paid.'
+    wiki.box.write(STOCK, TEXT + 'Mine.\n')
+    wiki('update', '-', given={})
+    assert [p['path'] for p in handed(wiki, 'submit_plan')[1]['pages']] == ['/' + STOCK]
 
 
 def test_a_reader_gets_what_is_new_with_its_code_and_nothing_else(wiki):

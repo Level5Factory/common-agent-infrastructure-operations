@@ -127,7 +127,7 @@ If an update is due, it prints the statements whose lines have changed, how thes
 2. `wiki.py update <file>` hands it all in at once. If something is wrong, it says so and nothing has changed.
 3. A fresh agent runs `wiki.py proof`, as in the last step above. After an update that shows only what is new or rests on changed lines.
 
-To change what a page says although the code is the same, edit it and run `wiki.py update` with a file that holds `{}`. After the first run there are only updates. `init` would delete the wiki, with its ids and links, so `wiki.py` refuses it.
+To change what a page says although the code is the same, edit it and run `wiki.py update` with a file that holds `{}`, or the corrected statements under `claims`. After the first run there are only updates. `init` would delete the wiki, with its ids and links, so `wiki.py` refuses it.
 
 ## What it costs
 
