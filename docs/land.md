@@ -7,7 +7,7 @@ python3 tools/land.py start 12                      # once the checks have passe
 python3 tools/land.py finish 12 /tmp/…/answer.json  # once the reviewer has answered
 ```
 
-Run it in a clone of the repository that the pull request belongs to. It needs Python 3.11 or later, git and gh.
+Run it in a clone of the repository that the pull request belongs to. It needs Python 3.11 or later, git and gh. The address of `origin` tells which code host it is on. If it does not, as behind a proxy, set the environment variable `CODE_HOST` to `github`, the only one so far.
 
 ## The steps
 

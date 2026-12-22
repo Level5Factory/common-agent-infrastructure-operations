@@ -35,10 +35,11 @@ import re
 import subprocess
 import sys
 
-for near in (('..', 'merge'), ('..', '..', 'vendors')):
+for near in (('..', 'merge'), ('..', '..', 'vendors'), ('..', '..', 'hosts')):
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), *near))
 import asking  # noqa: E402
-from merge import BY_HAND, Leave, every, for_a_person  # noqa: E402
+import hosting  # noqa: E402
+from merge import BY_HAND, for_a_person  # noqa: E402
 
 FOLDER = '.review'
 RULES = ('AGENTS.md', 'CLAUDE.md', 'REVIEW.md')
@@ -174,17 +175,19 @@ def git(*args):
 
 
 def issue(number):
-    done = subprocess.run(['gh', 'api', 'repos/%s/issues/%s' % (os.environ['GITHUB_REPOSITORY'], number)], capture_output=True, text=True)
-    if done.returncode:
-        sys.exit('#%s, which says what the change is for, could not be read: %s' % (number, done.stderr.strip()[:300]))
-    found = json.loads(done.stdout)
+    try:
+        found = hosting.ask('repos/%s/issues/%s' % (os.environ['GITHUB_REPOSITORY'], number))
+    except hosting.Failed as e:
+        sys.exit('#%s, which says what the change is for, could not be read. %s' % (number, e))
     return '# %s\n\n%s\n' % (found['title'], found['body'] or '(no description)')
 
 
-def github(path):
-    """What GitHub answers, or None."""
-    done = subprocess.run(['gh', 'api', path], capture_output=True, text=True)
-    return json.loads(done.stdout) if done.returncode == 0 else None
+def look_up(path):
+    """What the host answers, or None."""
+    try:
+        return hosting.ask(path)
+    except hosting.Failed:
+        return None
 
 
 def elsewhere(diff, old='HEAD^1', new='HEAD'):
@@ -209,19 +212,19 @@ def elsewhere(diff, old='HEAD^1', new='HEAD'):
         for used, refs in uses['+'].items():
             for ref in refs:
                 places[ref] |= uses['-'][used] - {ref}
-        branch = (github('repos/' + repo) or {}).get('default_branch')
+        branch = (look_up('repos/' + repo) or {}).get('default_branch')
         for ref, before in sorted(places.items()):
             if ref == branch:
                 yield '- %s is the default branch of %s. What it holds when a workflow runs is what runs.' % (branch, repo)
                 continue
-            if not COMMIT.fullmatch(ref) or (github('repos/%s/compare/%s...%s' % (repo, ref, branch)) or {}).get('status') not in ('ahead', 'identical'):
+            if not COMMIT.fullmatch(ref) or (look_up('repos/%s/compare/%s...%s' % (repo, ref, branch)) or {}).get('status') not in ('ahead', 'identical'):
                 continue
             yield '- %s is on %s of %s.' % (ref, branch, repo)
             for old in sorted(before):
                 if not COMMIT.fullmatch(old):
                     yield '  It takes the place of %s, which is not a commit, so this tool did not find out which of them is newer.' % old
                     continue
-                step = github('repos/%s/compare/%s...%s' % (repo, old, ref)) or {}
+                step = look_up('repos/%s/compare/%s...%s' % (repo, old, ref)) or {}
                 yield '  Compared with %s, which it takes the place of, it is %s' % (old, {
                     'ahead': 'newer, by these commits:', 'behind': 'OLDER.'}.get(step.get('status', ''), 'neither newer nor older, or GitHub did not say.'))
                 commits = step.get('commits', [])
@@ -353,8 +356,8 @@ def prepare():
     material = [brief(''), ANSWER, model, who.MODEL, effort, sorted(parts.items()), sorted(seen.items())]
     digest = hashlib.sha256(json.dumps(material).encode()).hexdigest()
     try:
-        refused = refusals(every('repos/%s/pulls/%d/reviews' % (os.environ['GITHUB_REPOSITORY'], pull['number'])))
-    except Leave as e:
+        refused = refusals(hosting.every('repos/%s/pulls/%d/reviews' % (os.environ['GITHUB_REPOSITORY'], pull['number'])))
+    except hosting.Failed as e:
         sys.exit('::error title=Not reviewed::The earlier reviews cannot be read. Run the job again. %s' % e)
     before = [posted['html_url'] for words, posted in refused if words[1:2] == [digest]]
     if before:
@@ -502,11 +505,10 @@ def publish():
     print(text)
     text = '\n'.join([text, *costs, '', '<!-- %s: %s %s -->' % (MARK, verdict, os.environ['DIGEST'])])
     output('verdict', verdict)
-    done = subprocess.run(['gh', 'api', 'repos/%s/pulls/%d/reviews' % (os.environ['GITHUB_REPOSITORY'], pull['number']),
-                           '-f', 'event=COMMENT', '-f', 'commit_id=' + pull['head']['sha'], '-f', 'body=' + text],
-                          capture_output=True, text=True)
-    if done.returncode:
-        print('::warning::The review could not be posted: ' + done.stderr.strip()[:300])
+    try:
+        hosting.ask('repos/%s/pulls/%d/reviews' % (os.environ['GITHUB_REPOSITORY'], pull['number']), event='COMMENT', commit_id=pull['head']['sha'], body=text)
+    except hosting.Failed as e:
+        print('::warning::The review could not be posted: %s' % e)
     if verdict != 'approve':
         sys.exit('Changes are needed before this can merge.')
 

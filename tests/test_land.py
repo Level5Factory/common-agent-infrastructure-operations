@@ -61,18 +61,18 @@ def repo(box, capsys, monkeypatch):
     def run(*args, fails=False):
         box.answer(R + '/pulls/5', box.pull)
         box.answer(R + '/pulls/5/reviews' + PAGE, box.reviews + [{'user': {'login': 'ann'}, 'body': body, 'html_url': 'https://example.com/1', 'state': 'COMMENTED', 'submitted_at': '2030-01-02T10:05:00Z'} for body in posts()])
-        real = land.github
+        real = land.ask
 
-        def github(path, *more):  # what is posted can be read afterwards
-            got = real(path, *more)
+        def ask(path, *more, **fields):  # what is posted can be read afterwards
+            got = real(path, *more, **fields)
             if path == R + '/pulls/5/reviews':
                 box.answer(path + PAGE, box.reviews + [{'user': {'login': 'ann'}, 'body': body, 'html_url': 'https://example.com/1', 'state': 'COMMENTED', 'submitted_at': '2030-01-02T10:05:00Z'} for body in posts()])
             return got
-        land.github = github
+        land.ask = ask
         try:
             assert land.main([args[0], '5', *args[1:], '--wait', '0']) == (1 if fails else 0)
         finally:
-            land.github = real
+            land.ask = real
         said = capsys.readouterr()
         return said.err if fails else said.out
 
@@ -291,7 +291,7 @@ def test_an_approval_by_the_workflow_counts_only_for_what_it_read(repo, what, sa
 def test_an_earlier_run_that_still_reviews_counts_too(repo):
     repo.push([('a.txt', 'three\n')], workflow='skipped')
     path = '%s/actions/runs?head_sha=%s&per_page=100&page=1' % (R, repo.box.head)
-    (ended,) = land.merge.github(path)['workflow_runs']
+    (ended,) = land.ask(path)['workflow_runs']
     repo.box.answer(path, {'workflow_runs': [ended, {**ended, 'id': 7, 'conclusion': None, 'run_started_at': '2030-01-02T09:00:00Z'}]})
     assert 'A workflow reviews this now' in repo('start', fails=True)
 

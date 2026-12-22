@@ -27,10 +27,14 @@ import fnmatch
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 import urllib.parse
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', 'hosts'))
+import hosting  # noqa: E402
+from hosting import Failed as Leave  # noqa: E402 - a reason to leave the pull request open. No answer from the host is one too
+from hosting import Missing, ask, every  # noqa: E402
 
 GOOD = ('success', 'neutral', 'skipped')
 METHODS = ('squash', 'merge', 'rebase')
@@ -51,40 +55,12 @@ BY_HAND = """
 """.split()
 
 
-class Leave(Exception):
-    """A reason to leave the pull request open."""
-
-
 class ForAPerson(Leave):
     """A reason that a person can overrule."""
 
 
 class Refused(Leave):
-    """GitHub did not merge it, although all that is asked for here is there."""
-
-
-class Missing(Leave):
-    """GitHub says that there is no such thing."""
-
-
-def github(path, *more):
-    done = subprocess.run(['gh', 'api', *more, path], capture_output=True, text=True)
-    if done.returncode:
-        kind = Missing if re.search(r'HTTP (404|410|422)', done.stderr) else Leave
-        raise kind('GitHub did not answer, or refused: %s' % ' '.join(done.stderr.split())[:300])
-    return json.loads(done.stdout)
-
-
-def every(path, key=None):
-    """All items of a list that GitHub gives in pages of 100."""
-    found, page = [], 1
-    while True:
-        got = github('%s%sper_page=100&page=%d' % (path, '&' if '?' in path else '?', page))
-        got = got[key] if key else got
-        found += got
-        if len(got) < 100:
-            return found
-        page += 1
+    """The host did not merge it, although all that is asked for here is there."""
 
 
 def patterns(given):
@@ -100,7 +76,7 @@ def for_a_person(name, patterns):
 
 def in_the_way(repo, number, commit, base, hold):
     """Raise Leave if the pull request can go no further as it is, not even to a person, and return it otherwise."""
-    pull = github('repos/%s/pulls/%d' % (repo, number))
+    pull = ask('repos/%s/pulls/%d' % (repo, number))
     if pull['state'] != 'open' or pull['draft']:
         raise Leave('It is %s.' % ('a draft' if pull['state'] == 'open' else 'already closed'))
     if pull['head']['sha'] != commit:
@@ -130,7 +106,7 @@ def objections(repo, number, commit, base, max_lines, by_hand, hold):
         why.append('It changes %d lines, and more than %d are for a person.' % (pull['additions'] + pull['deletions'], max_lines))
     files = every('repos/%s/pulls/%d/files' % (repo, number))
     if by_hand and len(files) >= 3000:
-        why.append('It changes so many files that GitHub does not list them all, so a person merges it.')
+        why.append('It changes so many files that not all are listed, so a person merges it.')
     names = {name for f in files for name in (f['filename'], f.get('previous_filename')) if name and for_a_person(name, by_hand)}
     if names:
         why.append('It changes %s, so a person merges it.' % ', '.join(sorted(names)))
@@ -142,7 +118,7 @@ def objections(repo, number, commit, base, max_lines, by_hand, hold):
 def mentions(repo, text):
     """The issues and pull requests that a text names, as `owner/name#number`."""
     found = re.findall(r'(?:([\w.-]+/[\w.-]+))?(?<!&)#(\d+)\b', text)
-    found += re.findall(r'github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/(\d+)\b', text)
+    found += re.findall(hosting.host().LINK, text)
     return {'%s#%s' % (where.lower() or repo.lower(), number) for where, number in found}
 
 
@@ -152,7 +128,7 @@ def words(item):
 
 def lookup(path):
     try:
-        return github(path)
+        return ask(path)
     except Missing:
         return []
 
@@ -238,14 +214,14 @@ def waiting_for(repo, commit, workflow, needed):
 def wait(repo, commit, run, needed, look, patience, pause=time.sleep):
     """The pull request as `look` finds it, once every check has passed.  Raise Leave if `look` does, or if one fails."""
     waited, step = 0, 5
-    workflow = run and github('repos/%s/actions/runs/%s' % (repo, run))['workflow_id']  # None outside of a workflow
+    workflow = run and ask('repos/%s/actions/runs/%s' % (repo, run))['workflow_id']  # None outside of a workflow
     while True:
         pull = look()
         waiting = waiting_for(repo, commit, workflow, needed)
         if pull['mergeable'] and not waiting:
             return pull
         if waited >= patience:
-            raise Leave('Still waiting for %s after %d seconds.' % (', '.join(waiting) or 'GitHub to work out if it can merge', waited))
+            raise Leave('Still waiting for %s after %d seconds.' % (', '.join(waiting) or 'the host to work out if it can merge', waited))
         step = min(step, patience - waited)
         pause(step)
         waited, step = waited + step, min(step * 2, 30)
@@ -258,7 +234,7 @@ def way(about, method):
     if not method and len(allowed) == 1:
         return allowed[0]
     if not method:
-        raise Leave('Set `method` to say how to merge: the repository allows %s.' % (', '.join(allowed) or 'ways that GitHub does not tell'))
+        raise Leave('Set `method` to say how to merge: the repository allows %s.' % (', '.join(allowed) or 'ways that the host does not tell'))
     if method not in METHODS:
         raise Leave('The setting `method` is "%s", and it has to be one of %s.' % (method, ', '.join(METHODS)))
     return method
@@ -266,12 +242,12 @@ def way(about, method):
 
 def merge(repo, number, commit, base, run, method, checks, max_lines, by_hand, hold, reverts, days, patience, pause=time.sleep):
     needed = required(checks)
-    method = way({} if method else github('repos/' + repo), method)
+    method = way({} if method else ask('repos/' + repo), method)
     pull = wait(repo, commit, run, needed, lambda: objections(repo, number, commit, base, max_lines, patterns(by_hand), hold), patience, pause)
     if reverts:
         pause_after_reverts(repo, pull, reverts, days)
     try:
-        github('repos/%s/pulls/%d/merge' % (repo, number), '-X', 'PUT', '-f', 'sha=' + commit, '-f', 'merge_method=' + method)
+        ask('repos/%s/pulls/%d/merge' % (repo, number), 'PUT', sha=commit, merge_method=method)
     except Leave as e:
         raise Refused('%s An agent\'s session can merge it with: land.py finish %d' % (e, number))
 

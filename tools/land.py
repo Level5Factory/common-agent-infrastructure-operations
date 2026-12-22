@@ -26,11 +26,12 @@ import tempfile
 import tomllib
 import urllib.parse
 
-for action in ('merge', 'review'):
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'actions', action))
+for near in (('actions', 'merge'), ('actions', 'review'), ('hosts',)):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', *near))
 import merge  # noqa: E402
 import review  # noqa: E402
-from merge import Leave, github  # noqa: E402
+from hosting import Missing, ask, every  # noqa: E402
+from merge import Leave  # noqa: E402
 
 DEFAULTS = {
     'method': '',               # squash, merge or rebase.  Without this, the only one that the repository allows
@@ -91,7 +92,7 @@ def read_settings(path, about, base):
 
 
 def reviews(repo, number):
-    return merge.every('repos/%s/pulls/%d/reviews' % (repo, number))
+    return every('repos/%s/pulls/%d/reviews' % (repo, number))
 
 
 def stands(name, refused, parts, commit):
@@ -105,7 +106,7 @@ def left_undone(repo, pull, workflow, parts):
 
     Return its last run for this commit, and the address of the review if that run approved.  Each is None if there is none."""
     commit = pull['head']['sha']
-    runs = [r for r in merge.every('repos/%s/actions/runs?head_sha=%s' % (repo, commit), 'workflow_runs')
+    runs = [r for r in every('repos/%s/actions/runs?head_sha=%s' % (repo, commit), 'workflow_runs')
             if workflow and r['path'].split('@')[0].endswith('/' + workflow) and (r['head_repository'] or {}).get('full_name') == repo]
     for run in runs:
         if not run['conclusion']:
@@ -149,9 +150,9 @@ def counts(repo, pull, parts, digest, approved):
 
 def held(repo, commit, run, approved):
     """Why the workflow left this commit to a person in that run: it has limits of its own.  They hold too if its approval does not count any more."""
-    notes = [note for check in merge.every('repos/%s/commits/%s/check-runs' % (repo, commit), 'check_runs')
+    notes = [note for check in every('repos/%s/commits/%s/check-runs' % (repo, commit), 'check_runs')
              if '/runs/%d/' % run in (check['details_url'] or '')
-             for note in merge.every('repos/%s/check-runs/%d/annotations' % (repo, check['id']))]
+             for note in every('repos/%s/check-runs/%d/annotations' % (repo, check['id']))]
     why = [note['message'] for note in notes if note['title'] == 'Left open']
     if not why and (not approved or any(note['title'] == 'Not merged' for note in notes)):  # GitHub did not let it
         return []
@@ -187,8 +188,8 @@ def may_push(repo, login, known={}):
     """Whether a review by them counts.  On a public repository anybody can post one."""
     if login not in known:
         try:
-            known[login] = github('repos/%s/collaborators/%s/permission' % (repo, urllib.parse.quote(login)))['permission'] in ('admin', 'write')
-        except merge.Missing:
+            known[login] = ask('repos/%s/collaborators/%s/permission' % (repo, urllib.parse.quote(login)))['permission'] in ('admin', 'write')
+        except Missing:
             known[login] = False
     return known[login]
 
@@ -205,7 +206,7 @@ def material(repo, pull, settings):
 
     These are the newest one of the base, and the one where the branch left it."""
     commit = pull['head']['sha']
-    compared = github('repos/%s/compare/%s...%s' % (repo, urllib.parse.quote(pull['base']['ref'], safe=''), commit))
+    compared = ask('repos/%s/compare/%s...%s' % (repo, urllib.parse.quote(pull['base']['ref'], safe=''), commit))
     base, old = compared['base_commit']['sha'], compared['merge_base_commit']['sha']
     git('fetch', '-q', '--no-tags', 'origin', base, old, commit)
     os.environ.update(GITHUB_REPOSITORY=repo, SPEC='\n'.join(settings['spec']), MORE_RULES='\n'.join(settings['rules']),
@@ -269,8 +270,8 @@ def post(repo, pull, path, digest, parts):
         raise Leave(CHANGED)
     not_yet(repo, pull, digest, parts)
     mark = '<!-- %s: %s -->' % (OURS, ' '.join(['approve' if approved else 'changes', digest, review.name_of(parts), about['commit']]))
-    github('repos/%s/pulls/%d/reviews' % (repo, pull['number']), '-f', 'event=COMMENT', '-f', 'commit_id=' + about['commit'],
-           '-f', 'body=%s\n\n_Reviewed by an AI agent._\n\n%s' % (text, mark))
+    ask('repos/%s/pulls/%d/reviews' % (repo, pull['number']), event='COMMENT', commit_id=about['commit'],
+        body='%s\n\n_Reviewed by an AI agent._\n\n%s' % (text, mark))
     print(text)
 
 
@@ -284,12 +285,12 @@ def finish(repo, pull, settings, options):
     if again != digest:
         raise Leave(CHANGED)
     counts(repo, pull, parts, digest, standing(repo, pull, settings, parts, ends)[1])
-    message = []
+    message = {}
     if options.message:
         with open(options.message, encoding='utf-8') as f:
             title, _, text = f.read().strip().partition('\n')
-        message = ['-f', 'commit_title=' + title, '-f', 'commit_message=' + text.strip()]
-    done = github('repos/%s/pulls/%d/merge' % (repo, number), '-X', 'PUT', '-f', 'sha=' + commit, '-f', 'merge_method=' + settings['method'], *message)
+        message = {'commit_title': title, 'commit_message': text.strip()}
+    done = ask('repos/%s/pulls/%d/merge' % (repo, number), 'PUT', sha=commit, merge_method=settings['method'], **message)
     print('Merged as %s.' % done['sha'])
 
 
@@ -305,9 +306,9 @@ def main(argv=None):
     options = parser.parse_args(argv)
     try:
         url = re.sub(r'(\.git)?/*$', '', git('config', '--get', 'remote.origin.url').strip())
-        about = github('repos/' + '/'.join(re.split('[/:]', url)[-2:]))
+        about = ask('repos/' + '/'.join(re.split('[/:]', url)[-2:]))
         repo = about['full_name']
-        pull = github('repos/%s/pulls/%d' % (repo, options.number))
+        pull = ask('repos/%s/pulls/%d' % (repo, options.number))
         if pull.get('merged_at'):
             raise Leave('It is merged already.')
         base = 'refs/remotes/origin/' + pull['base']['ref']

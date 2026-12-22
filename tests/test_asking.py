@@ -5,8 +5,8 @@ import re
 
 import pytest
 import yaml
-from conftest import ROOT
-from test_review import FINE, pull, rv, took  # noqa: F401 - pull is a fixture
+from conftest import ROOT, load
+from test_review import BLOCKING, FINE, MINOR, pull, rv, took  # noqa: F401 - pull is a fixture
 
 asking = rv.asking
 MODEL = '''
@@ -98,6 +98,14 @@ def test_an_answer_of_another_form_never_counts_whoever_gives_it(vendors, pull, 
     with pytest.raises(SystemExit):
         vendors('acme')
     assert pull.output().startswith('reason=The answer') and len(acme.answers) == 1  # there were no tokens left for a third time
+
+
+def test_an_answer_that_finds_something_counts():
+    reading = load('actions/read/read.py').ANSWER
+    fault = {'path': 'a.py', 'line': 0, 'security': False, 'text': 'It greets nobody.'}
+    for form, answer, broken in ((rv.ANSWER, {**FINE, 'findings': [MINOR, BLOCKING]}, {**MINOR, 'line': '3'}), (reading, {'summary': 'One.', 'findings': [fault]}, {**fault, 'line': True})):
+        assert asking.wrong(answer, form) is None
+        assert asking.wrong({**answer, 'findings': answer['findings'] + [broken]}, form) == 'The answer.findings[%d].line is not of the type integer' % len(answer['findings'])
 
 
 def test_an_unknown_vendor_stops_it_before_anything_is_asked(pull, monkeypatch):  # noqa: F811

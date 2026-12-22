@@ -14,23 +14,11 @@ The exit status is always 0, because the push has happened and failing would onl
 """
 import json
 import os
-import subprocess
+import sys
 import time
 
-
-class NoAnswer(Exception):
-    pass
-
-
-def github(path, **fields):
-    """Read `path`, or write `fields` to it."""
-    command = ['gh', 'api', path]
-    for key, value in fields.items():
-        command += ['-f', '%s=%s' % (key, value)]
-    done = subprocess.run(command, capture_output=True, text=True)
-    if done.returncode:
-        raise NoAnswer(done.stderr.strip()[:300])
-    return json.loads(done.stdout)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', 'hosts'))
+import hosting  # noqa: E402
 
 
 def code(text):
@@ -45,7 +33,7 @@ def pull_request_for(repo, branch, commit, patience, pause=time.sleep):
     `patience` seconds.  The pauses double: 5, 10, 20 and so on."""
     waited, step = 0, 5
     while True:
-        for pull in github('repos/%s/commits/%s/pulls' % (repo, commit)):
+        for pull in hosting.ask('repos/%s/commits/%s/pulls' % (repo, commit)):
             if pull['merged_at'] and pull['base']['ref'] == branch:
                 return pull['number']
         if waited >= patience:
@@ -71,8 +59,8 @@ def look(event, repo, patience):
                 subject = event['commits'][-1]['message'].partition('\n')[0]
                 seen.append(('no pull request', 'No merged pull request accounts for %s, %s. The push held %d commit(s).'
                              % (new, code(subject), len(event['commits']))))
-        except NoAnswer as e:
-            print('GitHub did not say where %s came from, so that is left out: %s' % (new, e))
+        except hosting.Failed as e:
+            print('Where %s came from is not known, so that is left out. %s' % (new, e))
     return seen
 
 
@@ -92,8 +80,8 @@ def main():
     body = '\n\n'.join(filter(None, parts))
     print(title + '\n\n' + body)
     try:
-        print('Opened issue #%s.' % github('repos/%s/issues' % repo, title=title, body=body)['number'])
-    except NoAnswer as e:
+        print('Opened issue #%s.' % hosting.ask('repos/%s/issues' % repo, title=title, body=body)['number'])
+    except hosting.Failed as e:
         print('The issue could not be opened: %s' % e)
 
 
