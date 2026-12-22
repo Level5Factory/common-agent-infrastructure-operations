@@ -4,6 +4,9 @@ inputs:
   config:
     description: The settings file, from the root of the repository.
     default: .github/branch-cleanup.toml
+  settings:
+    description: Settings in TOML, for an organization that sets them in one place. The settings file changes only what it names.
+    default: ""
   dry-run:
     description: Set to "true" to list what would be deleted and delete nothing.
     default: "false"
@@ -17,9 +20,10 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.token }}
         CONFIG: ${{ inputs.config }}
+        SETTINGS: ${{ inputs.settings }}
         DRY_RUN: ${{ inputs.dry-run }}
         SCRIPT: ${{ github.action_path }}/branch_cleanup.py
       run: |
-        args=(--config "$CONFIG")
+        args=(--config "$CONFIG" --settings "$SETTINGS")
         if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
         python3 "$SCRIPT" "${args[@]}"

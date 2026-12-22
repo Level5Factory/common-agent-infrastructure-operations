@@ -11,14 +11,18 @@
 
 Say who you are with --as NAME or CLAIMS_AGENT.
 
-How it works: a claim is the branch `held/issue-<n>` on the shared remote.  Each step is a commit on that branch, with an
+How it works: a claim is a branch, `held/issue-<n>`, on the shared remote.  Each step is a commit on that branch, with an
 empty tree and the state in its message, pushed so that it is refused if anyone else took a step first.  So of two agents
 who claim an issue at once, exactly one succeeds, with no server but git.  A claim whose time has run out can be taken over
-by anybody.  A reservation is the branch `used/<kind>/<id>`, which can be made only once.
+by anybody.  A reservation is a branch, `used/<kind>/<id>`, which can be made only once.
 
 CLAIMS_REMOTE names the remote or the address that holds the branches ("origin" unless set).  A public project whose
 coordination should stay private points it at a private repository.  CLAIMS_PREFIX goes in front of the branch names, so that
-several projects can share that repository.
+several projects can share that repository.  Three more settings fit it to a project's own habits:
+
+    CLAIMS_ISSUE_BRANCH     the branch of a claim             (held/issue-{number})
+    CLAIMS_RESERVE_BRANCH   the branch of a reservation       (used/{kind}/{id})
+    CLAIMS_WAITS            what `ready` looks for in an issue, apart by commas  (needs, depends on, blocked by)
 
 Exit status: 0 done, 1 an error, 2 wrong usage, 3 refused because somebody else holds it.
 Python 3.9 or later and git; `ready` also needs gh.
@@ -33,7 +37,6 @@ import sys
 
 NAME_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}')
 FIELDS = ('state', 'agent', 'until', 'note')
-NEEDS_RE = re.compile(r'^\W*(?:needs|depends on|blocked by)\b(.*)$', re.I)
 
 
 class Failed(Exception):
@@ -63,6 +66,10 @@ def git(*args, check=True, stdin=None, env=None):
     return r
 
 
+def fill(form, **parts):
+    return re.sub(r'\{(\w+)\}', lambda m: parts.get(m[1], m[0]), form)
+
+
 class Shared:
     """The branches that everybody sees."""
 
@@ -71,6 +78,19 @@ class Shared:
         self.prefix = os.environ.get('CLAIMS_PREFIX') or ''
         if self.prefix and not re.fullmatch(r'([A-Za-z0-9][A-Za-z0-9._-]*/)+', self.prefix):
             raise Failed('CLAIMS_PREFIX must be words that each end in /, such as "website/"')
+        self.issue_branch = self.form('CLAIMS_ISSUE_BRANCH', 'held/issue-{number}', number='1')
+        self.reserve_branch = self.form('CLAIMS_RESERVE_BRANCH', 'used/{kind}/{id}', kind='a', id='1')
+
+    def form(self, name, default, **example):
+        """The form of a branch name from the settings, refused unless it holds each part once and makes a branch."""
+        form = os.environ.get(name) or default
+        if any(form.count('{%s}' % k) != 1 for k in example) or git(
+                'check-ref-format', 'refs/heads/' + fill(form, **example), check=False).returncode != 0 or '*' in form:
+            raise Failed('%s must be a branch name that holds %s, such as %s' % (name, ' and '.join('{%s}' % k for k in example), default))
+        return form
+
+    def claim(self, issue):
+        return fill(self.issue_branch, number=str(issue))
 
     def tips(self, pattern):
         """{branch without the prefix: commit}, read from the remote and fetched."""
@@ -126,7 +146,7 @@ def message_of(sha):
 
 def current(shared, issue):
     """(the claim's tip or None, its state)"""
-    sha = shared.tips('held/issue-%d' % issue).get('held/issue-%d' % issue)
+    sha = shared.tips(shared.claim(issue)).get(shared.claim(issue))
     return sha, understand(message_of(sha)) if sha else dict(state='free')
 
 
@@ -152,7 +172,7 @@ def claim(shared, a):
     if was['state'] == 'unreadable' or (was['state'] == 'held' and not expired(was)):
         raise Taken('#%d is %s' % (a.issue, described(was)))
     until = now() + datetime.timedelta(hours=a.hours)
-    shared.add('held/issue-%d' % a.issue, sha, compose(a.issue, 'held', a.agent, until, a.note), a.agent)
+    shared.add(shared.claim(a.issue), sha, compose(a.issue, 'held', a.agent, until, a.note), a.agent)
     print('claimed #%d for %s until %s%s' % (a.issue, a.agent, stamp(until),
                                             ' (taken over from %s)' % was['agent'] if was['state'] == 'held' else ''))
 
@@ -160,29 +180,31 @@ def claim(shared, a):
 def renew(shared, a):
     sha, was = mine(shared, a.issue, a.agent)
     until = now() + datetime.timedelta(hours=a.hours)
-    shared.add('held/issue-%d' % a.issue, sha, compose(a.issue, 'held', a.agent, until, a.note or was.get('note')), a.agent)
+    shared.add(shared.claim(a.issue), sha, compose(a.issue, 'held', a.agent, until, a.note or was.get('note')), a.agent)
     print('renewed #%d for %s until %s' % (a.issue, a.agent, stamp(until)))
 
 
 def handover(shared, a):
     sha, _ = mine(shared, a.issue, a.agent)
     until = now() + datetime.timedelta(hours=a.hours)
-    shared.add('held/issue-%d' % a.issue, sha, compose(a.issue, 'held', a.to, until, a.note), a.agent)
+    shared.add(shared.claim(a.issue), sha, compose(a.issue, 'held', a.to, until, a.note), a.agent)
     print('handed #%d from %s to %s until %s' % (a.issue, a.agent, a.to, stamp(until)))
 
 
 def release(shared, a):
     sha, _ = mine(shared, a.issue, a.agent)
-    shared.add('held/issue-%d' % a.issue, sha, compose(a.issue, 'released', a.agent, None, a.note), a.agent)
+    shared.add(shared.claim(a.issue), sha, compose(a.issue, 'released', a.agent, None, a.note), a.agent)
     print('released #%d' % a.issue)
 
 
 def claims(shared):
     """{issue: its state} for every claim there is."""
     out = {}
-    for b, sha in shared.tips('held/issue-*').items():
-        if re.fullmatch(r'held/issue-\d+', b):
-            out[int(b.rsplit('-', 1)[1])] = understand(message_of(sha))
+    before, after = shared.issue_branch.split('{number}')
+    for b, sha in shared.tips(shared.claim('*')).items():
+        m = re.fullmatch(re.escape(before) + r'(\d+)' + re.escape(after), b)
+        if m:
+            out[int(m[1])] = understand(message_of(sha))
     return out
 
 
@@ -212,7 +234,7 @@ def reserve(shared, a):
     for s in (a.kind, a.id):
         if not NAME_RE.fullmatch(s) or s.endswith('.lock') or '..' in s:
             raise Failed('%r cannot be reserved: use letters, digits, ".", "_" and "-"' % s)
-    branch = 'used/%s/%s' % (a.kind, a.id)
+    branch = fill(shared.reserve_branch, kind=a.kind, id=a.id)
     message = 'reserve %s %s\n\nagent: %s\n%s' % (a.kind, a.id, a.agent, 'note: %s\n' % ' '.join(a.note.split()) if a.note
                                                  else '')
     try:
@@ -224,11 +246,13 @@ def reserve(shared, a):
 
 # ---- what can start ---------------------------------------------------------------------------------------------------
 def needs(body):
-    """The issues that an issue waits for: every #n on a line that begins with Needs, Depends on or Blocked by, and in the
-    section under a heading of that name."""
+    """The issues that an issue waits for: every #n on a line that begins with one of the words of CLAIMS_WAITS, and in the
+    section under such a heading."""
+    words = [w.strip() for w in (os.environ.get('CLAIMS_WAITS') or 'needs, depends on, blocked by').split(',')]
+    waits = re.compile(r'^\W*(?:%s)(?!\w)(.*)$' % '|'.join(re.escape(w) for w in words if w), re.I)
     out, inside = set(), False
     for line in (body or '').splitlines():
-        m = NEEDS_RE.match(line)
+        m = waits.match(line)
         if line.lstrip().startswith('#') and re.match(r'\s*#+\s', line):
             inside = bool(m)
         if m or inside:

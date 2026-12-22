@@ -1,7 +1,7 @@
-# Copy to .github/branch-cleanup.toml.  Leave out what you do not change: these are the defaults, apart from keep.
+# Copy to .github/branch-cleanup.toml.  Leave out what you do not need.  The two lines of claims are for agent_claims.py.
 stale_days = 30
-keep = ["release/*"]
-issue_branches = ["held/issue-{number}"]
-expire_only = ["used/*"]
+keep = ["release/*"]                      # unless set: none
+issue_branches = ["held/issue-{number}"]   # claims; unless set: none
+expire_only = ["used/*"]                   # reservations; unless set: none
 delete_empty = false
 delete_unmerged = false

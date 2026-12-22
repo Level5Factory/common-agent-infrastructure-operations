@@ -41,7 +41,17 @@ An agent that stops without a word loses its claim when the time runs out, and a
 
 A claim is the branch `held/issue-12`. Each step is an empty commit on it, whose message holds the state. Git refuses a push when the branch is not where the sender last saw it, so when two agents claim at once, exactly one succeeds. A reservation is the branch `used/migration/0042`, which can be made only once.
 
-[Branch clean-up](branch-cleanup.md) deletes a claim when its issue closes, and an old reservation after 30 days. Keep reservations whose names must never return with `keep = ["used/*"]`.
+With the settings in [`examples/branch-cleanup.toml`](../examples/branch-cleanup.toml), [branch clean-up](branch-cleanup.md) deletes a claim when its issue closes, and an old reservation after 30 days. Keep reservations whose names must never return with `keep = ["used/*"]`.
+
+## Fit it to your project
+
+These are read from the environment. All agents of a project must use the same.
+
+| Setting | Unless set | Meaning |
+| --- | --- | --- |
+| `CLAIMS_ISSUE_BRANCH` | `held/issue-{number}` | The branch of a claim |
+| `CLAIMS_RESERVE_BRANCH` | `used/{kind}/{id}` | The branch of a reservation |
+| `CLAIMS_WAITS` | `needs, depends on, blocked by` | The words that say an issue waits for another, in any language, apart by commas |
 
 ## Keep it private for a public project
 
