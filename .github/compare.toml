@@ -1,0 +1,81 @@
+# Versions of finished changes in which the review found faults. A new model or vendor reviews them again: docs/compare.md.
+# The model that reviewed at the time found these faults itself, so the list cannot say what it missed.
+
+[[case]]
+pull = 13
+commit = "ab23e25e659b811c605aee53a30b6752328ab9f4"
+faults = [
+  "`tools/audit.py:68`: a protected branch counts as safe, although its protection may still allow deletion and force pushes",
+  "`tools/audit.py:82`: the runs of pull requests from forks whose branch is called `main` count as runs of `main`",
+]
+
+[[case]]
+pull = 22
+commit = "c6d94c0891bf3547c251ffe9f46072979326e916"
+faults = [
+  "`tools/wiki.py:149`: the kept copy always has the same name, so a second one replaces what may be the only copy of the settings",
+  "`tools/wiki.py:267`: numbers as values do not become text, although the description says so",
+  "`.github/workflows/formats.yml:47`: no test for the condition of a job that may write",
+]
+
+[[case]]
+pull = 24
+commit = "8920ab0f616f8a0efe9e84f510197eda742e4f7f"
+faults = [
+  "`tools/wiki.py:279`: `.nan` and `.inf` are not refused, although JSON lacks them",
+  "`tools/wiki.py:259`: a time does not keep the form in which it was written, although the description says so",
+]
+
+[[case]]
+pull = 26
+commit = "d7636d2391de2f0976d3e4d437c9168a769d45a2"
+faults = [
+  "`tools/git_mend.py:181`: work that was taken back on its branch and never reached the main branch is reported as merged",
+  "`tools/git_mend.py:91`: a command that only asks deletes references to branches that are gone from the remote",
+  "`tools/git_mend.py:109`: for work that came with an ordinary merge, the commit that brought it is not named",
+]
+
+[[case]]
+pull = 35
+commit = "c2c15cdde86654bf5ec184bc86420a17faf77161"
+faults = [
+  "`tools/git_mend.py:173`: what somebody else pushed on top of your own branch is not noticed",
+  "`tools/git_mend.py:192`: a branch that shares no history with yours ends the whole command with an error",
+]
+
+[[case]]
+pull = 36
+commit = "fb96bbbd514d64ae2db9df84e1556d429eb0ab71"
+faults = [
+  "`tools/leaks.py:59`: if the private list is a symbolic link, the path that it names is taken for the list, and everything passes",
+  "`tools/leaks.py:180`: of a file that is named directly and is a symbolic link, only the path that it names is checked",
+]
+
+[[case]]
+pull = 38
+commit = "3d105808b74d181e8eeeb12d6faa6d20f6697f74"
+faults = [
+  "`tools/leaks.py:195`: for a single file, the folders inside the repository are left out of the name that is checked",
+]
+
+[[case]]
+pull = 40
+commit = "03c621e41aa46341e728c18139c19b19b5bdd028"
+faults = [
+  "`tools/land.py:186`: an approval stays valid after a change of the setting that hides generated files from the reviewer",
+]
+
+[[case]]
+pull = 46
+commit = "a18a69b88a894d4f678e672ce42170f407f661af"
+faults = [
+  "`docs/going-public.md:27`: where `git log` fails, the file for the reader is written all the same, without the commits",
+  "`docs/going-public.md:27`: the name and the address of the committer go out, but the reader never sees them",
+]
+
+[[case]]
+pull = 50
+commit = "e850f4085dbd08a7a004166a9dabf350d6510015"
+faults = [
+  "`tests/test_files.py:126`: the search for private names now skips files with other endings, and the description does not say so",
+]

@@ -58,15 +58,25 @@ Where a change touches what runs checks, pins packages or tells agents how to wo
 
 It goes through eight areas one after the other: correctness, corner cases, tests, security, secrecy, rules, performance and quality. Each finding names its area. The review also lists what it could not judge from what it saw.
 
+## What a review may say in public
+
+The reviewer sees titles of commits, issues and pull requests, and a model can also write what nobody expected. So in a public repository the [leak guard](leaks.md) searches each review before it is posted, and before it gets into the log.
+
+- **Name your private terms** in a secret with the name `PRIVATE_TERMS`, in the [form of the guard's list](leaks.md#set-it-up). For an organisation, one secret for all its public repositories is enough. Without it, the guard only looks for keys and tokens, and the run says so.
+- **If it finds something, only the verdict is posted.** The same happens if the guard could not check. The verdict counts as always. Neither the review nor the log says what was found, because that would be the leak.
+- **To learn what such a review asks for**, have the commit [reviewed in a session](land.md). There the agent reads the whole review, and what the guard found in it.
+
+GitHub keeps no copy of a review that was held back.
+
 ## Settings
 
 Set these under `with:` in the workflow.
 
 | Action | Setting | Default | What it does |
 | --- | --- | --- | --- |
-| `review` | `vendor` | none | Who reviews with `api-key`, which needs this: a file in [`vendors/`](../vendors). So far there is only `claude`, for the Claude API |
+| `review` | `vendor` | none | Who reviews with `api-key`, which needs this: one of [these vendors](#choose-a-vendor) |
 | `review` | `api-key` | none | The key for that vendor's API, from a secret. `anthropic-api-key` is the older way to say `vendor: claude` and this in one |
-| `review` | `model` | `claude-opus-5-6` with a key, Claude Code's own with a token | The model that reviews. With a key, give its full name |
+| `review` | `model` | With a key, the one that the vendor's file names: `claude-opus-5-6` for `claude`. With a token, Claude Code's own | The model that reviews. With a key, give its full name |
 | `review` | `effort` | `high` | With a key: how hard the model thinks, from `low` to `max`. More finds more, and costs more |
 | `review` | `careful-model`, `careful-effort` | the same as above | With a key: another model or effort for a change to a file that decides what runs, is trusted or tells agents how to work |
 | `review` | `light` | none | Files that are easy to review, one pattern on each line, such as `*.md` |
@@ -76,6 +86,7 @@ Set these under `with:` in the workflow.
 | `review` | `spec` | none | Files that say what the software must do, one pattern on each line |
 | `review` | `rules` | none | More files with rules for working in the repository, one pattern on each line. `careful-model` is for a change to one of them too |
 | `review` | `trusted` | none | Other repositories, as `owner/name`, one on each line, whose default branch counts as reviewed |
+| `review` | `private-terms` | none | Words that must not become public, from a secret, for [the leak guard](#what-a-review-may-say-in-public) |
 | `review` | `generated` | none | Files that a tool writes, one pattern on each line. [The reviewer gets them shorter](#what-a-review-costs) |
 | `merge` | `method` | the only one that the repository allows | `squash`, `merge` or `rebase` |
 | `merge` | `checks` | none | The check that covers each kind, as `kind: name`, one on each line. The name is the one that GitHub shows. For a commit status, which tools outside GitHub Actions often set, write `kind: status:name` |
@@ -86,15 +97,28 @@ Set these under `with:` in the workflow.
 | `merge` | `patience` | `1200` | How many seconds to wait for the other checks |
 | `merge` | `only-wait` | `false` | `true` to merge nothing, and to fail unless every check has passed and nothing else is in the way of a review |
 
+## Choose a vendor
+
+With a key, `vendor` says who reviews. Each one is a file in [`vendors/`](../vendors), which also says where its terms and prices stand:
+
+| `vendor` | Asks | `api-key` | For private repositories | What it lacks |
+| --- | --- | --- | --- | --- |
+| `claude` | The Claude API | An API key | Yes | |
+| `gemini` | The Gemini API | An API key | No, because Google may use what a key without billing sends | Efforts above `high`, which count as that |
+| `cloudflare` | Cloudflare Workers AI | The number of the account and an API token, with a colon between them | Yes | A fixed form of answers, and efforts above `high`, which count as that |
+| `kilo` | A free model that the gateway of Kilo Code picks, so far only to [compare](compare.md) | None, and its limit holds for each internet address | No, because what it gets may be used for training | A fixed form of answers, and a setting for the effort |
+
+In a private repository, the run refuses a vendor that is not for one. Another vendor may find less than the one you have, so [compare](compare.md) them on finished changes before it decides on new ones.
+
 ## Add a vendor
 
-Put a file with its name into `vendors/`, beside [`claude.py`](../vendors/claude.py). [`asking.py`](../vendors/asking.py) says what the file has to do. The vendor may be a model that is asked directly, or an agent that gets the files in a folder. It may lack a setting for the effort, a cache or a fixed form of answers. The run then says what happens instead. An answer that does not have the right form never counts, whoever gives it. Before you use one for a private repository, make sure that it does not train on what it gets. If that is not clear, it may only get what is public.
+Put a file with its name into `vendors/`, beside [`claude.py`](../vendors/claude.py). [`asking.py`](../vendors/asking.py) says what the file has to do. The vendor may be a model that is asked directly, or an agent that gets the files in a folder. It may lack a setting for the effort, a cache or a fixed form of answers. The run then says what happens instead. An answer that does not have the right form never counts, whoever gives it. If it understands the form of OpenAI's Chat Completions, as most do, [`shared/chat.py`](../vendors/shared/chat.py) does nearly all of that, and the file is as short as [`gemini.py`](../vendors/gemini.py). Only a file with `PRIVATE = True` may get a private repository. Write that if the vendor's terms make sure that it does not train on what it gets. If that is not clear, leave it out.
 
 ## Moving from a version before commit `b5f99cf` of 22 December 2026
 
 This is only for those who used `merge` before that commit. Three of its defaults are no longer the same, so look at your workflow when you raise its pin:
 
-- `by-hand` used to add to the usual files. Now it takes their place. If you name files of your own, put `default` on a line above them, or changes to workflows, lockfiles and rules for agents no longer wait for a person. The job says so for as long as you have neither `default` nor `none` there.
+- `by-hand` used to add to the usual files. Now it takes their place. If you name files of your own, put `default` on a line above them, or changes to workflows, lockfiles and rules for agents no longer wait for a person. The job says so for as long as you have neither `default` nor `none` there, and so does a comment on each pull request that merges with such a file.
 - `max-lines` was `300`, and now there is no limit unless you set one.
 - `method` was `squash`. Now it is the only way that the repository allows, and you have to set it if that allows several.
 
@@ -110,7 +134,7 @@ With a key and the usual model, a review that reads 20,000 tokens and writes 10,
 - The rules and the spec come before the change, and stay in [Claude's cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) for five minutes. A review in that time, of any pull request into the same branch, reads them for a twentieth with the usual model. It saves little where the rules are short, and it only costs more, a quarter of that part, if less than one review in five follows that soon. The change itself is never put there, because nothing reads it twice.
 - Name under `generated` the files that a tool writes, if they hold hashes or other encoded data. There the reviewer gets a length and the start of a checksum in place of each unbroken run of more than 80 letters, digits and the signs `+/=_-`, if a digit is in it. It is told so. The notes in a [wiki](documentation.md) shrink to less than half this way. Do not name files that run. The check for secrets still reads everything.
 
-In a private repository, the summary of the run and the posted review say what it took. The review also has it in a hidden line for programs, `<!-- claude-usage: {…} -->`, and the action has it as the output `usage`. In a public repository everybody could read that, so only the output has it, unless you set `show-usage` to `always`. Claude Code, which reviews when you use a token, writes its cost into the log in every case.
+In a private repository, the summary of the run and the posted review say what it took. The review also has it in a hidden line for programs, `<!-- usage: {…} -->`, and the action has it as the output `usage`. In a public repository everybody could read that, so only the output has it, unless you set `show-usage` to `always`. Claude Code, which reviews when you use a token, writes its cost into the log in every case.
 
 ## Know before you rely on it
 

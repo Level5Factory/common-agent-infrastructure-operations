@@ -235,6 +235,15 @@ def test_many_places_in_one_long_line_are_one_finding(private):
         (2, 'list 1, line 2'), (3, 'list 1, line 2'), (4, 'list 1, line 2'), (2, 'list 1, line 3')]
 
 
+@pytest.mark.parametrize('text, found', [
+    ('see Blue\u200b Heron', 'list 1, line 2'), ('nothing at all, about desk-something-very-long-indeed', ''), ('-----BEGIN RSA PRIVATE KEY-----', 'keys and tokens, line 2'),
+    ('github_pat_' + 'a1' * 30, 'keys and tokens, line 3'), ('sk-ant-api03-' + 'a1' * 20, 'keys and tokens, line 4'), ('AKIA' + 'A1' * 8, 'keys and tokens, line 5'),
+    ('AIza' + 'a1' * 18, 'keys and tokens, line 6'), ('xoxb-' + '1' * 12, 'keys and tokens, line 7'), ('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.x', 'keys and tokens, line 8'),
+    ('https://ann:correcthorse@db.example/x', 'keys and tokens, line 9'), ('https://ann@db.example/x and ann:b@c', '')])
+def test_a_text_that_is_about_to_be_published(private, text, found):
+    assert leaks.unfit('It says\n' + text, [leaks.List(1, private('Blue Heron'))]) == (['the text:2: ' + found] if found else [])
+
+
 def test_the_example_in_the_guide_is_a_list(private):
     with open(ROOT + '/docs/leaks.md', encoding='utf-8') as f:
         example = f.read().partition('```text\n')[2].partition('```')[0]
@@ -420,6 +429,16 @@ def test_a_list_with_old_line_ends_and_a_pattern_for_the_start_of_a_line(private
     assert [said('-', given=t)[0] for t in ('a heron', 'one\nhx', 'one hx', '\ufeffhx', 'one\r\nhx', 'one\rhx')] == [1, 1, 0, 1, 1, 1]
     path.write_text('re:^hx-1$')
     assert said('-', given='one\r\nhx-1\r\n')[1] == ['the text:2: list 1, line 1']
+
+
+def test_a_setting_that_git_cannot_read_is_not_the_same_as_none(box, private, said, monkeypatch):
+    private('one')
+    monkeypatch.delenv('LEAKS_LISTS')
+    assert leaks.lists([], needed=False) == []
+    box.sh('git', 'config', 'leaks.list', '~nobody-has-this-name/terms.txt')
+    with pytest.raises(leaks.Unchecked, match='git config: '):
+        leaks.lists([], needed=False)
+    assert said('-', given='one')[0] == 2
 
 
 def test_the_list_that_is_named_closest_counts(box, private, said, monkeypatch):

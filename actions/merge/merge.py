@@ -74,6 +74,11 @@ def for_a_person(name, patterns):
     return any(fnmatch.fnmatchcase('/'.join(parts[i:]), pattern.lower()) for i in range(len(parts)) for pattern in patterns)
 
 
+def held(files, patterns):
+    """The names in a change that these patterns match, those from before a move too."""
+    return {name for f in files for name in (f['filename'], f.get('previous_filename')) if name and for_a_person(name, patterns)}
+
+
 def in_the_way(repo, number, commit, base, hold):
     """Raise Leave if the pull request can go no further as it is, not even to a person, and return it otherwise."""
     pull = ask('repos/%s/pulls/%d' % (repo, number))
@@ -107,7 +112,7 @@ def objections(repo, number, commit, base, max_lines, by_hand, hold):
     files = every('repos/%s/pulls/%d/files' % (repo, number))
     if by_hand and len(files) >= 3000:
         why.append('It changes so many files that not all are listed, so a person merges it.')
-    names = {name for f in files for name in (f['filename'], f.get('previous_filename')) if name and for_a_person(name, by_hand)}
+    names = held(files, by_hand)
     if names:
         why.append('It changes %s, so a person merges it.' % ', '.join(sorted(names)))
     if why:
@@ -252,6 +257,17 @@ def merge(repo, number, commit, base, run, method, checks, max_lines, by_hand, h
         raise Refused('%s An agent\'s session can merge it with: land.py finish %d' % (e, number))
 
 
+def tell(repo, number):
+    """Say on the pull request which of the usual files did not wait for a person.  Whoever wrote the setting may not know."""
+    names = sorted(held(every('repos/%s/pulls/%d/files' % (repo, number)), BY_HAND))
+    if names:
+        ask('repos/%s/issues/%d/comments' % (repo, number), 'POST', body=(
+            'This merged without a person, although it changes %s%s. The setting `by-hand` names only files of your own, and it takes the place of the '
+            'usual ones: those that run checks, pin packages or tell agents how to work. To hold these again, put a line with `default` above yours. '
+            'If this is meant, put `none` there, and this note no longer comes.' % (
+                ', '.join('`%s`' % ' '.join(name.replace('`', "'").split()) for name in names[:3]), ' and %d more' % (len(names) - 3) if names[3:] else '')))
+
+
 def lines(name):
     return [line.strip() for line in os.environ[name].splitlines() if line.strip()]
 
@@ -263,7 +279,8 @@ def main():
     run, checks, hold = os.environ['GITHUB_RUN_ID'], lines('MERGE_CHECKS'), os.environ['MERGE_HOLD_LABEL']
     patience, only_wait = float(os.environ['MERGE_PATIENCE']), os.environ['MERGE_ONLY_WAIT'] == 'true'
     by_hand, done = lines('MERGE_BY_HAND') or ['default'], True
-    if not {'default', 'none'} & {one.lower() for one in by_hand}:
+    unclear = not {'default', 'none'} & {one.lower() for one in by_hand}
+    if unclear:
         print('::notice title=by-hand::Only the files that this setting names wait for a person, and not the usual ones. '
               'Add a line with `default` to keep those, or one with `none` if this is meant.')
     try:
@@ -274,6 +291,11 @@ def main():
             merge(repo, number, commit, base, run, os.environ['MERGE_METHOD'], checks, int(os.environ['MERGE_MAX_LINES']) or float('inf'),
                   by_hand, hold, int(os.environ['MERGE_REVERTS']), int(os.environ['MERGE_REVERT_DAYS']), patience)
             said = 'Merged.'
+            if unclear:
+                try:
+                    tell(repo, number)
+                except Leave as e:  # it is merged all the same
+                    print('The note on that could not be posted. %s' % e)
     except Leave as e:
         # land.py goes by these titles: it merges what GitHub refused here, and asks a person about everything else
         done, title = False, 'Not reviewed' if only_wait else 'Not merged' if isinstance(e, Refused) else 'Left open'

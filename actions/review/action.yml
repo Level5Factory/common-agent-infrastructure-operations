@@ -5,7 +5,7 @@ inputs:
     description: A token for a Claude subscription, made with `claude setup-token`. Give this, or `vendor` and `api-key`.
     default: ""
   vendor:
-    description: "Who reviews with `api-key`, which needs this. So far there is `claude`, for the Claude API."
+    description: "Who reviews with `api-key`, by the name of a file in `vendors/`: `claude`, `gemini` or `cloudflare`. docs/review-and-merge.md says what each one needs."
     default: ""
   api-key:
     description: A key for the API of that vendor. Used when there is no claude-code-oauth-token.
@@ -48,6 +48,9 @@ inputs:
     default: ""
   trusted:
     description: Other repositories, as `owner/name`, one on each line, whose default branch counts as reviewed. When a change moves a submodule, an action or a reusable workflow to a commit there, or to that branch itself, the reviewer is told so and does not ask for its code. The token must be able to read them, as it can if they are public. The titles of commits there can show up in the review, so do not name a private one in a public repository.
+    default: ""
+  private-terms:
+    description: Words that must not become public, one on each line, from a secret. A review in a public repository that holds one is posted without its reasons. docs/leaks.md has the form. Without this, only keys and tokens are looked for.
     default: ""
   generated:
     description: "Files that a tool writes, one pattern on each line. `*` matches any text, `/` included. In them the reviewer gets the length and the start of a checksum in place of each unbroken run of more than 80 letters, digits and the signs `+/=_-`, if a digit is in it. That makes a review cheaper, and lets a larger change fit into `max-tokens`. Do not name files that run."
@@ -117,8 +120,7 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
-        REVIEW: ${{ steps.claude.outputs.structured_output || steps.ask.outputs.review }}
-        REASON: ${{ steps.ask.outputs.reason }}
+        PRIVATE_TERMS: ${{ inputs.private-terms }}
         DIGEST: ${{ steps.prepare.outputs.digest }}
         SHOW_USAGE: ${{ inputs.show-usage }}
         LOG: ${{ steps.claude.outputs.execution_file }}

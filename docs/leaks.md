@@ -50,6 +50,10 @@ python3 leaks.py - < description.md   # any text
 
 Before a push it asks the destination what it has already, and looks at the rest. If others have pushed there since your last `git fetch`, it can name their commits too; it then says so, and a `git fetch` helps. It ends with 0 if nothing was found, with 1 if something was, and with 2 if it could not check. Git pushes only after a 0. `list 1, line 6` means line 6 of the first list.
 
+## Where else it looks
+
+The [reviews](review-and-merge.md#what-a-review-may-say-in-public) and the [readings](reading.md) that a workflow writes in a public repository, and the reviews that [an agent's session](land.md) posts there, pass this guard first. In them it also looks for the usual forms of keys and tokens. A workflow gets the list from a secret, and never prints it.
+
 ## What it cannot do
 
 It knows only the terms in the list, not a private fact in other words. So it is the first of [three checks before anything becomes public](going-public.md). It doesn't look into archives, pictures, submodules or files that Git LFS keeps elsewhere, and it reads text as UTF-8, UTF-16 with its mark, or Latin-1. `git push --no-verify` goes around it, and so does everything that isn't a push, such as a comment written on GitHub. For passwords and keys, use the `secrets` kind of the [checks](checks.md).

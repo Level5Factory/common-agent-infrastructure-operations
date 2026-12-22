@@ -13,6 +13,7 @@ a workflow reviews first, this only does what that one left undone.  Run it in a
     --wait SECONDS     how long to wait for the checks (20)
     --message FILE     the commit message, title first, instead of GitHub's own
     --agreed CODE      a person has said yes to exactly the reasons that this gave together with that code
+    --where TEXT       where that yes is and whose it is, for `finish`, which posts it.  Where all can read it, name a role and no person
 
 It exits with 1 and says why if the pull request stays open.
 """
@@ -26,8 +27,9 @@ import tempfile
 import tomllib
 import urllib.parse
 
-for near in (('actions', 'merge'), ('actions', 'review'), ('hosts',)):
+for near in (('actions', 'merge'), ('actions', 'review'), ('hosts',), ('tools',)):
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', *near))
+import leaks  # noqa: E402
 import merge  # noqa: E402
 import review  # noqa: E402
 from hosting import Missing, ask, every  # noqa: E402
@@ -112,11 +114,13 @@ def left_undone(repo, pull, workflow, parts):
         if not run['conclusion']:
             raise Leave('A workflow reviews this now: %s. Come back only if it ends without a review.' % run['html_url'])
     last, approved = max(runs, key=lambda r: r['run_started_at'], default=None), None
-    for words, posted in review.marked(reviews(repo, pull['number']), review.MARK):
+    for words, posted in review.marked(reviews(repo, pull['number']), review.MARKS):
         if (posted['user'] or {}).get('login') != review.BOT or len(words) < 2:
             continue
         verdict, _, *names = words
-        if verdict == 'changes' and stands(names[0] if names else '', posted['commit_id'], parts, commit):
+        hidden = names[-1:] == [review.HIDDEN]
+        names = names[:-1] if hidden else names
+        if verdict == 'changes' and not hidden and stands(names[0] if names else '', posted['commit_id'], parts, commit):
             raise Leave('A workflow has refused exactly this: %s. Mend what it found, or say in the description why that is wrong or what is different now.' % posted['html_url'])
         # another description or other rules need another review, and an older version of the action does not say what it read
         read = names == [review.name_of(parts), review.held_to(parts, pull['base']['ref'])]
@@ -160,7 +164,7 @@ def held(repo, commit, run, approved):
 
 
 def ready(repo, pull, settings, options, parts, digest, ends):
-    """Raise Leave unless the checks have passed on this commit and nothing else is in the way."""
+    """Raise Leave unless the checks have passed on this commit and nothing else is in the way.  Return what a person said yes to."""
     number, commit, base = pull['number'], pull['head']['sha'], pull['base']['ref']
     run, approved = standing(repo, pull, settings, parts, ends)
     if options.step == 'finish':
@@ -182,6 +186,9 @@ def ready(repo, pull, settings, options, parts, digest, ends):
     code = hashlib.sha256(json.dumps([repo, number, why]).encode()).hexdigest()[:8]
     if why and options.agreed != code:
         raise Leave('%s Once a person has said yes to exactly that, add this: --agreed %s' % (' '.join(why), code))
+    if why and options.step == 'finish' and not options.where.strip():
+        raise Leave('Say with --where whose yes that is and where it can be found. It is posted, so name no person if everybody can read it.')
+    return why
 
 
 def may_push(repo, login, known={}):
@@ -246,11 +253,27 @@ def start(repo, pull, settings, options):
             f.write('\n%s%s\n%s' % (border, name, text))
     with open(os.path.join(folder, 'about.json'), 'w', encoding='utf-8') as f:
         json.dump({'repo': repo, 'number': number, 'commit': commit, 'digest': digest}, f)
+    spec = re.findall(r'^spec/issue-(\d+)\.md$', '\n'.join(parts), re.M)
+    if spec:
+        print('By the description, this closes %s. So the reviewer holds the change to that.' % ', '.join('#' + n for n in spec))
     print('Give an agent that knows nothing of this work%s the task: Read all of %s and do what it says.\n'
           'Then run: land.py finish %d %s' % (model, path, number, answer))
 
 
-def post(repo, pull, path, digest, parts):
+def unfit(text, private):
+    """What keeps a text out of the repository, unless that is private.  It is said only here: a session is private, and the pull request is not."""
+    if private:
+        return []
+    try:
+        known = leaks.lists([], needed=False)
+        if not known:
+            print('No list of private terms is set up here, so the text is only searched for keys and tokens. See docs/leaks.md.', file=sys.stderr)
+        return leaks.unfit(text, known)
+    except Exception as e:  # whatever it is, nothing goes out unchecked
+        return ['it could not be checked: %s' % e]
+
+
+def post(repo, pull, path, digest, parts, private):
     """Put the answer on the pull request.  Raise Leave if it does not approve."""
     try:
         with open(os.path.join(os.path.dirname(path), 'about.json'), encoding='utf-8') as f:
@@ -269,27 +292,40 @@ def post(repo, pull, path, digest, parts):
     if about['digest'] != digest:
         raise Leave(CHANGED)
     not_yet(repo, pull, digest, parts)
+    print(text)
+    why = unfit(text, private)
+    if why:
+        print('Only the verdict is posted, because of this: %s' % '; '.join(why))
+        text = review.comment('approve' if approved else 'changes', None)
     mark = '<!-- %s: %s -->' % (OURS, ' '.join(['approve' if approved else 'changes', digest, review.name_of(parts), about['commit']]))
     ask('repos/%s/pulls/%d/reviews' % (repo, pull['number']), event='COMMENT', commit_id=about['commit'],
         body='%s\n\n_Reviewed by an AI agent._\n\n%s' % (text, mark))
-    print(text)
 
 
-def finish(repo, pull, settings, options):
-    number, commit = pull['number'], pull['head']['sha']
+def finish(repo, pull, settings, options, private):
+    number, commit, message, whole = pull['number'], pull['head']['sha'], {}, ''
+    if options.message:
+        with open(options.message, encoding='utf-8') as f:
+            whole = f.read()
+        title, _, text = whole.strip().partition('\n')
+        message = {'commit_title': title, 'commit_message': text.strip()}
+    for what, text in (('commit message', whole), ('text of --where', options.where)):
+        why = unfit(text, private) if text else []
+        if why:
+            raise Leave('The %s would become public, and may not: %s' % (what, '; '.join(why)))
     parts, digest, ends = material(repo, pull, settings)
     if options.answer:
-        post(repo, pull, options.answer, digest, parts)
-    ready(repo, pull, settings, options, parts, digest, ends)
+        post(repo, pull, options.answer, digest, parts, private)
+    agreed = ready(repo, pull, settings, options, parts, digest, ends)
     parts, again, ends = material(repo, pull, settings)  # because that may have waited
     if again != digest:
         raise Leave(CHANGED)
     counts(repo, pull, parts, digest, standing(repo, pull, settings, parts, ends)[1])
-    message = {}
-    if options.message:
-        with open(options.message, encoding='utf-8') as f:
-            title, _, text = f.read().strip().partition('\n')
-        message = {'commit_title': title, 'commit_message': text.strip()}
+    if agreed:
+        said = 'A person has said yes to this: %s\n\nWhere, as the agent that merges it says: %s' % tuple(map(review.quiet, (' '.join(agreed), options.where)))
+        # it is there already if the merge itself failed the last time
+        if not any(posted['commit_id'] == commit and (posted['body'] or '').startswith(said) for posted in reviews(repo, number)):
+            ask('repos/%s/pulls/%d/reviews' % (repo, number), event='COMMENT', commit_id=commit, body=said)
     done = ask('repos/%s/pulls/%d/merge' % (repo, number), 'PUT', sha=commit, merge_method=settings['method'], **message)
     print('Merged as %s.' % done['sha'])
 
@@ -303,6 +339,7 @@ def main(argv=None):
     parser.add_argument('--wait', type=float, default=20)
     parser.add_argument('--message')
     parser.add_argument('--agreed')
+    parser.add_argument('--where', default='')
     options = parser.parse_args(argv)
     try:
         url = re.sub(r'(\.git)?/*$', '', git('config', '--get', 'remote.origin.url').strip())
@@ -314,7 +351,10 @@ def main(argv=None):
         base = 'refs/remotes/origin/' + pull['base']['ref']
         git('fetch', '-q', '--no-tags', 'origin', '+refs/heads/%s:%s' % (pull['base']['ref'], base))  # and not a tag of that name
         settings = read_settings(options.settings, about, base)
-        (start if options.step == 'start' else finish)(repo, pull, settings, options)
+        if options.step == 'start':
+            start(repo, pull, settings, options)
+        else:
+            finish(repo, pull, settings, options, about['private'])
     except (Leave, OSError) as e:
         print(e, file=sys.stderr)
         return 1

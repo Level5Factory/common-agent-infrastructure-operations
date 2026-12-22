@@ -1,0 +1,44 @@
+# Copy to models.toml at the top of your repository, and put in your own levels, models, steps and roles.  Leave out what you do not need.
+levels = ["low", "medium", "high", "top"]   # from the easiest work to the hardest, as many as you like
+parts = ["think", "do"]                     # what the two levels of a step and of an issue are for, in this order
+decide_at_least = "high"                    # unless set: deciding takes no more than the step itself
+without_model = ["owner", "checks"]         # unless set: none.  Persons and programs
+
+[models.first-lab]                          # the first vendor is used, unless --vendor names another
+low = { model = "small" }                   # `effort` is for models that have such a setting
+medium = { model = "large", effort = "medium" }
+high = { model = "large", effort = "high" }
+top = { model = "largest", effort = "high" }
+
+[models.second-lab]                         # this one has two models: a level that is left out gets the next higher one
+medium = { model = "quick" }
+top = { model = "strong" }
+
+[steps]
+design = { levels = "high,low", roles = { lead = "planner" }, decide = "reviewer" }
+build = { levels = "medium,medium", roles = { lead = "builder", helper = "planner" }, decide = "checks" }
+review = { levels = "high,low", roles = { lead = "reviewer" }, decide = "checks" }
+release = { levels = "low,low", roles = { lead = "builder" }, decide = "owner" }
+
+[issues]                                    # only if a file has the levels of your issues
+from = "plans/issues.yaml#issues"           # below the key `issues` of that file
+keys = { id = "number", levels = "effort" } # what that file calls the name of an issue, and its two levels
+
+[issues_at]                                 # unless set: the levels of issues do not count
+replace = ["build"]
+raise = ["design"]
+raise_by_both = ["review"]
+
+[after]                                     # what can go wrong, in your own words
+"tests failed" = {}
+"tests failed twice" = { raise = true, otherwise = "split the issue" }
+"incident" = { decide = ["builder", "planner"] }
+
+[notes]                                     # only if you keep changes to these rules in words
+from = "plans/exceptions.yaml"
+keys = { id = "step", text = "change" }
+every = ["rules"]
+
+[agents.first-lab]                          # only if agents start from files
+files = "agents/level-{level}.md"
+template = "agents/template.md"
