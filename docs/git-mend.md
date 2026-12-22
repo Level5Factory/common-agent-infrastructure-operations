@@ -10,8 +10,8 @@ To call it as `git mend` from anywhere, make a link to the file under the name `
 
 ## trace
 
-Give it commits, branches, patterns such as `'fix/*'`, or names that only the remote has, such as GitHub's `'pull/*/head'`. For each it says whether the work is in main and which commit brought it, or how many commits are not. So a commit that a record names can be found after a squash, and so can branches with nothing left in them. It exits with 0 when all the work is in.
+Give it commits, branches, or patterns such as `'fix/*'`. For each it says whether the work is in main and which commit brought it, or how many commits are not. So a commit that a record names can be found after a squash, and so can branches with nothing left in them. A branch that the remote deleted is still answered for if this clone had it, and marked. It exits with 0 when all the work is in.
 
 ## What it does not do
 
-It opens and merges no pull request, resolves no conflict and deletes no branch: see [Review and merge](review-and-merge.md) and [Branch clean-up](branch-cleanup.md). A commit counts as merged if merging it into main would change nothing at some point of main's history. Work that was changed by hand while it was merged is therefore reported as not merged.
+It opens and merges no pull request, resolves no conflict and deletes no branch: see [Review and merge](review-and-merge.md) and [Branch clean-up](branch-cleanup.md). A commit counts as merged if merging it into main would change nothing at some point of main's history. So work that was changed by hand while it was merged, or that went into a file which main had renamed, is reported as not merged. What a branch added and took back again before it was merged leaves nothing in main, so the answer for the branch does not mention it.

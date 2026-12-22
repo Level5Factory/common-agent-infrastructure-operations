@@ -2,8 +2,7 @@
 """One call, and a line or two of answer, for git work that otherwise takes many calls or a script of its own.
 
     git_mend.py trace NAME ...                  is this work in the main branch, and which commit brought it there?  A name
-                                                is a commit, a branch, a pattern such as 'fix/*', or anything that the
-                                                remote knows, such as pull/12/head.
+                                                is a commit, a branch, or a pattern for branches such as 'fix/*'.
 
 Everywhere: -C FOLDER works in that folder, --onto BRANCH takes the place of the remote's main branch, and --remote NAME
 that of origin.
@@ -17,17 +16,10 @@ import os
 import re
 import subprocess
 import sys
-import time
-
-PASSING = re.compile(r'timed out|reset by peer|unexpected disconnect|RPC failed|early EOF|error: 5\d\d', re.I)
 
 
 class Failed(Exception):
     """Why it did not work, for the person to read."""
-
-
-def count(number, thing):
-    return '%d %s%s' % (number, thing, '' if number == 1 else 's')
 
 
 class Clone:
@@ -41,26 +33,12 @@ class Clone:
             raise Failed('git %s: %s' % (args[0], (done.stderr or done.stdout).strip()))
         return done
 
-    def online(self, *args):
-        """A git command that asks the remote.  A passing fault of the network gets three more tries."""
-        for pause in (2, 4, 8, 0):
-            done = self.git(*args, ok=None)
-            if not done.returncode:
-                return done
-            if not pause or not PASSING.search(done.stderr):
-                break
-            time.sleep(pause)
-        raise Failed((done.stderr.strip().splitlines() or ['git gave no reason'])[-1])
-
-    def text(self, *args, ok=(0,)):
-        return self.git(*args, ok=ok).stdout.strip()
-
-    def names(self, command, *args):
-        """File names, whatever characters they have."""
-        return set(filter(None, self.git(command, '-z', *args).stdout.split('\0')))
+    def text(self, *args, ok=(0,), stdin=''):
+        return self.git(*args, ok=ok, stdin=stdin).stdout.strip()
 
     def files(self, old, new):
-        return self.names('diff', '--name-only', '--no-renames', old, new)
+        """The files that differ, both names if one was renamed"""
+        return set(filter(None, self.git('diff-tree', '-r', '-z', '--name-only', old, new).stdout.split('\0')))
 
     def branches(self, prefix):
         """The commit of each branch under a prefix, the newest first"""
@@ -70,66 +48,79 @@ class Clone:
     def commit(self, name):
         return self.text('rev-parse', '-q', '--verify', name + '^{commit}', ok=(0, 1, 128))
 
-    def tree(self, commit):
-        return self.text('rev-parse', commit + '^{tree}')
-
     def has(self, old, new):
         """Is `old` in the history of `new`?"""
         return self.git('merge-base', '--is-ancestor', old, new, ok=(0, 1)).returncode == 0
 
     def ahead(self, new, *old):
-        return int(self.text('rev-list', '--count', '--no-merges', new, '--not', *old))
+        return int(self.text('rev-list', '--count', new, '--not', *old))
 
     def title(self, commit):
         return self.text('log', '-1', '--format=%h %s', commit)
 
     def fetch(self, onto=None):
-        """Fetch every branch: (the main branch's name, its reference here)"""
-        told = self.online('ls-remote', '--symref', self.remote, 'HEAD').stdout
+        """Fetch every branch: (the main branch's name, its reference here, the names of the branches that the remote has).  What
+        the remote no longer has stays here, because it may be the last copy."""
+        told = self.git('ls-remote', '--symref', self.remote, 'HEAD', 'refs/heads/*').stdout
         base = onto or ''.join(re.findall(r'^ref: refs/heads/(\S+)\tHEAD', told, re.M)[:1])
         main, whole = 'refs/remotes/%s/%s' % (self.remote, base), self.text('rev-parse', '--is-shallow-repository') == 'true'
-        self.online('fetch', '-q', *['--unshallow'] * whole, '--prune', self.remote, '+refs/heads/*:refs/remotes/%s/*' % self.remote)
-        if not self.commit(main):
+        self.git('fetch', '-q', '--no-tags', '--no-recurse-submodules', *['--unshallow'] * whole, self.remote, '+refs/heads/*:refs/remotes/%s/*' % self.remote)
+        there = set(re.findall(r'\trefs/heads/(\S+)$', told, re.M))
+        if base not in there:
             raise Failed('%s has no branch %s' % (self.remote, onto) if onto else '%s is empty, or names no main branch' % self.remote)
-        return base, main
+        return base, main, there
 
-    def merges(self, pairs):
-        """The tree that the merge of each two commits would give, or None where files conflict.  One process does them all."""
-        done = self.git('merge-tree', '--stdin', '--name-only', '--no-messages', stdin=''.join('%s %s\n' % pair for pair in pairs)) if pairs else None
+    def merges(self, since, pairs):
+        """The tree that each merge of two commits would give, or None where files conflict.  `since` stands for the common commit
+        of all, and one process does them all."""
+        done = self.git('merge-tree', '--stdin', '--name-only', '--no-messages', stdin=''.join('%s -- %s %s\n' % (since, *pair) for pair in pairs)) if pairs else None
         return [tree if clean == '1' else None for clean, tree, *_ in (one.split('\0') for one in done.stdout.split('\0\0') if one)] if done else []
+
+    def holder(self, old, new, after, base):
+        """The first commit of `base` after a certain one that has all that changed from `old` to `new`"""
+        paths = ''.join(':(top,literal)%s\n' % name for name in self.files(old, new))
+        there = self.text('rev-list', '--reverse', '--first-parent', '--no-commit-header', '--format=%H %T', '--stdin', stdin='%s..%s\n--\n%s' % (after, base, paths))
+        pairs = [line.split() for line in there.splitlines()] if paths else []
+        return next((by for (by, tree), merged in zip(pairs, self.merges(old, [(by, new) for by, _ in pairs])) if merged == tree), None)
+
+    def entered(self, commit, base):
+        """The commit on the line of `base` itself that brought a commit of its history: often a merge, else the commit itself"""
+        later = set(self.text('rev-list', '--ancestry-path', commit + '..' + base).split())
+        line = [one for one in self.text('rev-list', '--first-parent', commit + '..' + base).split() if one in later]
+        return line[-1] if line and self.commit(line[-1] + '^') != commit else commit
 
     def landed(self, tip, base):
         """(the last commit of `tip` whose work is in `base`, the commit of `base` that brought it), or (None, None).  Both are
-        the same if no single commit brought it.
+        the same if no other commit brought it.
 
         A squash or a rebase makes new commits, so the history does not show it.  But merging work into a commit that has it
         changes nothing there, whatever happened to the same lines later."""
-        tip, fork = self.commit(tip), self.text('merge-base', base, tip, ok=(0, 1))
-        if not fork or self.has(tip, base):
-            return (tip, tip) if fork else (None, None)
-        files = self.files(fork, tip)
-        paths = ['--', *[':(top,literal)' + name for name in files]] if len(files) < 500 else []
-        there = [line.split() for line in self.text('log', '--reverse', '--first-parent', '--format=%H %T', '%s..%s' % (fork, base), *paths).splitlines()] if files else []
-        for line in self.text('log', '--first-parent', '--format=%H %T %P', '%s..%s' % (base, tip)).splitlines():
-            commit, tree, parent, *others = line.split() + [''] * (line.count(' ') < 2)
-            if tree == self.tree(self.text('merge-base', base, commit)):  # it has no work of its own
-                if others:  # because the base was merged into it when the work was in already
-                    done, by = self.landed(parent, base)
-                    return commit, by if done == parent != by else commit
-                if commit == tip:
-                    return tip, tip
-                continue
-            for (by, result), merged in zip(there, self.merges([(by, commit) for by, _ in there])):
-                if merged == result:
-                    return commit, by
-        return None, None
+        if self.has(tip, base):
+            return tip, self.entered(tip, base)
+        done = by = start = previous = None
+        for line in self.text('rev-list', '--reverse', '--first-parent', '--parents', '%s..%s' % (base, tip)).splitlines():
+            commit, _, *others = line.split() + [''] * (' ' not in line)
+            fork = self.text('merge-base', base, commit, ok=(0, 1))
+            # the base has a part of the branch, and the branch does not know it: is this part still as it was then?
+            apart = done != by and not self.has(by, commit)
+            whole = fork and (not apart or self.merges(start, [(commit, done)]) == [self.text('rev-parse', commit + '^{tree}')])
+            if whole and not self.files(fork, commit):  # nothing of its own, so it is in if what came before is
+                if done == previous and all(self.has(other, base) for other in others):
+                    done, by = commit, commit if by == done else by
+            else:
+                way = whole and self.holder(fork, commit, fork, base) or apart and self.holder(done, commit, by, base)
+                if way:
+                    done, by, start = commit, way, fork
+            previous = commit
+        return done, by
 
 
 def trace(clone, onto, names):
     """A line for each name, and whether all of their work is in the main branch"""
-    base, main = clone.fetch(onto)
+    base, main, there = clone.fetch(onto)
     known = clone.branches('refs/remotes/%s/' % clone.remote)
     known.pop(base)
+    gone = set(known) - there
     for name, commit in clone.branches('refs/heads/').items():
         if name not in known and name != base:
             known[name] = commit
@@ -139,47 +130,31 @@ def trace(clone, onto, names):
     well = True
     for name, commit in find(clone, names, known).items():
         done, by = clone.landed(commit, main)
-        if done != commit:
-            done, by = brought(clone, commit, main) or (done, by)
         if done == commit:
             lines.append('%s: in %s%s' % (name, base, '' if by == commit else ' as ' + clone.title(by)))
             continue
-        said = ['%s not in %s' % (count(clone.ahead(commit, done or main, main), 'commit'), base)]
+        more = clone.ahead(commit, done or main, main)
+        said = ['%d commit%s not in %s' % (more, 's'[more == 1:], base)]
         if done:
             said.append('the work up to %s is%s' % (done[:7], '' if by == done else ', as ' + clone.title(by)))
+        if name in gone:
+            said.append('no longer on ' + clone.remote)
         lines.append('%s: %s (%s)' % (name, '; '.join(said), clone.text('log', '-1', '--format=%cr', commit)))
         well = False
     return lines, well
 
 
 def find(clone, names, known):
-    """The commit for each name.  What is not here is fetched in one go."""
-    found, missing = {}, []
+    """The commit for each name."""
+    found = {}
     for name in names:
         here = {match: known[match] for match in fnmatch.filter(known, name) + ([name + ' here'] if name + ' here' in known else [])}
         if not here and clone.commit(name):
             here = {name: clone.commit(name)}
+        if not here:
+            raise Failed('neither this clone nor %s knows %s' % (clone.remote, name))
         found.update(here)
-        missing += [name] * (not here)
-    if missing:
-        there = clone.online('ls-remote', clone.remote, *['refs/' + name for name in missing]).stdout.splitlines()
-        more = {ref.removeprefix('refs/'): commit for commit, ref in (line.split('\t') for line in there)}
-        more.update({name: name for name in missing if re.fullmatch('[0-9a-f]{40,}', name)})
-        unknown = [name for name in missing if not fnmatch.filter(more, name)]
-        if unknown:
-            raise Failed('neither this clone nor %s knows %s. A commit that is not here needs its full name' % (clone.remote, ', '.join(unknown)))
-        clone.online('fetch', '-q', clone.remote, *more.values())
-        found.update(more)
     return found
-
-
-def brought(clone, commit, main):
-    """The same for a commit from the middle of a branch, which later ones changed again: it came in with a later one."""
-    for tip in set(clone.text('for-each-ref', '--contains', commit, '--format=%(objectname)').split()):
-        done, by = clone.landed(tip, main)
-        if done and clone.has(commit, done):
-            return commit, by if by != done else commit
-    return None
 
 
 def main(argv=None):
@@ -190,8 +165,6 @@ def main(argv=None):
     ap.add_argument('--onto')
     ap.add_argument('--remote', default='origin')
     a = ap.parse_args(argv)
-    for name in [name for name in os.environ if name in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX')]:
-        del os.environ[name]  # git sets these for a command of its own, and they would hide the other clones
     os.environ.update(LC_ALL='C', GIT_TERMINAL_PROMPT='0')
     try:
         lines, well = trace(Clone(a.folder, a.remote), a.onto, a.what)
