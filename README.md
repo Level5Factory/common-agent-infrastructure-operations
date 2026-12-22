@@ -16,7 +16,7 @@ Small tools for repositories where several agents and people work at once. They 
 | Shared files | Keeps copies of files that several repositories share equal to their source, and brings them up to date | Command, `tools/copies.py` | [docs/copies.md](docs/copies.md) |
 | Budget | Shows what GitHub Actions and Claude's reviews used, where it went and whether the pace fits. It needs no key. For private repositories | GitHub action | [docs/budget.md](docs/budget.md) |
 | Documentation | Has an agent write a wiki of the code that says which lines each statement rests on, in open formats: OpenWiki, OKF and AI-XF | Command, `tools/wiki.py` | [docs/documentation.md](docs/documentation.md) |
-| Git mend | Shows in one call whether work is in the main branch and which commit brought it, even after a squash, and who else changes the same files | Command, `tools/git_mend.py` | [docs/git-mend.md](docs/git-mend.md) |
+| Git mend | One call to commit, bring a branch up to date and push, even after a squash; to find the commit that brought work into the main branch; and to see who else changes the same files | Command, `tools/git_mend.py` | [docs/git-mend.md](docs/git-mend.md) |
 | Coordination | Lets agents claim issues, hand them over and take a number that nobody else can take, without a server | Command, `coordination/agent_claims.py` | [docs/coordination.md](docs/coordination.md) |
 
 **Do several repositories of one organization use these?** Then they do not call this repository. They call one of the organization's own, which holds its choice of tools and settings: see [A layer for your organization](docs/organization-layer.md).
