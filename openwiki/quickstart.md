@@ -17,7 +17,7 @@ links:
     to: components-across-repositories
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T13:07:37.912Z
+    at: 2026-12-22T13:36:27.888Z
 sources:
   - id: openwiki-source-cd9ba4e69e55e460553a85cc
     resource: repo://.github/workflows/checks.yml
