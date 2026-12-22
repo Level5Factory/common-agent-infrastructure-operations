@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:237b9c8874a8dec18ec21fe4a14d647d17ae06b492b31fb700e353cff70cc468",
+  "pageVersion": "sha256:75ae35f2e0c2b6778943fc747806a6037de5d7bffd12aa61a457d8d17fa57fb5",
   "claims": [
     {
       "id": "claim_34ff10b05f234bad99746b15a47c015b",
       "statement": "Nothing from a particular project may go into this repository, because it is public and others run its code with permission to write.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md#L3-L5",
-          "version": "repo-lines-v1:sha256:670838237390d01a132930a1d41e47cf0d845c8a15afad9aeb3233b2db917807:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzhlNzhlMDFkODhlOTkzZTg1OGNmMTExNDk2ZWQ1ZjgxYzIzZjM0Y2M5MDg3YWFlMTM5NTNhMGZiYjcwNDcwNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDI1NTdhYTQwMmZmNDVjNDgxYmVhNWRhZjdjZTRjNGI4MDQ0YzAzNzNkMWRkOWRjNDZlNDJlYzMwYjZkOTQ5MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjIsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjNlMjA4MDZmMjdiZTQwZGQ5YWFjODMxYjU2NTVmNmRjOGY2N2U4N2IwZDAzZWQ3Y2JmZWE0MDg4NGIxMDAyNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNjY5ZTE4OGYwZjU3NjgyOTYyOWM5MGEzMzgxNmIxNDM3MGUxZjY5MjlmMjkzYmFmYTFhZWJhMmRiNmVjZWVmMSJ9"
+          "resource": "repo://AGENTS.md#L3-L6",
+          "version": "repo-lines-v1:sha256:33f948cf392b5db25f472a31e94dc6ba154ecb4fda21bd76001c5c14ed46282a:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzhlNzhlMDFkODhlOTkzZTg1OGNmMTExNDk2ZWQ1ZjgxYzIzZjM0Y2M5MDg3YWFlMTM5NTNhMGZiYjcwNDcwNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjVmYmEyODdmYzkwMDViNjA4NzUwMDNlNDAzYjM1MzljNmUwYzFlNDFlM2I2ODlmMTU2NDRiZDdkMzNhZjc4NCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjIsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjNlMjA4MDZmMjdiZTQwZGQ5YWFjODMxYjU2NTVmNmRjOGY2N2U4N2IwZDAzZWQ3Y2JmZWE0MDg4NGIxMDAyNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTg1ZDYzZjE1YTNhMTkzZWQzMTliYzJlZGJmN2NmZmQ1ZjY2ZTQ5ZmFiYjZmZjQ2NjZjYWM2Zjk5NDk4Mzc5NCJ9"
         }
       ]
     },
@@ -17,8 +17,8 @@
       "statement": "The tools use only Python's standard library, git and gh, except for one whose job is to run another program. A command that is handed YAML also takes JSON. The tests also use pytest and PyYAML, and no test may reach the network.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md#L7-L9",
-          "version": "repo-lines-v1:sha256:47767981d5769d9fd6bb616b6cf20499b92a66190592c2c0d69b2c5805abc002:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZmYwNjQyYjNmNDk4MzYxNjlhMTJlZWJlMDMxYWJhMTM3NTYwZThjNWI2MzQzNGY3MTFmOTY2YmE0YzFiOGRlMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjE1NTFmZjlkZTUyYWJhYjA3YzA1MDNhNzE4MmExNTliMWQwYmVlMzBhZWE0OWRkZGJkM2NjOGZlMzgwYWViNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODQ2NzI4MjU2OWIxZDljODU3NWFlNzAzODhiZTZjOWJlYjEwMGQ1N2ZkMGIwNmQxMDQ1MWU0ZmQxYzNmZTg3NiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzRkMzk3YmQxMTdmOTgzNDkyYmYwOTg5YTgzZDdkNDhjNjQyOTRmOTcwMjIyNDIzNDAxYTc4ODI0ZjM3NDA4MiJ9"
+          "resource": "repo://AGENTS.md#L8-L11",
+          "version": "repo-lines-v1:sha256:52668124d5c40c58edbe97538b8421920f0c59c514a03f7f1458c4bb8e06bf23:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZmYwNjQyYjNmNDk4MzYxNjlhMTJlZWJlMDMxYWJhMTM3NTYwZThjNWI2MzQzNGY3MTFmOTY2YmE0YzFiOGRlMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjE1NTFmZjlkZTUyYWJhYjA3YzA1MDNhNzE4MmExNTliMWQwYmVlMzBhZWE0OWRkZGJkM2NjOGZlMzgwYWViNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDRlZjZhMGE1YzE0YzhkOGEzZjhhMmJiNGVmNzQ5MDMwY2EzYWIxOWQyYmMzM2MwM2RlNTNhZTVjM2Q4NWUyYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzRkMzk3YmQxMTdmOTgzNDkyYmYwOTg5YTgzZDdkNDhjNjQyOTRmOTcwMjIyNDIzNDAxYTc4ODI0ZjM3NDA4MiJ9"
         }
       ]
     },
@@ -35,6 +35,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T13:36:27.888Z"
+    "at": "2026-12-22T17:37:41.904Z"
   }
 }

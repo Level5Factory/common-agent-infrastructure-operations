@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:34b59bfb84d72452fd959d3b00c221f9f68b29bf6d4775b11782573033db427f",
+  "pageVersion": "sha256:24cf1df5f62c4712e4433ed5820780c3db2d7349655fb40df0ac8c0a148da6cd",
   "claims": [
     {
       "id": "claim_db7b9dd863b84453b8c84fe9e6d710b3",
@@ -71,8 +71,8 @@
       "statement": "The audit ends with 2 if a repository or the settings could not be read, and with 1 if there are findings.",
       "evidence": [
         {
-          "resource": "repo://tools/audit.py#L113-L131",
-          "version": "repo-lines-v1:sha256:b3d474dd9962f3f195acc28d68e6869edbf514994eb07cdefedfb79bb239d6fc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJkYzAxOTg0M2M2ODQzNDYxOGIzYTYyMWVkNDUyOWVhYjIzMmUyMzFlMTZmMmJlNmRlYmU3NmY2MzY4ZTRmOGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmOTQyNmRkMGE5Yzg5ZjU5NGNkZTRhMDczMjJlNzNiNDI2NTc0NGViYWM0NWE5MTIwOGUzZjJmMzEwODFkMTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA0ZjQ1ZWVhMWU5YTliZDI3NzJmZGM1NTAwNjlmODU3NmE1NmNhOTM3MjgzNjk0ZDhiZjdlZGU4MjRlMmNlMzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwMjY5NzZiOTI4ZmJjYjU3NjJhZDBiZWYyYzM4MTViNDMyNDRiZDlkMDYwZGRkMjhiM2U5NWNjZmIyNTQxYzEifQ"
+          "resource": "repo://tools/audit.py#L132-L150",
+          "version": "repo-lines-v1:sha256:095caf44c1a40c12bc69be9a367ddcd0f7ca3b07110b6ae8b960abe7e5475408:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJkYzAxOTg0M2M2ODQzNDYxOGIzYTYyMWVkNDUyOWVhYjIzMmUyMzFlMTZmMmJlNmRlYmU3NmY2MzY4ZTRmOGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmOTQyNmRkMGE5Yzg5ZjU5NGNkZTRhMDczMjJlNzNiNDI2NTc0NGViYWM0NWE5MTIwOGUzZjJmMzEwODFkMTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA0ZjQ1ZWVhMWU5YTliZDI3NzJmZGM1NTAwNjlmODU3NmE1NmNhOTM3MjgzNjk0ZDhiZjdlZGU4MjRlMmNlMzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwMjY5NzZiOTI4ZmJjYjU3NjJhZDBiZWYyYzM4MTViNDMyNDRiZDlkMDYwZGRkMjhiM2U5NWNjZmIyNTQxYzEifQ"
         }
       ]
     },
@@ -125,10 +125,38 @@
           "version": "repo-lines-v1:sha256:9931f8a0e1a1c4e1110faa5024ab3a6161a99c834fa8eb255e2bad616bbd9670:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWRhNWM2NmUxN2IxNDUzOTc4MzRiOGM4NTRkYzQxOTNlMjEyNTE4MGE4OTk2YTE0YzMxODgzMzI2YjJlZmJjZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjMwODY2ZTFiY2M1YWI3NmUzZWY1OTAxMmQwYWQzOWE2ODdhYmUwMDIzYjQzOGFjYjExMzBhMTg4MjVlODE5MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTExYzNhNjZiNTg1MTY0NzJiNTFlYjQ2OTIzNjBiMmI5ZGIxOTcxM2YzMGNlNWUwODM4MTJjYzg5MWQ3Yzc3YiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNWMzOTkzMDEyZjhjNzkyY2FiNThmNWJjNzI1OThlYWRjNDkyNjkzNmQ0YzZiN2U5MTQ4YWViYjAxZmNlYzFhYiJ9"
         }
       ]
+    },
+    {
+      "id": "claim_77bf21dc50ad480597b246fab210d1d3",
+      "statement": "copies.py check compares with the source at the noted commit, and update writes nothing if a copy was edited here, unless --overwrite is given.",
+      "evidence": [
+        {
+          "resource": "repo://tools/copies.py#L167-L184",
+          "version": "repo-lines-v1:sha256:83fc756436c5876c042f448e19e8ae9e9e7c9eb95ddbe94eebe20de759ee31da:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIwZmUzY2ViM2IyYWRjNDhmYWMwMmFkZWNhNzdiMTZlOTVhZjJkYTU4MzMzM2FkZjA4NGVhYTRhMDU0NDFiMTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRiZjJhZTkyOWY4NzUxYzkwYmE4Njg2ZmZkYzFhZjI5NWNmYjBhMTQ3NGUzNmIzNGNkMjJmZWIxZDcxMGI0ZTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk0ZDU5MzY5MDI3MDgzMGQ2NDI5NDNhZjJhZjljNjRhZmM5OTZkOTg5YjU3NDBiYjAwMGMzZGEyOWM3NTM1MWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA4ODg1NDVjOTQyODAzZTFhNzk5MWZlZDU0ZDNlYmM0YzU2MWYzYThlMWY0ZGEzNTg5YmMwYTQyM2FjMWYzYTYifQ"
+        },
+        {
+          "resource": "repo://tools/copies.py#L197-L224",
+          "version": "repo-lines-v1:sha256:f5d2f26bad0396c363ca0086756b0dc9b82d99155c81f10ade2e222366eda288:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzYzlhMjkzY2JhMGM0NTU0NzMxMDcxNjNjZDg3NDRiYTQ0MjJiMGVkNDlkN2ZiZDNkY2IzZmE1M2E5YTkwNmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE2MjMzYjNmZmVhMzJhMjNkZjUzMDY1MzQzNDhmMmRlZTc3NmE1YTZmNzRmYjUzMzE3NWRkYzUzOWE4ZmU0NjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM1ZWJlM2ZkMjJlYzg5YjU3ZmMyYWMxOTRjMTllY2VmODAyZjM4MzgyNDU4YjRjYzQ3ZDQ1ODkwOWQ4ZTM3ZmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEwMGMxMzA4MmZhNjYxNjdhNDQ4N2E0ZDI5YTVjYjY4YTdhZDUwYjU0NzUyN2Q3MzAwMGUyYTMxNDljNTJmNTMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_469384a1d22944179af9b7e35c99442f",
+      "statement": "leaks.py never prints a term, and ends with 2 when it could not check.",
+      "evidence": [
+        {
+          "resource": "repo://tools/leaks.py#L2-L9",
+          "version": "repo-lines-v1:sha256:62f225788bb32de9c58b138ea694cded0d93f19ee32b6d492fb78578591c0e60:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNWNjMjE1NmNjMzEyZTI2ZWIwODRhMTgzMGJlMWI4MjliZTI3NDk0NzNiMWYxNTJhYTg4M2U5MzY5OTY3ODFhNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODdmY2U4ODFlZTdiN2VmYmZiMDMyZGY1OWM3ODkzNzMyZDFhMzA3MGUwYmJlMjI0YjhhYjAzZGQ5Njk0ZGJkZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjEsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDY4MmNiZGI0YzhiMDc1MThiZjQ4NmM1ODk5MGZjMzkxNzgzYWEyMGE5MTZiZmIyN2FkMjExZWIxZDVjMzY0MiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDdlMzVkMjBhMzAwNGVlMDkwMTIyNmJlYzJjMjE5MGFjMDAwMDdhNjZhNzNjM2FlNWIyZGI5Nzc1YTZjM2I1NyJ9"
+        },
+        {
+          "resource": "repo://tools/leaks.py#L296-L325",
+          "version": "repo-lines-v1:sha256:1243fa47c89fa5678c39337a90975d75720617648a142be06c534d32dbef2a28:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5ODgwMmNhZDg2YWE5MzZkNGViY2Q2MmIzMTUzOGM2NmY1Y2Y3Nzc0ZjViMjY0OGY4ZTI3OGZmOTU2NDM4NzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZjZmVkMGE1OWQyN2U1NmU1MGZkNTQ1NzU1ZmZkYmI4YjkwNzlkOWRhNGFmYWU3OTIzOTUzNDk4ZGZkMjhlZjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZjZmU2YTBiNzlkMmU3ZTlhYmZjZGMxNGQ0MTA5YzAxMWMzNzcxM2ZlZTM2YWI0MTMzZGZhNDBmYTk3MGFiODAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwMjY5NzZiOTI4ZmJjYjU3NjJhZDBiZWYyYzM4MTViNDMyNDRiZDlkMDYwZGRkMjhiM2U5NWNjZmIyNTQxYzEifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T13:07:37.912Z"
+    "at": "2026-12-22T17:37:41.904Z"
   }
 }
