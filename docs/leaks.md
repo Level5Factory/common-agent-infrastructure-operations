@@ -32,8 +32,8 @@ Stops private terms before they reach a repository or a page that others can rea
 
    ```sh
    #!/bin/sh
-   check=$(git config leaks.check) || check="python3 /path/to/leaks.py"
-   exec $check --push "$@"
+   check=$(git config leaks.check) && exec $check --push "$@"
+   exec python3 "/path/to/leaks.py" --push "$@"
    ```
 
    With `git config leaks.check` a repository can name [another command](going-public.md#leave-it-to-a-verifier) for this.
