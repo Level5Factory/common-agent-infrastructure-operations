@@ -130,12 +130,29 @@ def test_but_not_for_ever(ready):
     assert sum(pauses) == 60
 
 
-def test_when_github_refuses_the_log_says_why_and_the_job_does_not_fail(ready, monkeypatch, tmp_path, capsys):
+@pytest.fixture
+def main(ready, monkeypatch, tmp_path, capsys):
+    """Run the action as GitHub does, and return what it said."""
+    def run(**settings):
+        (tmp_path / 'event.json').write_text(json.dumps({'pull_request': PULL}))
+        for name, value in {**dict(GITHUB_EVENT_PATH=tmp_path / 'event.json', GITHUB_REPOSITORY=REPO, GITHUB_RUN_ID=RUN, MERGE_METHOD='squash',
+                                   MERGE_BY_HAND='', MERGE_HOLD_LABEL='hold', MERGE_PATIENCE='0', GITHUB_STEP_SUMMARY=tmp_path / 'summary'), **settings}.items():
+            monkeypatch.setenv(name, str(value))
+        mg.main()
+        assert (tmp_path / 'summary').read_text().strip() == capsys.readouterr().out.splitlines()[-1]
+        return (tmp_path / 'summary').read_text()
+    return run
+
+
+def test_it_says_that_it_merged(main):
+    assert main() == 'Merged.\n'
+
+
+def test_when_github_refuses_the_log_says_why_and_the_job_does_not_fail(ready, main):
     ready.box.answer(AT + 'pulls/5/merge', 'down')
-    (tmp_path / 'event.json').write_text(json.dumps({'pull_request': PULL}))
-    for name, value in dict(GITHUB_EVENT_PATH=tmp_path / 'event.json', GITHUB_REPOSITORY=REPO, GITHUB_RUN_ID=RUN, MERGE_METHOD='squash',
-                            MERGE_BY_HAND='', MERGE_HOLD_LABEL='hold', MERGE_PATIENCE='0', GITHUB_STEP_SUMMARY=tmp_path / 'summary').items():
-        monkeypatch.setenv(name, str(value))
-    mg.main()
-    assert 'Left open. GitHub did not answer' in capsys.readouterr().out
-    assert 'Left open' in (tmp_path / 'summary').read_text()
+    assert 'Left open. GitHub did not answer' in main()
+
+
+def test_each_line_is_one_pattern(ready, main):
+    ready.set_up(files=['docs/my plan.md'])
+    assert 'docs/my plan.md, so a person' in main(MERGE_BY_HAND='secret/*\n\n  docs/my plan.md\n')

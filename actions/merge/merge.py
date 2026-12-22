@@ -107,7 +107,7 @@ def main():
         pull = json.load(f)['pull_request']
     try:
         merge(os.environ['GITHUB_REPOSITORY'], pull['number'], pull['head']['sha'], os.environ['GITHUB_RUN_ID'],
-              os.environ['MERGE_METHOD'], os.environ['MERGE_BY_HAND'].split(), os.environ['MERGE_HOLD_LABEL'],
+              os.environ['MERGE_METHOD'], [p.strip() for p in os.environ['MERGE_BY_HAND'].splitlines() if p.strip()], os.environ['MERGE_HOLD_LABEL'],
               float(os.environ['MERGE_PATIENCE']))
         said = 'Merged.'
     except Leave as e:
