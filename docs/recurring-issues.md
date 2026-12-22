@@ -1,6 +1,6 @@
 # Recurring issues
 
-What costs time or tokens again and again is often work for a program, and so is a mistake that agents keep making. This page says how any project asks for a tool, what is asked of the one who builds it, and how to find such things at little cost.
+What costs time or tokens again and again is often work for a program, and so is a mistake that agents keep making. Welcome is every tool that prevents faults, makes work more reliable, correct or easier, or saves tokens, GitHub's minutes, steps or waiting. These are examples and not a limit: ask for whatever would help. This page says how any project asks for a tool, what is asked of the one who builds it, and how to find such things at little cost.
 
 ## Ask for a tool
 
@@ -15,7 +15,7 @@ What costs time or tokens again and again is often work for a program, and so is
 For your agents, put this into `AGENTS.md`:
 
 ```markdown
-When the same problem costs you time or tokens for the third time, don't work around it again: ask for a tool, as https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/recurring-issues.md says. Requests are public. So describe the problem in general words, name no project or repository, and send nothing before the three checks on that page have passed. Then go on with your work.
+When the same problem costs you time or tokens for the third time, or a tool could prevent a serious fault, don't just work around it: ask for a tool, as https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/recurring-issues.md says. Requests are public. So describe the problem in general words, name no project or repository, and send nothing before the three checks of https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/going-public.md have passed. Then go on with your work.
 ```
 
 ## What gets which answer
@@ -25,7 +25,7 @@ Take the first line that fits:
 | What you see | What helps |
 | --- | --- |
 | It is a safeguard that somebody set, such as a question before a push | No tool. Tell the person who set it what it costs, and never build a way around it |
-| It happened once or twice, in one project | Nothing yet. Note it where the next one looks |
+| It happened once or twice, in one project | Nothing yet, unless once is too often, such as lost work or a leak. Note it where the next one looks |
 | A setting, or one sentence in the rules, prevents it | That |
 | A tool that exists does nearly the same | An addition to that tool. Few tools with several uses are cheaper to learn, to review and to keep than many |
 | A program can do it, and none does | A new tool |
@@ -37,6 +37,7 @@ No request is turned down because nobody knows yet what the tool would save.
 
 The one who builds or changes a tool gets the most out of it, for the agents that will use it:
 
+- **Made for wide use.** It solves the kind of problem and not the one case that led to it. What differs from project to project is a setting, so the tool still fits when things change.
 - **Better work counts as much as cheaper work.** A tool that prevents a mistake is worth it even if it saves few tokens.
 - **Fewer calls.** One call answers what took several, and says what to do next.
 - **Little to read.** It prints a line for each finding, in a fixed order, and nothing when there is nothing to say.

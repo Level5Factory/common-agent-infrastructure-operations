@@ -115,14 +115,15 @@ def test_the_form_for_a_tool_and_the_guide_to_it_fit_together():
     questions = [part for part in form['body'] if part['type'] != 'markdown']
     assert form['name'] and form['description'] and 'starts with `%s`' % form['title'] in guide and 'in%3Atitle+%22tool+request%22' in guide
     rule = re.search(r'(?s)```markdown\n(.*?)```', guide).group(1)  # copied into other projects, where it stands alone
-    assert 'docs/recurring-issues.md' in rule and 'public' in rule and 'name no project' in rule and 'three checks' in rule
+    assert 'docs/recurring-issues.md' in rule and 'public' in rule and 'name no project' in rule and 'three checks' in rule and 'docs/going-public.md' in rule
     assert len(questions) == 4 and 'It has four questions: %s Only the first two ' % ' '.join(q['attributes']['label'] for q in questions) in guide
     assert [q.get('validations', {}).get('required', False) for q in questions] == [True, True, False, False]
 
 
 def test_the_texts_name_no_other_repository_of_the_same_owner():
-    paths = [p for kind in ('*.md', 'docs/*.md', 'examples/**', 'actions/*/*', 'tools/*', '.github/**') for p in glob.glob(ROOT + '/' + kind, recursive=True)]
-    named = {(os.path.relpath(p, ROOT), name.lower()) for p in paths if os.path.isfile(p) and not p.endswith('.pyc')
-             for name in re.findall(r'(?i)\blevel5factory/([\w-]+)', read(p))}
+    folders = [d for d in os.listdir(ROOT) if d not in ('.git', 'tests')]
+    paths = [p for d in folders for p in glob.glob('%s/%s/**' % (ROOT, d), recursive=True, include_hidden=True)] + glob.glob(ROOT + '/*.md')
+    named = {(os.path.relpath(p, ROOT), name.lower()) for p in paths if os.path.isfile(p) and p.endswith(('.md', '.py', '.yml', '.yaml', '.toml', '.json'))
+             for name in re.findall(r'(?i)\blevel5factory/([\w.-]*[\w-])', read(p))}
     assert len(named) > 10 and {name for _, name in named} == {
         'common-agent-infrastructure-operations', 'agent-cognition'}  # the second is a public program that a guide tells strangers to install

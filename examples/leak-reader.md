@@ -1,6 +1,6 @@
 ---
 name: leak-reader
-description: Reads what is about to become public, only for leaks. Give it the path of the file, and nothing else.
+description: Reads what is about to become public for leaks, and says whether a text about a tool is general. Give it the path of the file, and nothing else.
 tools: Read
 model: haiku
 omitClaudeMd: true

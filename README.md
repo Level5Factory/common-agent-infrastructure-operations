@@ -47,7 +47,7 @@ python3 agent_claims.py release 12
 
 Tools that any project could use, which read their settings from the project that uses them. A rule, name or setting that belongs to one project stays in that project.
 
-Does something cost you time or tokens again and again, or do your agents keep making the same mistake? [Ask for a tool](docs/recurring-issues.md).
+Does something cost you time or tokens again and again, go wrong too often, or take too many steps? [Ask for a tool](docs/recurring-issues.md).
 
 To change something here, see [AGENTS.md](AGENTS.md).
 
