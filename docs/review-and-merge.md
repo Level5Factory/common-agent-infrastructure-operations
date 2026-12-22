@@ -43,7 +43,7 @@ Each review starts afresh, and its brief is to find the reason why the change mu
 - **The spec:** the title and description, the issues that the description closes (`Closes #12`), and the files that you name under `spec`.
 - **The rules:** every `AGENTS.md`, `CLAUDE.md` and `REVIEW.md`. Put what only a review needs in `REVIEW.md`, such as "Every change to the parser needs a test".
 
-A change that moves a submodule, an action or a reusable workflow to another commit shows only the number of that commit, so the reviewer refuses it. Name the repository under `trusted` if its default branch is reviewed already. The reviewer is then told when the commit is on that branch, and what lies between the old and the new one. It also accepts a call that follows that branch.
+A change that moves a submodule, an action or a reusable workflow to another commit shows only the number of that commit, so the reviewer refuses it. Name the repository under `trusted` if its default branch is reviewed already. The reviewer is then told when the commit is on that branch, and what lies between the old and the new one. It also accepts a call that follows that branch. Do not name a private repository there in a public one, because the titles of its commits can show up in the review.
 
 The rules and the files under `spec` are read from the branch that the change goes into, so a pull request cannot loosen its own review.
 
