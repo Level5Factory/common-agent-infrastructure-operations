@@ -36,7 +36,7 @@ jobs:
   check:
     name: ${{ matrix.kind }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.one-job && 30 || 15 }}
     permissions:
       contents: read
     strategy:

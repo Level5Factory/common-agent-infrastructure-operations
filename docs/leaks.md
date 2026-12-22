@@ -45,7 +45,7 @@ python3 leaks.py --history            # all branches, tags and commits here, bef
 python3 leaks.py - < description.md   # any text
 ```
 
-Before a push it asks the destination what it has already, and looks at the rest. It ends with 0 if nothing was found, with 1 if something was, and with 2 if it could not check. Git pushes only after a 0. `list 1, line 6` means line 6 of the first list.
+Before a push it asks the destination what it has already, and looks at the rest. If others have pushed there since your last `git fetch`, it can name their commits too; it then says so, and a `git fetch` helps. It ends with 0 if nothing was found, with 1 if something was, and with 2 if it could not check. Git pushes only after a 0. `list 1, line 6` means line 6 of the first list.
 
 ## What it cannot do
 

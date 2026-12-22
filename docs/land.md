@@ -1,0 +1,65 @@
+# Review and merge from a session
+
+`tools/land.py` lets the agent that wrote a pull request have it reviewed and merge it, from its own session. It needs no workflow and no API key. The review is done by a second agent that knows nothing of the work, and it uses the plan or the model that your sessions use. To have GitHub Actions do the same with an API key, see [Review and merge](review-and-merge.md). [Both together](#beside-the-workflow) work too.
+
+```sh
+python3 tools/land.py start 12                      # once the checks have passed
+python3 tools/land.py finish 12 /tmp/…/answer.json  # once the reviewer has answered
+```
+
+Run it in a clone of the repository that the pull request belongs to. It needs Python 3.11 or later, git and gh.
+
+## The steps
+
+1. **Mark the pull request ready, and let the checks pass.** The checks can be GitHub Actions, another app or commit statuses. `start` waits 20 seconds for them, or as long as `--wait` says, and otherwise tells you what is missing.
+2. **`start` writes one file** with all that a reviewer needs: the change, its description, the issues that it closes, the spec, and the rules as they are on the base branch. It prints the task for the reviewer in one line.
+3. **Give that task to an agent with a fresh context.** In Claude Code this is a subagent, elsewhere a new session. Say nothing else about the work, or it starts to see it as you do. It only has to read one file and write one. The fewer other tools it gets, the less the review costs.
+4. **`finish` posts the answer** on the pull request and merges. The merge names the commit that was reviewed, so nothing newer can slip in. `--message FILE` gives the commit message, title first. If something else stopped it after the review was posted, run `finish` again without the answer.
+
+If the review asks for changes, mend them, push once, and begin again. One commit with one description is only reviewed once. If a finding is wrong, show why in the description: that counts as something new to review. An approval no longer counts once the description, an issue that it closes, the rules or the branch that it goes into have changed. A newer commit on that branch does not matter, unless you set `level`. A refusal stands until the change itself or its description is another one.
+
+## Beside the workflow
+
+Where a repository has the workflow of [Review and merge](review-and-merge.md), that one comes first, and this tool does only what it left undone. `start` finds out by itself:
+
+| The workflow, for this commit | What `start` does |
+| --- | --- |
+| still runs | It says so. Come back only if it ends without a review |
+| has approved | It says so. The workflow merges too, or says why not |
+| has refused this change, also under an earlier commit | It names that review. Only another change or another description gets a new one |
+| ended without a review, for example because the API credit is used up | It goes on, and does not count the workflow as a failed check |
+| did not run | It goes on |
+
+So every commit is reviewed once, and nothing has to be switched when a credit ends or comes back.
+
+## What keeps it open
+
+| Reason | What helps |
+| --- | --- |
+| A check failed or still runs, or none has passed | Mend it. Nothing overrides this |
+| There is no review of this very commit, its answer cannot be used, or it has a blocking finding | A new review after the mend. Nothing overrides this |
+| It is a draft, conflicts, comes from a fork, has the hold label, or a person asked for changes | What the message says |
+| It is larger than `max_lines`, changes a file under `person`, or follows too many reverts | A person's yes, and then `--agreed`. `start` says so before the review costs anything |
+
+## Settings
+
+Every setting has a default that fits any repository. An organization keeps its own in one file and passes it with `--settings FILE`. A repository can have a `.github/land.toml`, which comes before that file. It is read from the base branch, so a pull request cannot loosen its own rules. [`examples/land.toml`](../examples/land.toml) has them all.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `method` | the only one that the repository allows | `squash`, `merge` or `rebase` |
+| `max_lines` | `0`, no limit | A change with more lines, added and deleted ones together, needs a person's yes |
+| `person` | what runs checks, pins packages or tells agents how to work: `BY_HAND` in [`merge.py`](../actions/merge/merge.py) | Patterns of files that need a person's yes. `[]` for none. The reviewer is told to take care with the default ones in any case |
+| `reverts`, `revert_days` | `2` and `90` | After that many reverts for the same issue in that many days, the next change for it needs a person's yes. `reverts = 0` for no limit |
+| `checks` | `["*"]`, any check | The names of the checks that must have passed, `status:name` for a commit status. One has to pass in any case. All others that ran must have passed too, except those that were skipped |
+| `workflow` | `review-and-merge.yml` | The file name of the workflow that reviews first. Its checks do not count, so name no other one here. `""` if there is one of that name that does something else |
+| `level` | `false` | Whether the branch must hold all of the branch that it goes into |
+| `spec` | none | Patterns of files that say what the software must do, for the reviewer |
+| `trusted` | none | Other repositories, as `owner/name`, whose default branch counts as reviewed |
+| `hold_label` | `hold` | A label that keeps a pull request open |
+
+## Good to know
+
+- **It shows what was done, and does not prove it.** The review is a comment, and whoever can write to the repository can write one. Comments by others do not count, so gh must be signed in as an account that may write to the repository. What an agent merges without this tool, nobody checks. A ruleset for the main branch can at least ask for the pull request and the checks.
+- **A review can miss things.** Keep real tests beside it, and list under `person` what must never merge unseen.
+- **Nothing private leaves by itself, but the review is public where the repository is.** The reviewer only gets what belongs to the pull request.

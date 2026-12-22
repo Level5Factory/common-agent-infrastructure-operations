@@ -21,6 +21,8 @@ A kind that finds none of its files passes and says so. So a repository that hol
 
 **In a private repository, run them all in one job.** GitHub bills [each job as at least a whole minute](https://docs.github.com/en/billing/reference/actions-runner-pricing), and most kinds take a few seconds. Take out `strategy` and `name`, and set `kind: all`. The log has a section for each kind, and its last line says which ones failed. The name of the job then covers all kinds in the workflow that merges. A repository that calls [your organization's layer](organization-layer.md) gives `one-job: true` instead. Jobs of their own show sooner what failed, and cost nothing in a public repository.
 
+In one job all kinds share one Python, one time limit and one machine. The code of a pull request runs there too, for `build` and `tests`, and could disturb the scans that follow. So keep separate jobs if people whom you don't know may open pull requests.
+
 If the repository has a job of its own for a kind, such as tests on several versions, take that kind out of the list and name your job instead.
 
 ## Settings

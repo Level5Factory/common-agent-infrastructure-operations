@@ -41,7 +41,7 @@ BY_HAND = """
     Package.resolved *requirements*.txt
     AGENTS.md AGENTS.override.md CLAUDE.md CLAUDE.local.md GEMINI.md REVIEW.md SKILL.md .mcp.json .cursorrules
     .claude/* .agents/* .codex/* .cursor/* .gemini/* .github/copilot-instructions.md .github/instructions/*
-    .github/agents/* .github/prompts/*
+    .github/agents/* .github/prompts/* .github/land.toml
     pytest.ini .pytest.ini pytest.toml .pytest.toml tox.ini setup.cfg
     ruff.toml .ruff.toml mypy.ini .mypy.ini .bandit .gitleaks.toml .gitleaksignore zizmor.y*ml .github/actionlint.y*ml
 """.split()
@@ -49,6 +49,10 @@ BY_HAND = """
 
 class Leave(Exception):
     """A reason to leave the pull request open."""
+
+
+class ForAPerson(Leave):
+    """A reason that a person can overrule."""
 
 
 class Missing(Leave):
@@ -109,11 +113,14 @@ def objections(repo, number, commit, base, max_lines, by_hand, hold):
     """Raise Leave if the pull request should stay open whatever its checks say, and return it otherwise."""
     pull = in_the_way(repo, number, commit, base, hold)
     if pull['additions'] + pull['deletions'] > max_lines:
-        raise Leave('It changes %d lines, and more than %d are for a person.' % (pull['additions'] + pull['deletions'], max_lines))
-    for f in every('repos/%s/pulls/%d/files' % (repo, number)):
+        raise ForAPerson('It changes %d lines, and more than %d are for a person.' % (pull['additions'] + pull['deletions'], max_lines))
+    files = every('repos/%s/pulls/%d/files' % (repo, number))
+    if by_hand and len(files) >= 3000:
+        raise ForAPerson('It changes so many files that GitHub does not list them all, so a person merges it.')
+    for f in files:
         for name in filter(None, (f['filename'], f.get('previous_filename'))):
-            if for_a_person(name, BY_HAND + by_hand):
-                raise Leave('It changes %s, so a person merges it.' % name)
+            if for_a_person(name, by_hand):
+                raise ForAPerson('It changes %s, so a person merges it.' % name)
     return pull
 
 
@@ -135,9 +142,9 @@ def lookup(path):
         return []
 
 
-def reverted(repo, branch):
+def reverted(repo, branch, days):
     """For each change that was taken back on the branch lately, the issues and pull requests that it had to do with."""
-    since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=DAYS)
+    since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
     for c in every('repos/%s/commits?sha=%s&since=%s' % (repo, urllib.parse.quote(branch, safe=''), since.strftime('%Y-%m-%dT00:00:00Z'))):
         message = c['commit']['message']
         nested = len(re.match(r'(revert ")*', message, re.I)[0]) // len('revert "')
@@ -150,14 +157,14 @@ def reverted(repo, branch):
         yield mentions(repo, '\n'.join([message, *map(words, about)]))
 
 
-def pause_after_reverts(repo, pull):
+def pause_after_reverts(repo, pull, most=REVERTS, days=DAYS):
     """Raise Leave if changes for the same issue were taken back too often.  Without an issue, any revert may be of the same thing."""
     own = mentions(repo, words(pull))
-    taken_back = [names for names in reverted(repo, pull['base']['ref']) if not own or own & names]
-    if len(taken_back) >= REVERTS:
+    taken_back = [names for names in reverted(repo, pull['base']['ref'], days) if not own or own & names]
+    if len(taken_back) >= most:
         same = ', '.join(sorted(own & set().union(*taken_back)))
-        raise Leave('%d changes %s were reverted in the last %d days, so a person merges it.' % (
-            len(taken_back), 'to do with ' + same if own else '(it names no issue, so all count)', DAYS))
+        raise ForAPerson('%d changes %s were reverted in the last %d days, so a person merges it.' % (
+            len(taken_back), 'to do with ' + same if own else '(it names no issue, so all count)', days))
 
 
 def named(lines):
@@ -185,7 +192,7 @@ def waiting_for(repo, commit, workflow, needed):
     for a fork that has the same commit do not count either: a stranger can start those.
 
     A commit status is called `status:` and its name here, so that it cannot stand in for a check: a check comes from an app,
-    and a status from anybody who can push."""
+    and a status from anybody who can push.  `*` needs any of the two that has really passed."""
     runs = {r['id']: r for r in every('repos/%s/actions/runs?head_sha=%s' % (repo, commit), 'workflow_runs')}
     ignored = {i for i, r in runs.items() if r['workflow_id'] == workflow or (r['head_repository'] or {}).get('full_name') != repo}
     latest = {}
@@ -200,7 +207,9 @@ def waiting_for(repo, commit, workflow, needed):
     state = [(c['name'], result(c)) for c in latest.values()]
     state = [(name, 'not run' if name in needed and s in ('neutral', 'skipped') else s) for name, s in state]
     state += [('status:' + s['context'], s['state']) for s in every('repos/%s/commits/%s/status' % (repo, commit), 'statuses')]
-    state += [(name, 'pending') for name in needed - {name for name, _ in state}]
+    state += [(name, 'pending') for name in needed - {'*'} - {name for name, _ in state}]
+    if '*' in needed and not {'success', 'pending'} & {s for _, s in state}:
+        state.append(('any check that passes', 'pending'))
     # A run as a whole shows that a job waits for another one before it starts, or that the workflow could not start
     last = {r['workflow_id']: i for i, r in sorted(runs.items()) if i not in ignored}
     state += [(r['name'] or r['path'], result(r)) for i, r in runs.items()
@@ -214,7 +223,7 @@ def waiting_for(repo, commit, workflow, needed):
 def wait(repo, commit, run, needed, look, patience, pause=time.sleep):
     """The pull request as `look` finds it, once every check has passed.  Raise Leave if `look` does, or if one fails."""
     waited, step = 0, 5
-    workflow = github('repos/%s/actions/runs/%s' % (repo, run))['workflow_id']
+    workflow = run and github('repos/%s/actions/runs/%s' % (repo, run))['workflow_id']  # None outside of a workflow
     while True:
         pull = look()
         waiting = waiting_for(repo, commit, workflow, needed)
@@ -231,7 +240,7 @@ def merge(repo, number, commit, base, run, method, checks, max_lines, by_hand, h
     needed = required(checks)
     if method not in METHODS:
         raise Leave('The setting `method` is "%s", and it has to be one of %s.' % (method, ', '.join(METHODS)))
-    pull = wait(repo, commit, run, needed, lambda: objections(repo, number, commit, base, max_lines, by_hand, hold), patience, pause)
+    pull = wait(repo, commit, run, needed, lambda: objections(repo, number, commit, base, max_lines, BY_HAND + by_hand, hold), patience, pause)
     pause_after_reverts(repo, pull)
     github('repos/%s/pulls/%d/merge' % (repo, number), '-X', 'PUT', '-f', 'sha=' + commit, '-f', 'merge_method=' + method)
 

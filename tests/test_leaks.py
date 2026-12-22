@@ -166,6 +166,69 @@ def test_the_message_the_people_and_the_time_zone_count(box, private, said):
     assert 'its message or who made it: list 1, line 2' in ' '.join(out)
 
 
+def test_a_signed_tag_that_was_merged_counts_as_one(box, private, said):
+    private('zone:+0000', r'author:.* <.*@example\.com>')
+    tag = 'object %s\ntype commit\ntag v1\ntagger Ann <ann@%%s> 1%%s\n\nfirst\n' % box.commit('fine')
+    commit = box.sh('git', 'cat-file', 'commit', 'HEAD')
+    for where, zone, count in (('example.com', ' +0000', 0), ('home.example', ' +0900', 2), ('home.example', '', 2)):
+        header = 'mergetag ' + (tag % (where, zone)).rstrip('\n').replace('\n', '\n ')
+        box.write('../object', commit.replace('\n\n', '\n%s\n\n' % header, 1) + '\n')
+        box.sh('git', 'update-ref', 'refs/heads/main', box.sh('git', 'hash-object', '-t', 'commit', '-w', '../object'))
+        assert len(said('--history')[1]) == count
+
+
+def test_the_folders_of_this_computer_do_not_count(box, private, said, monkeypatch):
+    private('Blue Heron')
+    home = box.tmp / 'blue-heron'
+    box.write('blue/heron.md', 'x')
+    box.write('a.md', 'a blue heron')
+    box.clone.rename(home)
+    monkeypatch.chdir(box.tmp)
+    named = 'the name of a file: list 1, line 2'
+    assert said(str(home))[1] == said('blue-heron')[1] == ['a.md:1: list 1, line 2', named]
+    assert said('blue-heron/a.md')[1] == ['a.md:1: list 1, line 2']
+    monkeypatch.chdir(box.remote)
+    for path in (str(home / 'a.md'), '../blue-heron/a.md'):
+        assert said(path)[1] == ['a.md:1: list 1, line 2']
+    for path in (str(home / 'blue'), str(home / 'blue' / 'heron.md'), '../blue-heron/blue/heron.md'):
+        assert said(path)[1] == [named]  # but those inside the repository do
+    monkeypatch.chdir(home / 'blue')
+    assert said('heron.md')[1] == said('../blue/heron.md')[1] == [named]
+    monkeypatch.chdir('/')
+    (box.tmp / 'blue').mkdir()
+    (box.tmp / 'blue' / 'heron.md').write_text('teal')  # in no repository
+    assert said(str(box.tmp / 'blue' / 'heron.md'))[0] == 0
+
+
+def test_a_name_is_not_shown_because_of_the_folders_before_it(box, private, said):
+    private('re:^hx')
+    box.write('hx-1.md', 'x\nhx')
+    box.write('..a/b.md', 'hx')
+    assert said(str(box.clone / 'hx-1.md'))[1] == ['the name of a file: list 1, line 2', '(a file with such a name):2: list 1, line 2']
+    assert said('..a/b.md')[1] == ['..a/b.md:1: list 1, line 2']
+
+
+def test_a_clone_that_is_behind_says_so(box, private, said):
+    private('heron')
+    refs = 'refs/heads/new %s refs/heads/new %s' % (box.commit('heron'), '0' * 40)
+    assert '`git fetch`' not in said('--push', 'origin', str(box.remote), given=refs)[2]
+    box.push('main')
+    box.sh('git', 'clone', '-q', str(box.remote), str(box.tmp / 'other'))
+    box.sh('git', '-C', str(box.tmp / 'other'), 'commit', '-q', '--allow-empty', '-m', 'theirs')
+    box.sh('git', '-C', str(box.tmp / 'other'), 'push', '-q', 'origin', 'HEAD:main')
+    code, out, err = said('--push', 'origin', str(box.remote), given=refs)
+    assert code == 1 and '`git fetch`' in err
+    box.sh('git', 'fetch', '-q', 'origin')
+    assert said('--push', 'origin', str(box.remote), given=refs)[0] == 0
+
+
+def test_many_places_in_one_long_line_are_one_finding(private):
+    search = leaks.Search([leaks.List(1, private('Blue Heron', 'teal'))])
+    text = 'x\n' + 'blue heron, teal; ' * 200_000 + '\nblue\nheron, blue heron\n'
+    assert [(line, term) for line, term, _ in search.hits(text)] == [
+        (2, 'list 1, line 2'), (3, 'list 1, line 2'), (4, 'list 1, line 2'), (2, 'list 1, line 3')]
+
+
 def test_the_example_in_the_guide_is_a_list(private):
     with open(ROOT + '/docs/leaks.md', encoding='utf-8') as f:
         example = f.read().partition('```text\n')[2].partition('```')[0]
@@ -297,7 +360,9 @@ def test_a_link_to_the_list_or_to_a_text_is_followed(box, private, said):
 def test_a_list_with_old_line_ends_and_a_pattern_for_the_start_of_a_line(private, said):
     path = private()
     path.write_bytes(b'# mine\rheron\rre:^hx')
-    assert [said('-', given=t)[0] for t in ('a heron', 'one\nhx', 'one hx')] == [1, 1, 0]
+    assert [said('-', given=t)[0] for t in ('a heron', 'one\nhx', 'one hx', '\ufeffhx', 'one\r\nhx', 'one\rhx')] == [1, 1, 0, 1, 1, 1]
+    path.write_text('re:^hx-1$')
+    assert said('-', given='one\r\nhx-1\r\n')[1] == ['the text:2: list 1, line 1']
 
 
 def test_the_list_that_is_named_closest_counts(box, private, said, monkeypatch):
