@@ -52,6 +52,15 @@ def test_without_the_wanted_branch_the_default_one_is_checked(world):
     assert kinds(world) == ['default-branch', 'file', 'file', 'file']
 
 
+def test_a_branch_whose_name_has_signs_of_an_address(world):
+    settings = {**audit.DEFAULTS, 'default_branch': 'fix/#1&2'}
+    world[BASE]['default_branch'] = 'fix/#1&2'
+    for path in [p for p in world if 'main' in p]:
+        world[path.replace('main', 'fix/%231%262')] = world.pop(path)
+    world[BASE + '/branches/fix/%231%262']['name'] = 'fix/#1&2'
+    assert audit.audit('acme/widgets', settings, world.get, NOW) == []
+
+
 def test_a_missing_licence_and_description(world):
     world[BASE]['description'] = None
     world[BASE + '/git/trees/main']['tree'].pop()
@@ -107,11 +116,17 @@ def test_a_repository_that_cannot_be_read_is_not_called_healthy(tmp_path, capsys
     assert 'NOT READ acme/widgets' in capsys.readouterr().out
 
 
-@pytest.mark.parametrize('text', ['repositories = ["acme/widgets"]\nstale_day = 3', 'stale_days = 3', 'repositories = ', None])
+REPOSITORIES = 'repositories = ["acme/widgets"]\n'
+
+
+@pytest.mark.parametrize('text', [
+    REPOSITORIES + 'stale_day = 3', 'stale_days = 3', 'repositories = ', None, 'repositories = "acme/widgets"', 'repositories = [1]',
+    REPOSITORIES + 'stale_days = "14"', REPOSITORIES + 'stale_days = true', REPOSITORIES + 'public_files = "README.md"',
+    REPOSITORIES + 'default_branch = 1', REPOSITORIES + '# \udcff'])
 def test_settings_that_cannot_be_used_are_no_finding(tmp_path, text, capsys):
     config = tmp_path / 'c.toml'
     if text:
-        config.write_text(text)
+        config.write_bytes(text.encode('utf-8', 'surrogateescape'))
     assert audit.main([str(config)], get=None) == audit.main([], get=None) == 2
     assert capsys.readouterr().err
 
@@ -130,3 +145,11 @@ def test_it_reads_through_gh_and_only_reads(box, tmp_path, capsys):
     assert {tuple(c[:1]) + tuple(c[2:]) for c in box.log('calls.jsonl')} == {('api',)}
     box.answer(BASE + '/rules/branches/main', 'down')  # no answer is not the same as nothing there
     assert audit.main([str(config)]) == 2
+
+
+def test_without_gh_nothing_is_called_healthy(tmp_path, monkeypatch, capsys):
+    config = tmp_path / 'c.toml'
+    config.write_text(REPOSITORIES)
+    monkeypatch.setenv('PATH', str(tmp_path))
+    assert audit.main([str(config)]) == 2
+    assert 'NOT READ acme/widgets: gh does not start' in capsys.readouterr().out
