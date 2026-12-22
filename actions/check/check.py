@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one kind of check on the files that git tracks: build, types, tests, lint, secrets or security.
+"""Run one kind of check on the files that git tracks: build, types, tests, lint, secrets, security or docs.
 
     check.py KIND
 
@@ -23,11 +23,15 @@ import tempfile
 import tomllib
 
 TOOLS = {'build': ['PyYAML==6.0.3'], 'types': ['mypy==2.5.0'], 'tests': ['pytest==9.1.1'],
-         'lint': ['ruff==0.17.8', 'actionlint-py==1.7.12.25'], 'secrets': [], 'security': ['bandit==1.9.4', 'zizmor==1.33.1']}
+         'lint': ['ruff==0.17.8', 'actionlint-py==1.7.12.25'], 'secrets': [], 'security': ['bandit==1.9.4', 'zizmor==1.33.1'],
+         'docs': ['PyYAML==6.0.3']}
 GITLEAKS = '8.30.1'
 GITLEAKS_FILES = {  # of that release, by machine, each with its SHA-256
     ('Linux', 'x86_64'): ('linux_x64', '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'),
     ('Linux', 'aarch64'): ('linux_arm64', 'e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080')}
+# The validators that the makers of the two formats publish, at a commit, with the SHA-256 of each
+FORMATS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../tools/formats.toml')
+MANIFEST = 'manifest.ai-xf.yaml'
 CODE = ('.py', '.sh', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.go', '.rs', '.java', '.kt', '.rb', '.c', '.cc', '.cpp', '.cs', '.swift')
 PYTHON = [sys.executable, '-m']
 
@@ -156,7 +160,56 @@ def security(files):
         [['zizmor', '--offline', '--min-severity', 'medium', *own_branches(), *flows]] if flows else [])
 
 
-KINDS = {f.__name__: f for f in (build, types, tests, lint, secrets, security)}
+def fetch(name):
+    """Download the validator of a format, and refuse one that is not the file whose SHA-256 was written down."""
+    with open(FORMATS, 'rb') as f:
+        entry = tomllib.load(f)[name]
+    path = entry['validator']
+    target = os.path.join(tempfile.mkdtemp(), os.path.basename(path))
+    subprocess.run(['curl', '-fsSL', '--retry', '3', '-o', target, 'https://raw.githubusercontent.com/' + path], check=True)
+    with open(target, 'rb') as f:
+        if hashlib.sha256(f.read()).hexdigest() != entry['sha256']:
+            sys.exit('%s is not the file that was expected.' % path)
+    return target
+
+
+def is_okf(path):
+    """Whether an index.md says that its folder is a bundle in the Open Knowledge Format."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        block = re.match(r'---\n(.*?)^---$', f.read(), re.S | re.M)
+    return bool(block and re.search(r'(?m)^okf_version\s*:', block.group(1)))
+
+
+def level(manifest):
+    """The level of AI-XF that a bundle claims for itself."""
+    import yaml
+    with open(manifest, encoding='utf-8') as f:
+        try:
+            claims = yaml.safe_load(f)
+        except yaml.YAMLError as e:
+            sys.exit('%s: %s' % (manifest, e))
+    claimed = claims.get('conformance', 2) if isinstance(claims, dict) else None
+    if claimed not in (0, 1, 2, 3):
+        sys.exit('%s: conformance is 0, 1, 2 or 3.' % manifest)
+    return str(claimed)
+
+
+def docs(files):
+    """Each folder of documentation keeps to the format that it says it has."""
+    okf = [os.path.dirname(f) or '.' for f in files if os.path.basename(f) == 'index.md' and is_okf(f)]
+    ai_xf = [f for f in files if os.path.basename(f) == MANIFEST]
+    okf += [folder for folder in (os.path.dirname(f) or '.' for f in ai_xf) if folder not in okf]
+    commands = []
+    if okf:
+        tool = fetch('okf')
+        commands += [[sys.executable, tool, folder] for folder in okf]
+    if ai_xf:
+        tool = fetch('ai-xf')
+        commands += [[sys.executable, tool, os.path.dirname(f) or '.', '--level', level(f)] for f in ai_xf]
+    return commands
+
+
+KINDS = {f.__name__: f for f in (build, types, tests, lint, secrets, security, docs)}
 
 
 def main():
