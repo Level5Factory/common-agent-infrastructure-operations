@@ -56,6 +56,7 @@ Every setting has a default that fits any repository. An organization keeps its 
 | `level` | `false` | Whether the branch must hold all of the branch that it goes into |
 | `spec` | none | Patterns of files that say what the software must do, for the reviewer |
 | `trusted` | none | Other repositories, as `owner/name`, whose default branch counts as reviewed |
+| `generated` | none | Patterns of files that a tool writes. The reviewer gets a length and the start of a checksum in place of each run of more than 80 letters and digits in them. Do not name files that run |
 | `hold_label` | `hold` | A label that keeps a pull request open |
 
 ## Good to know

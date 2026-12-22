@@ -25,6 +25,9 @@ inputs:
   trusted:
     description: Other repositories, as `owner/name`, one on each line, whose default branch counts as reviewed. When a change moves a submodule, an action or a reusable workflow to a commit there, or to that branch itself, the reviewer is told so and does not ask for its code. The token must be able to read them, as it can if they are public. The titles of commits there can show up in the review, so do not name a private one in a public repository.
     default: ""
+  generated:
+    description: "Files that a tool writes, one pattern on each line. `*` matches any text, `/` included. In them the reviewer gets the length and the start of a checksum in place of each run of more than 80 letters and digits. That makes a review cheaper, and lets a larger change fit into `max-tokens`. Do not name files that run."
+    default: ""
   token:
     description: A token that may read the repository and its issues, and write to pull requests.
     default: ${{ github.token }}
@@ -44,6 +47,7 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
         SPEC: ${{ inputs.spec }}
         TRUSTED: ${{ inputs.trusted }}
+        GENERATED: ${{ inputs.generated }}
         MODEL: ${{ inputs.model }}
         EFFORT: ${{ inputs.effort }}
         HAS_KEY: ${{ inputs.claude-code-oauth-token != '' || inputs.anthropic-api-key != '' }}

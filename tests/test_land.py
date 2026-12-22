@@ -393,6 +393,20 @@ def test_the_reviewer_gets_all_rules_and_the_spec_wherever_this_runs(repo, monke
                                          'main is the default branch of example/shared'))
 
 
+def test_what_only_a_program_can_read_is_left_out_as_the_settings_say_and_still_counts(repo):
+    generated = settings(repo, 'generated = ["notes/*"]')
+    repo.push([('notes/a.json', 'x1' * 41 + '\n')])
+    path = repo('start', *generated).split()[-1]
+    said = open(os.path.join(os.path.dirname(path), 'review.md')).read()
+    assert '\n+[82 characters, ' in said and '- notes/a.json\n' in said and 'x1' * 41 not in said
+    with open(path, 'w') as f:
+        json.dump({**FINE, 'verdict': 'changes'}, f)
+    repo('finish', path, *generated, fails=True)
+    assert 'was reviewed already' in repo('start', *generated, fails=True)
+    repo.push([('notes/a.json', 'y1' * 41 + '\n')])
+    assert 'review.md' in repo('start', *generated)
+
+
 @pytest.mark.parametrize('text', ['colour = "red"', 'max_lines = "many"', 'method = "push"', 'method ='])
 def test_settings_that_make_no_sense_stop_it(repo, text):
     assert re.search('unknown or of the wrong kind|to one of these|cannot be read', repo('start', *settings(repo, text), fails=True))

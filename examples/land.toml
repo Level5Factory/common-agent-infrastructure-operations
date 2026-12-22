@@ -9,4 +9,5 @@ level = false
 workflow = "review-and-merge.yml"           # the workflow that reviews first, if the repository has one
 spec = ["docs/spec/*.md"]                   # unless set: none
 trusted = ["your-org/shared"]               # unless set: none
+generated = ["*openwiki/.claims/*"]         # unless set: none
 hold_label = "hold"
