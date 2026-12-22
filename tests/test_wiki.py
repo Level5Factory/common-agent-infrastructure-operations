@@ -396,13 +396,18 @@ def test_a_wiki_from_somebody_else_shows_no_file_that_is_not_in_the_repository(w
     path = path.format(outside=outside)
     as_link = outside if path == 'link' else 'a\n' if path == 'was.txt' else 'password\n'
     wiki.box.write('openwiki/.claims/parts/stock.json', json.dumps({'claims': [
-        {'id': 'claim_' + name, 'statement': 'Look.', 'evidence': [{'resource': 'repo://' + path + end, 'version': 'repo-lines-v1:sha256:%s:e30' % hashlib.sha256(
-            as_link.encode()).hexdigest()}]} for name, end in (('f', '#L1'), ('g', ''))]}))
-    assert 'password' not in wiki('due', '0') + wiki('proof')
-    os.symlink(outside, 'openwiki/parts/more.md')
-    for command in (['proof'], ['update', '-']):
-        with pytest.raises(SystemExit, match='more.md is a link'):
-            wiki(*command, given={'retracted': ['cf', 'cg']})
+        {'id': 'claim_f%d' % n, 'statement': 'Look.', 'evidence': [{'resource': 'repo://' + where, 'version': 'repo-lines-v1:sha256:%s:e30' % hashlib.sha256(
+            noted.encode()).hexdigest()}]} for n, (where, noted) in enumerate([
+                (path + '#L1', as_link), (path, as_link), (path + '#L1', ''), (path + '#L2', ''), ('shop.py#L99', ''), ('shop.py#L0', ''), ('shop.py#L3-L2', '')])]}))
+    said = wiki('due', '0') + wiki('proof')
+    assert 'password' not in said and said.count('(not found)') == 7 and '\n## ' + path not in said
+    for link in ('parts/more.md', 'more', '.page-manifest.json', '.claims/orders.json'):
+        wiki.box.sh('rm', '-f', 'openwiki/' + link)
+        os.symlink(os.path.dirname(outside) if link == 'more' else outside, 'openwiki/' + link)
+        for command in (['due'], ['proof'], ['update', '-']):
+            with pytest.raises(SystemExit, match='%s is a link' % link):
+                wiki(*command, given={})
+        os.remove('openwiki/' + link)
 
 
 @pytest.mark.parametrize('old, new, changed, now', [

@@ -349,26 +349,19 @@ def finished(wiki):
 
 
 def files_in(wiki):
-    return [os.path.join(top, name) for top, _, names in os.walk(wiki) for name in names]
+    """The files of a wiki, and the links in it that lead to a folder, but not what is behind these."""
+    return [os.path.join(top, name) for top, folders, names in os.walk(wiki)
+            for name in names + [f for f in folders if os.path.islink(os.path.join(top, f))]]
 
 
-def own(path):
+def in_checkout(path):
     """Whether this is a file of the checkout itself.  A wiki can come from somebody else, and a link in it can lead to any file."""
     return os.path.realpath(path) == os.path.join(os.path.realpath('.'), path)
 
 
-def found(wiki, pattern):
-    """The files of a wiki that match, none of which may be a link."""
-    paths = sorted(glob.glob(glob.escape(wiki) + '/' + pattern, recursive=True))
-    for path in paths:
-        if not own(path):
-            raise Failed('%s is a link, or in a folder that is one, so it is not read.' % path)
-    return paths
-
-
 def pages_in(wiki):
     """The pages that say something: not the lists of pages, and not the instructions for the wiki."""
-    return [path for path in found(wiki, '**/*.md') if os.path.basename(path) not in ('index.md', 'INSTRUCTIONS.md')]
+    return [path for path in sorted(files_in(wiki)) if path.endswith('.md') and os.path.basename(path) not in ('index.md', 'INSTRUCTIONS.md')]
 
 
 def lines_of(text):
@@ -391,7 +384,7 @@ def at(commit, path):
 def claims_in(wiki, commit=None):
     """The statements of the wiki by their id, each with its page, as they are now or were in a commit."""
     top = wiki + '/.claims/'
-    names = git('ls-tree', '-r', '-z', '--name-only', commit, '--', top).split('\0') if commit else found(wiki, '.claims/**/*.json')
+    names = git('ls-tree', '-r', '-z', '--name-only', commit, '--', top).split('\0') if commit else sorted(files_in(top))
     return {claim['id']: {**claim, 'page': wiki + '/' + name[len(top):-len('.json')] + '.md'} for name in names if name
             for claim in json.loads((at(commit, name) if commit else content(name)) or '{}').get('claims', [])}
 
@@ -422,17 +415,22 @@ class Cited:
     """Lines of code that a statement rests on, looked up in the code as it is now."""
 
     def __init__(self, evidence, commits, files):
-        """The commits are those in which the lines may have been where the evidence says.  Nothing is read but these files."""
+        """The commits are those in which the lines may have been where the evidence says.  Nothing is read but these files, and
+        whoever prints a line takes it from `lines`."""
         cited, known = CITED.fullmatch(evidence['resource']), LINES.fullmatch(evidence.get('version', ''))
         self.before = urllib.parse.unquote(evidence['resource'].removeprefix('repo://'))
-        self.path, self.changed, self.now, self.said = self.before.split('#L')[0], True, None, ''
+        self.path, self.changed, self.now, self.said, self.lines = self.before.split('#L')[0], True, None, '', []
         if not cited or not known:  # a whole file, or something that this does not understand
             return
         first, last = int(cited[2]) - 1, int(cited[3] or cited[2])
         self.before, count = '%s#L%d-L%d' % (self.path, first + 1, last), last - first
-        lines = lines_of(content(self.path) if self.path in files and own(self.path) else '')
+        if self.path not in files or not in_checkout(self.path) or not 0 <= first < last:
+            return
+        lines = self.lines = lines_of(content(self.path))
 
         def as_noted(lines):  # OpenWiki sees one sign in place of any that is no UTF-8
+            if last > len(lines):
+                return False
             text = ''.join(lines[first:last]).encode('utf-8', 'surrogateescape').decode('utf-8', 'replace')
             return hashlib.sha256(text.encode('utf-8')).hexdigest() == known[1]
         if as_noted(lines):
@@ -636,16 +634,16 @@ def proof(wiki, since):
             fresh.append('- %s [%s]\n' % (claim['statement'], ', '.join(map(str, where))))
             for c in where:
                 if c.now:
-                    code.setdefault(c.path, set()).update(range(*c.now))
+                    code.setdefault(c.path, {}).update((n, c.lines[n]) for n in range(*c.now))
         if fresh:
             said += ['\n## %s\n' % page, *fresh]
     if not said:
         return 'Nothing in the wiki is new since %s.\n' % since
-    for path, numbers in sorted(code.items()):
-        lines, last = lines_of(content(path)), -1
+    for path, lines in sorted(code.items()):
+        last = -1
         said.append('\n## %s\n' % path)
-        for n in sorted(numbers):
-            said += (['...\n'] if n != last + 1 else []) + ['%d %s\n' % (n + 1, lines[n].rstrip('\n'))]
+        for n, line in sorted(lines.items()):
+            said += (['...\n'] if n != last + 1 else []) + ['%d %s\n' % (n + 1, line.rstrip('\n'))]
             last = n
     return ''.join([PROOF, *said])
 
@@ -734,6 +732,9 @@ def main(argv, server=('npx', '-y', OPENWIKI, 'mcp', '--host', AGENT)):
             raise Failed('%s is not a folder of this repository.' % level)
         if command in ('due', 'update', 'proof') and not os.path.isfile(folder(level) + '/.last-update.json'):
             raise Failed('There is no wiki here yet. Start with `begin`, as docs/documentation.md says.')
+        for path in files_in(folder(level)) if command in ('due', 'update', 'proof') else []:
+            if not in_checkout(path):
+                raise Failed('%s is a link, or in a folder that is one, so nothing is read here.' % path)
         if command == 'due':
             if args and not args[0].isdecimal():
                 raise Failed('`due` takes a number of days, not %s.' % args[0])
