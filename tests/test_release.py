@@ -82,6 +82,18 @@ def test_a_change_must_raise_the_version(repo, capsys):
     assert repo.check() == 0
 
 
+def test_build_metadata_is_ignored(repo, capsys):
+    repo.publish()
+    repo.change({'app/VERSION': '1.0.0+7\n', 'app/CHANGELOG.md': '## 1.0.0\n\nThe app moved.\n'})
+    assert repo.check() == 0
+    repo.merge()
+    assert repo.publish() == 0
+    assert 'app/v1.0.0' in repo.tags()
+    repo.change({'app/VERSION': '1.0.0+8\n'})
+    assert repo.check() == 1
+    assert 'the version is still 1.0.0' in capsys.readouterr().out
+
+
 def test_what_needs_no_version(repo):
     repo.change({'lib/notes/idea.md': 'x', 'README.md': 'more'})
     assert repo.check() == 0

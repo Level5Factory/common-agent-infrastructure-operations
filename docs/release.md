@@ -17,7 +17,7 @@ The rule is that the default branch holds only finished work. A pull request tha
 | `tag` | yes | The line's name. Its releases are tagged `<tag>/v<x.y.z>`. |
 | `title` | yes | The name shown on the release |
 | `paths` | yes | The files the line owns. A folder ends in `/`. The closest match owns a file. |
-| `version` | yes | A file that holds only `x.y.z`, or a `pyproject.toml` |
+| `version` | yes | A file that holds only `x.y.z`, or a `pyproject.toml`. Build metadata, as in `1.2.0+7`, is allowed and ignored. |
 | `changelog` | yes | A file with a section `## x.y.z` for each version. The section becomes the release's text. |
 | `package_version` | | A Python file whose `__version__` must agree |
 | `requires` | | Lines this one needs, such as `["library 1.2.0"]`. They are released first. |

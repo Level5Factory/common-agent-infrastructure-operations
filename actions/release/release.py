@@ -22,7 +22,7 @@ import tempfile
 import tomllib
 import urllib.parse
 
-VERSION_RE = re.compile(r'(\d+)\.(\d+)\.(\d+)')
+VERSION_RE = re.compile(r'(\d+)\.(\d+)\.(\d+)(?:\+[0-9A-Za-z.-]+)?')        # what follows a + is build metadata: ignored
 TAG_RE = re.compile(r'[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*')
 REQUIRED = {'tag': str, 'title': str, 'paths': list, 'version': str, 'changelog': str}
 OPTIONAL = {'package_version': str, 'requires': list, 'unversioned': list, 'setup': str, 'check': str, 'prepare': str,
