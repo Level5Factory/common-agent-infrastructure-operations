@@ -159,6 +159,8 @@ def ask_all(who, jobs, same, limit):
 def keep(repo, job, answer, commit, private):
     """Write what was found into the issue of the question."""
     text, issue = report(answer, commit, private) + '\n\n', job['issue']
+    if not private and not review.fit(text):
+        text = 'It found %d things in %s. They are not shown, because they were not cleared for the public.\n\n' % (len(answer['findings']), commit[:10])
     # also when nothing was found, because the issue says which commit was read.  Until it is all done, the mark fits no reading
     issue = issue or hosting.ask('repos/%s/issues' % repo, title=job['title'], body=text + MARK % (commit, 'unfinished'), labels=[job['label']])
     hosting.ask('repos/%s/issues/%d' % (repo, issue['number']), 'PATCH', body=text + job['mark'], state='open' if answer['findings'] else 'closed')

@@ -234,6 +234,15 @@ def test_many_places_in_one_long_line_are_one_finding(private):
         (2, 'list 1, line 2'), (3, 'list 1, line 2'), (4, 'list 1, line 2'), (2, 'list 1, line 3')]
 
 
+@pytest.mark.parametrize('text, found', [
+    ('see Blue\u200b Heron', 'list 1, line 2'), ('nothing at all, about desk-something-very-long-indeed', ''), ('-----BEGIN RSA PRIVATE KEY-----', 'keys and tokens, line 2'),
+    ('github_pat_' + 'a1' * 30, 'keys and tokens, line 3'), ('sk-ant-api03-' + 'a1' * 20, 'keys and tokens, line 4'), ('AKIA' + 'A1' * 8, 'keys and tokens, line 5'),
+    ('AIza' + 'a1' * 18, 'keys and tokens, line 6'), ('xoxb-' + '1' * 12, 'keys and tokens, line 7'), ('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.x', 'keys and tokens, line 8'),
+    ('https://ann:correcthorse@db.example/x', 'keys and tokens, line 9'), ('https://ann@db.example/x and ann:b@c', '')])
+def test_a_text_that_is_about_to_be_published(private, text, found):
+    assert leaks.unfit('It says\n' + text, [leaks.List(1, private('Blue Heron'))]) == (['the text:2: ' + found] if found else [])
+
+
 def test_the_example_in_the_guide_is_a_list(private):
     with open(ROOT + '/docs/leaks.md', encoding='utf-8') as f:
         example = f.read().partition('```text\n')[2].partition('```')[0]

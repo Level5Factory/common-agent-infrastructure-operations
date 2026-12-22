@@ -58,6 +58,16 @@ Where a change touches what runs checks, pins packages or tells agents how to wo
 
 It goes through eight areas one after the other: correctness, corner cases, tests, security, secrecy, rules, performance and quality. Each finding names its area. The review also lists what it could not judge from what it saw.
 
+## What a review may say in public
+
+The reviewer sees titles of commits, issues and pull requests, and a model can also write what nobody expected. So in a public repository the [leak guard](leaks.md) searches each review before it is posted, and before it gets into the log.
+
+- **Name your private terms** in a secret with the name `PRIVATE_TERMS`, in the [form of the guard's list](leaks.md#set-it-up). For an organisation, one secret for all its public repositories is enough. Without it, the guard only looks for keys and tokens, and the run says so.
+- **If it finds something, only the verdict is posted.** The same happens if the guard could not check. The verdict counts as always. Neither the review nor the log says what was found, because that would be the leak.
+- **To learn what such a review asks for**, have the commit [reviewed in a session](land.md). There the agent reads the whole review, and what the guard found in it.
+
+GitHub keeps no copy of a review that was held back.
+
 ## Settings
 
 Set these under `with:` in the workflow.
@@ -76,6 +86,7 @@ Set these under `with:` in the workflow.
 | `review` | `spec` | none | Files that say what the software must do, one pattern on each line |
 | `review` | `rules` | none | More files with rules for working in the repository, one pattern on each line. `careful-model` is for a change to one of them too |
 | `review` | `trusted` | none | Other repositories, as `owner/name`, one on each line, whose default branch counts as reviewed |
+| `review` | `private-terms` | none | Words that must not become public, from a secret, for [the leak guard](#what-a-review-may-say-in-public) |
 | `review` | `generated` | none | Files that a tool writes, one pattern on each line. [The reviewer gets them shorter](#what-a-review-costs) |
 | `merge` | `method` | the only one that the repository allows | `squash`, `merge` or `rebase` |
 | `merge` | `checks` | none | The check that covers each kind, as `kind: name`, one on each line. The name is the one that GitHub shows. For a commit status, which tools outside GitHub Actions often set, write `kind: status:name` |

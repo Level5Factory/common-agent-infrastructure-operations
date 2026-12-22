@@ -26,7 +26,7 @@ def repo(box, capsys, monkeypatch):
                 'body': 'Closes #7', 'additions': 1, 'deletions': 1}
     box.reviews = []
     monkeypatch.setattr(sys.modules['merge'], 'reverted', lambda *args: [])
-    box.answer('repos/Example/project', {'full_name': 'example/project', 'allow_squash_merge': True, 'allow_merge_commit': False, 'allow_rebase_merge': False})
+    box.answer('repos/Example/project', {'full_name': 'example/project', 'private': False, 'allow_squash_merge': True, 'allow_merge_commit': False, 'allow_rebase_merge': False})
     box.answer(R + '/issues/5', {'title': 'Greet', 'body': 'Closes #7'})
     box.answer(R + '/issues/7', {'title': 'Say hello', 'body': 'Twice.'})
     box.answer(R + '/collaborators/ann/permission', {'permission': 'admin'})
@@ -86,6 +86,52 @@ def repo(box, capsys, monkeypatch):
     run.box, run.push, run.posts, run.review = box, push, posts, review
     run.merges = lambda: [c for c in box.log('calls.jsonl') if R + '/pulls/5/merge' in c]
     return run
+
+
+@pytest.fixture
+def private(repo, monkeypatch):
+    """A list of private terms on this computer."""
+    (repo.box.tmp / 'terms.txt').write_text('Blue Heron\n')
+    monkeypatch.setenv('LEAKS_LISTS', str(repo.box.tmp / 'terms.txt'))
+
+
+@pytest.mark.parametrize('verdict', ['approve', 'changes'])
+def test_a_review_that_is_not_fit_for_the_public_stays_in_the_session(repo, private, verdict):
+    path = repo.review({**FINE, 'verdict': verdict, 'summary': 'It names blue-heron.'})
+    said = repo('finish', path, fails=verdict == 'changes')
+    (post,) = repo.posts()
+    assert 'heron' not in post and 'not cleared for the public' in post and '<!-- land: %s ' % verdict in post
+    assert bool(repo.merges()) == (verdict == 'approve') and (verdict == 'changes' or 'It names blue-heron.' in said and 'because of this: the text:1: list 1, line 1\n' in said)
+    repo.push([('a.txt', 'three\n')])
+    repo.box.answer('repos/Example/project', {'full_name': 'example/project', 'private': True, 'allow_squash_merge': True})
+    repo('finish', repo.review({**FINE, 'summary': 'It names blue-heron.'}))
+    assert 'It names blue-heron.' in repo.posts()[1]
+
+
+def test_without_a_list_it_looks_for_keys_and_says_so(repo, monkeypatch, capsys):
+    monkeypatch.setattr(land.leaks, 'lists', lambda given, needed: [])
+    assert 'Merged' in repo('finish', repo.review({**FINE, 'summary': 'It holds ghp_%s.' % ('a1' * 18)}))
+    assert 'ghp_' not in repo.posts()[0]
+
+
+def test_the_commit_message_is_searched_too(repo, private):
+    path = repo.review(FINE)
+    (repo.box.tmp / 'message').write_text('Greet\n\nFor BlueHeron.')
+    said = repo('finish', path, '--message', str(repo.box.tmp / 'message'), fails=True)
+    assert 'may not: the text:3: list 1, line 1' in said and not repo.posts() and not repo.merges()
+
+
+def test_a_list_that_cannot_be_read_clears_nothing(repo, monkeypatch):
+    monkeypatch.setenv('LEAKS_LISTS', str(repo.box.tmp / 'gone.txt'))
+    assert 'it could not be checked' in repo('finish', repo.review(FINE)) and 'not cleared for the public' in repo.posts()[0]
+
+
+def test_where_the_reasons_of_a_refusal_are_hidden_a_session_may_review_again(repo):
+    repo.push([('a.txt', 'three\n')], workflow='failure')
+    by_workflow(repo, 'changes')
+    repo.box.reviews[0]['body'] = repo.box.reviews[0]['body'].replace('-->', 'hidden -->')
+    assert 'No review of' in repo('finish', fails=True)
+    assert 'Merged' in repo('finish', repo.review(FINE))
 
 
 def code(said):
@@ -607,7 +653,7 @@ def test_the_example_holds_every_setting():
 
 
 def test_without_a_method_the_repository_decides_unless_it_allows_several(repo):
-    repo.box.answer('repos/Example/project', {'full_name': 'example/project', 'allow_squash_merge': True, 'allow_merge_commit': True})
+    repo.box.answer('repos/Example/project', {'full_name': 'example/project', 'private': False, 'allow_squash_merge': True, 'allow_merge_commit': True})
     assert 'Set `method` to say how to merge' in repo('start', fails=True)
     path = repo('start', *settings(repo, 'method = "merge"')).split()[-1]
     open(path, 'w').write(json.dumps(FINE))

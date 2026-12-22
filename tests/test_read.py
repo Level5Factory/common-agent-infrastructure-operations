@@ -72,6 +72,16 @@ def test_a_long_answer_fits_into_an_issue(read):
     assert len(text) < 65536 and '\n- 5 more' in text and rd.MARK[:20] in text
 
 
+def test_what_is_not_fit_for_the_public_is_not_shown(read, monkeypatch):
+    monkeypatch.setenv('PRIVATE_TERMS', '# private\nBlue Heron\n')
+    said = read({**FAULT, 'text': 'It greets the blue heron.'}, FAULT)
+    (done,) = read.wrote(R + '/issues/9')
+    assert done['state'] == 'open' and done['body'].startswith('It found 2 things in ') and 'heron' not in said + str(read.wrote()) + done['body']
+    read.box.answer(R, {'private': True})
+    read({**FAULT, 'text': 'It greets the blue heron.'})
+    assert 'blue heron' in read.wrote(R + '/issues/9')[-1]['body']
+
+
 def test_a_clean_repository_is_not_read_twice_either(read):
     assert '0 findings' in read()
     assert read.wrote()[0]['labels[]'] == 'reading-bugs' and read.wrote(R + '/issues/9')[0]['state'] == 'closed'

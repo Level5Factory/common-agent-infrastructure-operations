@@ -26,8 +26,9 @@ import tempfile
 import tomllib
 import urllib.parse
 
-for near in (('actions', 'merge'), ('actions', 'review'), ('hosts',)):
+for near in (('actions', 'merge'), ('actions', 'review'), ('hosts',), ('tools',)):
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', *near))
+import leaks  # noqa: E402
 import merge  # noqa: E402
 import review  # noqa: E402
 from hosting import Missing, ask, every  # noqa: E402
@@ -116,7 +117,9 @@ def left_undone(repo, pull, workflow, parts):
         if (posted['user'] or {}).get('login') != review.BOT or len(words) < 2:
             continue
         verdict, _, *names = words
-        if verdict == 'changes' and stands(names[0] if names else '', posted['commit_id'], parts, commit):
+        hidden = names[-1:] == [review.HIDDEN]
+        names = names[:-1] if hidden else names
+        if verdict == 'changes' and not hidden and stands(names[0] if names else '', posted['commit_id'], parts, commit):
             raise Leave('A workflow has refused exactly this: %s. Mend what it found, or say in the description why that is wrong or what is different now.' % posted['html_url'])
         # another description or other rules need another review, and an older version of the action does not say what it read
         read = names == [review.name_of(parts), review.held_to(parts, pull['base']['ref'])]
@@ -250,7 +253,20 @@ def start(repo, pull, settings, options):
           'Then run: land.py finish %d %s' % (model, path, number, answer))
 
 
-def post(repo, pull, path, digest, parts):
+def unfit(text, private):
+    """What keeps a text out of the repository, unless that is private.  It is said only here: a session is private, and the pull request is not."""
+    if private:
+        return []
+    try:
+        known = leaks.lists([], needed=False)
+        if not known:
+            print('No list of private terms is set up here, so the text is only searched for keys and tokens. See docs/leaks.md.', file=sys.stderr)
+        return leaks.unfit(text, known)
+    except Exception as e:  # whatever it is, nothing goes out unchecked
+        return ['it could not be checked: %s' % e]
+
+
+def post(repo, pull, path, digest, parts, private):
     """Put the answer on the pull request.  Raise Leave if it does not approve."""
     try:
         with open(os.path.join(os.path.dirname(path), 'about.json'), encoding='utf-8') as f:
@@ -269,27 +285,34 @@ def post(repo, pull, path, digest, parts):
     if about['digest'] != digest:
         raise Leave(CHANGED)
     not_yet(repo, pull, digest, parts)
+    print(text)
+    why = unfit(text, private)
+    if why:
+        print('Only the verdict is posted, because of this: %s' % '; '.join(why))
+        text = review.comment('approve' if approved else 'changes', None)
     mark = '<!-- %s: %s -->' % (OURS, ' '.join(['approve' if approved else 'changes', digest, review.name_of(parts), about['commit']]))
     ask('repos/%s/pulls/%d/reviews' % (repo, pull['number']), event='COMMENT', commit_id=about['commit'],
         body='%s\n\n_Reviewed by an AI agent._\n\n%s' % (text, mark))
-    print(text)
 
 
-def finish(repo, pull, settings, options):
-    number, commit = pull['number'], pull['head']['sha']
+def finish(repo, pull, settings, options, private):
+    number, commit, message = pull['number'], pull['head']['sha'], {}
+    if options.message:
+        with open(options.message, encoding='utf-8') as f:
+            whole = f.read()
+        why = unfit(whole, private)
+        if why:
+            raise Leave('The commit message would become public, and may not: %s' % '; '.join(why))
+        title, _, text = whole.strip().partition('\n')
+        message = {'commit_title': title, 'commit_message': text.strip()}
     parts, digest, ends = material(repo, pull, settings)
     if options.answer:
-        post(repo, pull, options.answer, digest, parts)
+        post(repo, pull, options.answer, digest, parts, private)
     ready(repo, pull, settings, options, parts, digest, ends)
     parts, again, ends = material(repo, pull, settings)  # because that may have waited
     if again != digest:
         raise Leave(CHANGED)
     counts(repo, pull, parts, digest, standing(repo, pull, settings, parts, ends)[1])
-    message = {}
-    if options.message:
-        with open(options.message, encoding='utf-8') as f:
-            title, _, text = f.read().strip().partition('\n')
-        message = {'commit_title': title, 'commit_message': text.strip()}
     done = ask('repos/%s/pulls/%d/merge' % (repo, number), 'PUT', sha=commit, merge_method=settings['method'], **message)
     print('Merged as %s.' % done['sha'])
 
@@ -314,7 +337,10 @@ def main(argv=None):
         base = 'refs/remotes/origin/' + pull['base']['ref']
         git('fetch', '-q', '--no-tags', 'origin', '+refs/heads/%s:%s' % (pull['base']['ref'], base))  # and not a tag of that name
         settings = read_settings(options.settings, about, base)
-        (start if options.step == 'start' else finish)(repo, pull, settings, options)
+        if options.step == 'start':
+            start(repo, pull, settings, options)
+        else:
+            finish(repo, pull, settings, options, about['private'])
     except (Leave, OSError) as e:
         print(e, file=sys.stderr)
         return 1

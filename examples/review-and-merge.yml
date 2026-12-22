@@ -58,6 +58,7 @@ jobs:
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           vendor: claude # whose key the next line gives
           api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          private-terms: ${{ secrets.PRIVATE_TERMS }} # what must not become public: docs/leaks.md
 
   merge:
     needs: review

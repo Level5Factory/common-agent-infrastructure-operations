@@ -12,6 +12,7 @@ A review on GitHub is none of the three, because it comes after the push.
 
 - Files and their names, commit messages, authors, and the names of branches and tags.
 - Issues, pull requests, reviews, comments, releases and wikis, with their titles.
+- What a workflow writes by itself, such as a review by a model. Nobody can read that first, so there [the guard alone decides](review-and-merge.md#what-a-review-may-say-in-public).
 - What a workflow prints. In a public repository [everybody can see the logs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility). So before you push a workflow, or a script that one runs, ask what it could print.
 
 When in doubt, it is private. What is public already, such as a quote from the same repository, needs no second check.
