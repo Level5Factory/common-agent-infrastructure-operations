@@ -35,10 +35,12 @@ def said(capsys, monkeypatch):
 
 
 @pytest.mark.parametrize('text, found', [
-    ('about Blue Heron today', True), ('BLUE\nheron', True), ('blue_heron.py', False), ('see blue  heron_v2', True), ('(blue heron)', True),
-    ('blue herons', False), ('trueblue heron', False), ('ticket HX-12', True), ('hx-', False), ('', False)])
+    ('about Blue Heron today', True), ('BLUE\nheron', True), ('blue_heron.py', True), ('see blue  heron_v2', True), ('(blue heron)', True),
+    ('blue-heron', True), ('BlueHeron()', True), ('# blue\n# heron', True), ('blue herons', False), ('trueblue heron', False),
+    ('ticket HX-12', True), ('hx-', False), ('ann@acme.example', True), ('acme.example', False), ('db.acme.internal', True),
+    ('db.acme.internals', False), ('K-7', True), ('desk-7', False), ('', False)])
 def test_a_term_is_found_as_a_word_and_a_pattern_as_it_is(private, said, text, found):
-    private('Blue Heron', r're:\bhx-\d+')
+    private('Blue Heron', r'RE:\bhx-\d+', '@acme.example', '.acme.internal', 'k-')
     code, out, _ = said('-', given=text)
     assert (code, bool(out)) == ((1, True) if found else (0, False))
 
@@ -73,22 +75,34 @@ def test_history_holds_what_was_removed_again(box, private, said):
     assert (code, out) == (1, ['a.txt:3 in commit %s: list 1, line 2' % bad[:12]])  # adding it counts, and removing it does not
 
 
-@pytest.mark.parametrize('form', ['off', 'first-parent', 'combined', 'dense-combined', 'separate', 'remerge'])
-def test_a_merge_is_read_whatever_form_the_user_sets_for_it(box, private, said, form):
+@pytest.mark.parametrize('settings', [
+    ('diff.noprefix=true', 'color.ui=always', 'log.showSignature=true'), ('log.showRoot=false', 'diff.renames=copies'), ('log.diffMerges=first-parent',),
+    ('log.diffMerges=combined',), ('diff.interHunkContext=9', 'diff.suppressBlankEmpty=true', 'diff.context=5'), ('core.quotePath=true',)])
+def test_no_setting_of_the_user_hides_anything(box, private, said, settings):
     private('heron')
-    box.sh('git', 'config', 'log.diffMerges', form)
-    merge = merged(box, **{'a.txt': 'one\na heron\n'})
-    assert said('--history')[:2] == (1, ['a.txt:2 in commit %s: list 1, line 2' % merge[:12]])
-
-
-@pytest.mark.parametrize('setting', ['diff.noprefix=true', 'log.showRoot=false', 'color.ui=always', 'diff.mnemonicPrefix=true', 'diff.context=5',
-                                     'diff.renames=copies', 'log.showSignature=true', 'diff.interHunkContext=9'])
-def test_a_setting_of_the_user_hides_nothing(box, private, said, setting):
-    private('heron')
-    box.sh('git', 'config', *setting.split('='))
-    first = box.commit('start', **{'a b/c.txt': 'heron\n', 'data.bin': 'x\0heron\0', '.gitattributes': '*.bin binary\n'})
+    for one in settings:
+        box.sh('git', 'config', *one.split('='))
+    first = box.commit('start', **{'a b/\u00e9 "c".txt': 'heron\n', 'data.bin': 'x\0heron\0', '.gitattributes': '*.bin binary\n', 'a.txt': 'one\n\nthree\n'})
+    second = box.commit('more', **{'a.txt': 'a heron\n\n3\n', 'b.txt': 'fine\n'})
+    merge = merged(box, **{'a.txt': 'one\nthe heron\n'})
     code, out, _ = said('--history')
-    assert code == 1 and sorted(out) == ['%s:1 in commit %s: list 1, line 2' % (f, first[:12]) for f in ('a b/c.txt', 'data.bin')]
+    assert code == 1 and sorted(out) == sorted('%s in commit %s: list 1, line 2' % (place, commit[:12]) for place, commit in [
+        ('a b/\u00e9 "c".txt:1', first), ('data.bin:1', first), ('a.txt:1', second), ('a.txt:2', merge)])
+
+
+def test_a_term_over_two_lines_counts_though_one_was_there(box, private, said):
+    private('Blue Heron')
+    box.commit('start', **{'a.txt': 'x\nBlue\nend\n'})
+    bad = box.commit('more', **{'a.txt': 'x\nBlue\nheron\nend\n'})
+    box.commit('and more', **{'a.txt': 'new\nx\nBlue\nheron\nend\n'})
+    assert said('--history')[1] == ['a.txt:2 in commit %s: list 1, line 2' % bad[:12]]
+
+
+def test_other_encodings(box, private, said):
+    private('Gr\u00f6\u00dfe')
+    for coding in ('utf-8', 'latin-1', 'utf-16'):
+        (box.clone / coding).write_bytes('die\nGr\u00f6\u00dfe'.encode(coding))
+    assert sorted(said('.')[1]) == ['%s:2: list 1, line 2' % c for c in ('latin-1', 'utf-16', 'utf-8')]
 
 
 def merged(box, **files):
@@ -183,7 +197,8 @@ def test_only_the_destination_says_what_it_has(box, private, said):
     refs = 'refs/heads/main %s refs/heads/main %s' % (commit, '0' * 40)
     assert said('--push', 'origin', str(box.tmp / 'public.git'), given=refs)[0] == 1
     assert said('--push', 'origin', str(box.remote), given=refs)[0] == 0
-    assert said('--push', 'origin', str(box.tmp / 'gone.git'), given=refs)[0] == 2
+    code, _, err = said('--push', 'origin', str(box.tmp / 'gone-heron.git'), given=refs)
+    assert code == 2 and 'heron' not in err
 
 
 def test_a_tag_on_something_else_than_a_commit_does_not_pass(box, private):
@@ -205,10 +220,11 @@ def test_history_has_the_names_and_the_tags_too(box, private, said):
 
 
 def test_a_list_does_not_hold_for_its_own_private_repositories(box, private, said, monkeypatch):
-    private('heron', 'private: acme/tools-internal')
+    private('heron', 'private: acme/tools-internal', 'Private:git.example/acme/app')
     refs = 'refs/heads/main %s refs/heads/main %s' % (box.commit('heron'), '0' * 40)
     monkeypatch.setattr(leaks, 'git', lambda *a, ask=leaks.git, **k: b'' if a[0] == 'ls-remote' else ask(*a, **k))
     for url, code in [('https://github.com/acme/tools-internal.git', 0), ('git@github.com:Acme/tools-internal', 0),
+                      ('ssh://git@git.example/acme/app', 0), ('git@git.example:acme/app.git', 0), ('https://github.com/acme/app', 1),
                       ('https://github.com/acme/tools', 1), ('https://github.com/other/tools-internal', 1), ('', 1)]:
         assert said('--push', 'origin', url, given=refs)[0] == code
     private('heron', name='second.txt')  # another list still holds there

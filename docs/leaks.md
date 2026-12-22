@@ -7,7 +7,7 @@ Stops private terms before they reach a repository or a page that others can rea
 1. Write the list, and keep it in a private repository or outside of any:
 
    ```text
-   # one term on each line, found as a whole word; capitals don't matter
+   # one term on each line; capitals don't matter
    Blue Heron
    acme/shared-internal
    re:\bhx-\d+
@@ -16,12 +16,14 @@ Stops private terms before they reach a repository or a page that others can rea
    private:acme/shared-internal
    ```
 
+   `Blue Heron` is also found as `blue-heron` and `BlueHeron`, but not inside a longer word, such as `blue herons`. A line can also start with one of these:
+
    | Line starts with | What it means |
    | --- | --- |
    | `re:` | A regular expression, found anywhere |
    | `zone:` | Commits may carry only the time zones named this way |
    | `author:` | Only such authors and committers, as `name <address>` |
-   | `private:` | A repository that this list doesn't guard, because its terms belong there |
+   | `private:` | A repository that this list doesn't guard, because its terms belong there. With the host in front, such as `git.example/acme/tools`, only there; without it, on every host |
 
 2. Say where it is: `git config --global leaks.list ~/lists/private-terms.txt`. `LEAKS_LISTS` in the environment comes before that, and `--list` before both. Several lists can hold at once, such as one for each organization.
 3. Have git ask it before each push. Put this into `.git/hooks/pre-push`, and make the file executable:
@@ -45,4 +47,4 @@ Before a push it asks the destination what it has already, and looks at the rest
 
 ## What it cannot do
 
-It knows only the terms in the list, not a private fact in other words. It doesn't look into archives, pictures or text in UTF-16. `git push --no-verify` goes around it, and so does everything that isn't a push, such as a comment written on GitHub. For passwords and keys, use the `secrets` kind of the [checks](checks.md).
+It knows only the terms in the list, not a private fact in other words. It doesn't look into archives or pictures, and it reads text as UTF-8, UTF-16 with its mark, or Latin-1. `git push --no-verify` goes around it, and so does everything that isn't a push, such as a comment written on GitHub. For passwords and keys, use the `secrets` kind of the [checks](checks.md).

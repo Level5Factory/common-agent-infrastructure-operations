@@ -10,19 +10,13 @@ Ends with 0 when nothing was found, with 1 when something was, and with 2 when i
 Python 3.11 or later and git.  See docs/leaks.md.
 """
 import argparse
-import collections
 import os
 import re
 import subprocess
 import sys
-import tempfile
 
 WORDS = ('re', 'zone', 'author', 'private')  # a line that starts with one of these and a colon is not a plain term
-
-
-# a merge is shown once against each parent (-m), and no setting of the user changes the form
-LOG = ('git --no-replace-objects -c core.quotePath=false -c log.diffMerges=separate log --stdin --format=commit_%H_%P -m --root -U0 --text '
-       '--no-renames --no-color --no-ext-diff --no-textconv --no-show-signature --no-relative --submodule=short --src-prefix=a/ --dst-prefix=b/').split()
+GIT = ['git', '--no-replace-objects']
 
 
 class Unchecked(Exception):
@@ -30,14 +24,19 @@ class Unchecked(Exception):
 
 
 def git(*args, given=None):
-    r = subprocess.run(['git', '--no-replace-objects', *args], capture_output=True, input=given)
+    r = subprocess.run([*GIT, *args], capture_output=True, input=given)
     if r.returncode:
         raise Unchecked('git %s: %s' % (args[0], text_of(r.stderr).strip()))
     return r.stdout
 
 
 def text_of(data):
-    return data.decode('utf-8', 'replace')
+    if data[:2] in (b'\xff\xfe', b'\xfe\xff'):
+        return data.decode('utf-16', 'replace')
+    try:
+        return data.decode('utf-8')
+    except ValueError:
+        return data.decode('latin-1')
 
 
 def content(path):
@@ -65,10 +64,10 @@ class List:
             if not line or line.startswith('#'):
                 continue
             word, colon, rest = line.partition(':')
-            if not colon or word not in WORDS:
+            if not colon or word.lower() not in WORDS:
                 word, rest = 'term', line
             try:
-                self.add(n, word, rest.strip())
+                self.add(n, word.lower(), rest.strip())
             except re.error as e:
                 raise Unchecked('%s, line %d is not a regular expression' % (self.name, n)) from e
         if not (self.terms or self.zones or self.authors):
@@ -86,8 +85,9 @@ class List:
             if len(self.homes[-1]) < 2:
                 raise Unchecked('%s, line %d needs an owner and a name, such as acme/tools' % (self.name, n))
         else:
-            if word == 'term':  # as a whole word: not inside a longer one, but beside a sign or an underscore
-                rest = r'(?<![^\W_])%s(?![^\W_])' % r'\s+'.join(map(re.escape, rest.split()))
+            if word == 'term':  # not inside a longer word, and `Blue Heron` is also blue-heron and BlueHeron
+                before, after = ('(?<![^\\W_])' * rest[0].isalnum(), '(?![^\\W_])' * rest[-1].isalnum())
+                rest = before + r'[\W_]*'.join(map(re.escape, rest.split())) + after
             self.terms.append((n, re.compile(rest, re.I)))
 
     def keeps(self, url):
@@ -97,8 +97,8 @@ class List:
 
 
 def address(url):
-    """The parts of a repository's address, so that `acme/tools` is the end of https://github.com/acme/tools.git."""
-    return [p for p in re.split(r'[/:]+', re.sub(r'(\.git)?/*$', '', url.strip().lower())) if p]
+    """The parts of a repository's address: https://me@git.example/acme/tools.git and git@git.example:acme/tools are the same."""
+    return [p for p in re.split(r'[/:]+', re.sub(r'^(\w+://)?([^/@]*@)?|(\.git)?/*$', '', url.strip().lower())) if p]
 
 
 def lists(given):
@@ -114,35 +114,51 @@ def lists(given):
 # ---- what is found ----------------------------------------------------------------------------------------------------
 class Search:
     def __init__(self, rules):
-        self.rules, self.found = rules, {}  # a dict keeps the order, and each finding once
+        self.rules, self.found, self.objects, self.known = rules, {}, None, {}  # a dict keeps the order, and each finding once
 
     def note(self, what):
         self.found[what] = True
 
     def hits(self, text):
-        """(line of the text, which term) for each place where a private term stands."""
+        """(line, which term, the whole line or lines) for each place where a private term stands."""
         for ls in self.rules:
             for n, term in ls.terms:
                 for m in term.finditer(text):
-                    yield text.count('\n', 0, m.start()), '%s, line %d' % (ls.name, n)
+                    first, last = text.rfind('\n', 0, m.start()) + 1, text.find('\n', m.end())
+                    yield text.count('\n', 0, first) + 1, '%s, line %d' % (ls.name, n), text[first:last if last >= 0 else None]
+
+    def read(self, name):
+        """The kind and the content of a git object."""
+        if self.objects is None:
+            self.objects = subprocess.Popen([*GIT, 'cat-file', '--batch'], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.objects.stdin.write(name.encode() + b'\n')
+        self.objects.stdin.flush()
+        head = self.objects.stdout.readline().decode().split()
+        if len(head) != 3:
+            raise Unchecked('an object is missing: %s' % name)
+        return head[1], self.objects.stdout.read(int(head[2]) + 1)[:-1]
+
+    def close(self):
+        if self.objects:
+            self.objects.communicate()
 
     def name(self, path, where=None):
         """The path as it may be shown.  With `where` it is a new name, so a term in it is a finding."""
-        bad = {term for _, term in self.hits(path)}
+        bad = {term for _, term, _ in self.hits(path)}
         for term in sorted(bad) if where is not None else ():
             self.note('the name of a file%s: %s' % (where, term))
         return '(a file with such a name)' if bad else path
 
-    def text(self, text, path, where='', first=1):
-        for line, term in self.hits(text):
-            self.note('%s:%d%s: %s' % (path, first + line, where, term))
+    def text(self, text, path):
+        for line, term, _ in self.hits(text):
+            self.note('%s:%d: %s' % (path, line, term))
 
     def object(self, data, where):
         """A commit or an annotated tag as git keeps it: who, when, and the message."""
         text = text_of(data)
-        for _, term in self.hits(text):
+        for _, term, _ in self.hits(text):
             self.note('%s, its message or who made it: %s' % (where, term))
-        for who, zone in re.findall(r'(?m)^(?:author|committer|tagger) (.*) \d+ ([+-]\d+)$', text.partition('\n\n')[0]):
+        for who, zone in re.findall(r'(?m)^(?:author|committer|tagger) (.*) -?\d+ ([+-]\d+)$', text.partition('\n\n')[0]):
             for ls in self.rules:
                 if ls.zones and zone not in ls.zones:
                     self.note('%s: a time zone that %s does not allow' % (where, ls.name))
@@ -165,75 +181,44 @@ class Search:
 
     def commits(self, revisions):
         """The commits that `git rev-list` gives for the revisions, each by itself, so that what came and went counts too."""
-        given = ('\n'.join(revisions) + '\n').encode()
-        names = revisions and git('rev-list', '--stdin', given=given)
+        names = revisions and git('rev-list', '--stdin', given=('\n'.join(revisions) + '\n').encode())
         if not names:
             return
-        data, at = git('cat-file', '--batch', given=names), 0
-        while at < len(data):
-            end = data.index(b'\n', at)
-            commit, _, size = data[at:end].split()
-            self.object(data[end + 1:end + 1 + int(size)], 'commit ' + commit.decode()[:12])
-            at = end + 2 + int(size)
-        with tempfile.TemporaryFile() as wanted:  # a file, because a pipe that nobody empties would stop both
-            wanted.write(given)
-            wanted.seek(0)
-            with subprocess.Popen(LOG, stdin=wanted, stdout=subprocess.PIPE) as log:
-                self.patches(line.removesuffix(b'\n') for line in log.stdout)
-        if log.returncode:
-            raise Unchecked('git log failed')
+        for commit in names.decode().split():
+            self.object(self.read(commit)[1], 'commit ' + commit[:12])
+        # for each commit the files that differ from all of its parents (-c): `:modes objects letters`, and the path
+        rows = iter(git('diff-tree', '--stdin', '-r', '-c', '--root', '--raw', '-z', '--no-renames', given=names).split(b'\0'))
+        for row in rows:
+            if not row.startswith(b':'):
+                where = ' in commit ' + text_of(row)[:12]
+                continue
+            path, parents = text_of(next(rows)), len(row) - len(row.lstrip(b':'))
+            fields = text_of(row[parents:]).split()
+            modes, things, letters = fields[:parents + 1], fields[parents + 1:-1], fields[-1]
+            if set(letters) == {'A'}:
+                self.name(path, where)
+            if modes[-1] not in ('000000', '160000'):  # deleted, or a submodule
+                self.change(things[-1], [t for t, m in zip(things, modes[:-1]) if m not in ('000000', '160000')], path, where)
 
-    def patches(self, lines):
-        """Look at the lines and the file names that a commit has and none of its parents."""
-        head, added, times = None, {}, collections.Counter()
-        for line in lines:
-            if line.startswith(b'commit_'):
-                if line != head:  # else the same merge against its next parent
-                    self.commit(head, added, times)
-                    head, added, times = line, {}, collections.Counter()
-            elif line.startswith(b'diff --git '):
-                m = re.fullmatch(r'diff --git ("?)a/(.*) \1b/\2', text_of(line))
-                path = m[2].strip('"') if m else text_of(line)
-            elif line.startswith(b'new file mode '):
-                times[path] += 1
-            elif line.startswith(b'@@ '):
-                old, at, new = re.match(rb'@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', line).groups(b'1')
-                old, at, new = int(old), int(at), int(new)
-                while old or new:
-                    line = next(lines)
-                    if line.startswith(b'+'):
-                        added[path, at] = line[1:]
-                        times[path, at] += 1
-                    old -= line.startswith((b'-', b' '))
-                    new -= line.startswith((b'+', b' '))
-                    at += line.startswith((b'+', b' '))
-        self.commit(head, added, times)
-
-    def commit(self, head, added, times):
-        """`added` has the text of each line, and `times` says for how many parents a line or a file is new."""
-        if head is None:
-            return
-        _, commit, parents = text_of(head).split('_')
-        where, needed, block = ' in commit ' + commit[:12], max(1, len(parents.split())), []
-        for path in [p for p, n in times.items() if isinstance(p, str) and n == needed]:
-            self.name(path, where)
-        places = [p for p in added if times[p] == needed]
-        for n, (path, at) in enumerate(places):  # lines that follow each other are one text, as a term can go over two
-            block.append(added[path, at])
-            if places[n + 1:n + 2] != [(path, at + 1)]:
-                self.text(text_of(b'\n'.join(block)), self.name(path), where, at + 1 - len(block))
-                block = []
+    def change(self, new, old, path, where):
+        """A term counts if its line is in none of the versions before."""
+        if new not in self.known:
+            self.known[new] = list(self.hits(text_of(self.read(new)[1])))
+        before = ['\n%s\n' % text_of(self.read(t)[1]) for t in old] if self.known[new] else []
+        for line, term, whole in self.known[new]:
+            if not any('\n%s\n' % whole in text for text in before):
+                self.note('%s:%d%s: %s' % (self.name(path), line, where, term))
 
     def reference(self, name, thing):
         """A branch or tag by its name; the commit that it leads to."""
-        for _, term in self.hits(name):
+        for _, term, _ in self.hits(name):
             self.note('the name of a branch or tag: %s' % term)
-        while (kind := git('cat-file', '-t', thing).strip()) == b'tag':
-            tag = git('cat-file', 'tag', thing)
-            self.object(tag, 'a tag')
-            thing = tag.split(None, 2)[1].decode()
-        if kind != b'commit':
-            raise Unchecked('a branch or tag leads to no commit, but to a %s' % text_of(kind))
+        kind, data = self.read(thing)
+        while kind == 'tag':
+            self.object(data, 'a tag')
+            kind, data = self.read(data.split(None, 2)[1].decode())
+        if kind != 'commit':
+            raise Unchecked('a branch or tag leads to no commit, but to a %s' % kind)
         return thing
 
     def history(self):
@@ -264,8 +249,9 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if sum(map(bool, (a.history, a.push, a.paths))) != 1:
         ap.error('give paths, --history or --push')
+    search = Search([])
     try:
-        search = Search([ls for ls in lists(a.list) if not (a.push and ls.keeps(a.push[1]))])
+        search.rules = [ls for ls in lists(a.list) if not (a.push and ls.keeps(a.push[1]))]
         if a.paths:
             search.files(a.paths)
         elif a.history:
@@ -273,8 +259,11 @@ def main(argv=None):
         else:
             search.push(a.push[1], sys.stdin.read().splitlines())
     except Unchecked as e:
-        print('leaks: not checked: %s' % e, file=sys.stderr)
+        why = str(e) if not any(search.hits(str(e))) else 'the reason holds a private term'
+        print('leaks: not checked: %s' % why, file=sys.stderr)
         return 2
+    finally:
+        search.close()
     for what in search.found:
         print(what)
     if search.found:
