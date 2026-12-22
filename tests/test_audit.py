@@ -20,8 +20,9 @@ HEALTHY = {
     BASE + '/rules/branches/main': [{'type': 'deletion'}, {'type': 'non_fast_forward'}],
     BASE + '/private-vulnerability-reporting': {'enabled': True},
     BASE + '/actions/runs?branch=main&status=completed&per_page=100': {'workflow_runs': [
-        {'workflow_id': 1, 'name': 'Checks', 'conclusion': 'success', 'html_url': 'u2'},
-        {'workflow_id': 1, 'name': 'Checks', 'conclusion': 'failure', 'html_url': 'u1'}]},
+        {'workflow_id': 1, 'name': 'Checks', 'conclusion': 'failure', 'html_url': 'u3', 'event': 'pull_request'},  # a fork's main
+        {'workflow_id': 1, 'name': 'Checks', 'conclusion': 'success', 'html_url': 'u2', 'event': 'push'},
+        {'workflow_id': 1, 'name': 'Checks', 'conclusion': 'failure', 'html_url': 'u1', 'event': 'push'}]},
     BASE + '/pulls?state=open&sort=updated&direction=asc&per_page=100': [{'number': 7, 'updated_at': '2026-01-30T00:00:00Z'}],
 }
 
@@ -33,10 +34,6 @@ def kinds(world):
 @pytest.fixture
 def world():
     return copy.deepcopy(HEALTHY)
-
-
-def test_a_healthy_repository_has_no_findings(world):
-    assert kinds(world) == []
 
 
 def test_an_empty_repository_is_reported_once(world):
@@ -67,16 +64,14 @@ def test_a_private_repository_needs_its_notice_and_no_public_settings(world):
     assert kinds(world) == ['file']
 
 
-def test_rules_that_allow_a_force_push(world):
-    world[BASE + '/rules/branches/main'].pop()
-    assert kinds(world) == ['protection']
-
-
-@pytest.mark.parametrize('rules, protected', [(None, False), ([], True)])
-def test_no_rules_where_the_plan_lacks_them_or_the_branch_is_protected(world, rules, protected):
-    world[BASE + '/rules/branches/main'] = rules
-    world[BASE + '/branches/main']['protected'] = protected
-    assert kinds(world) == []
+@pytest.mark.parametrize('rules, older, findings', [
+    (None, None, 0), ([], None, 2), (['deletion'], None, 1), ([], (False, False), 0), ([], (True, False), 1), (['deletion'], (True, False), 0)])
+def test_a_branch_that_can_be_deleted_or_force_pushed(world, rules, older, findings):
+    world[BASE + '/rules/branches/main'] = rules and [{'type': rule} for rule in rules]
+    world[BASE + '/branches/main']['protected'] = True
+    if older:
+        world[BASE + '/branches/main/protection'] = dict(zip(('allow_deletions', 'allow_force_pushes'), ({'enabled': x} for x in older)))
+    assert kinds(world) == ['protection'] * findings
 
 
 @pytest.mark.parametrize('key', ['secret_scanning', 'secret_scanning_push_protection'])
@@ -112,11 +107,13 @@ def test_a_repository_that_cannot_be_read_is_not_called_healthy(tmp_path, capsys
     assert 'NOT READ acme/widgets' in capsys.readouterr().out
 
 
-def test_an_unknown_key_is_refused(tmp_path):
+@pytest.mark.parametrize('text', ['repositories = ["acme/widgets"]\nstale_day = 3', 'stale_days = 3', 'repositories = ', None])
+def test_settings_that_cannot_be_used_are_no_finding(tmp_path, text, capsys):
     config = tmp_path / 'c.toml'
-    config.write_text('repositories = ["acme/widgets"]\nstale_day = 3')
-    with pytest.raises(SystemExit, match='stale_day'):
-        audit.load(config)
+    if text:
+        config.write_text(text)
+    assert audit.main([str(config)], get=None) == audit.main([], get=None) == 2
+    assert capsys.readouterr().err
 
 
 def test_the_example_shows_every_setting_with_its_default():

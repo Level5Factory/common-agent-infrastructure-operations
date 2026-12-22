@@ -4,7 +4,7 @@
     audit.py <settings.toml>
 
 Reads each repository through gh and changes nothing.  Exits with 1 when there are findings, and with 2 when a
-repository could not be read.  Python 3.11 or later and gh.  See docs/audit.md.
+repository or the settings could not be read.  Python 3.11 or later and gh.  See docs/audit.md.
 """
 import datetime as dt
 import json
@@ -21,7 +21,7 @@ DEFAULTS = {
 
 
 class Unreadable(Exception):
-    pass
+    """A repository or the settings could not be read, so nothing may be called healthy."""
 
 
 def gh(path):
@@ -65,8 +65,12 @@ def audit(full_name, settings, get=gh, now=None):
             out.append(('file', 'has no %s on %s' % (name, ref)))
 
     rules = get('%s/rules/branches/%s' % (base, ref))
-    if rules is not None and not branch.get('protected') and not {'deletion', 'non_fast_forward'} <= {r['type'] for r in rules}:
-        out.append(('protection', 'lets %s be deleted or force-pushed' % ref))
+    if rules is not None:
+        # "protected" alone says little: such a branch may still allow either
+        older = (get('%s/branches/%s/protection' % (base, ref)) if branch.get('protected') else None) or {}
+        for rule, key, done in (('deletion', 'allow_deletions', 'deleted'), ('non_fast_forward', 'allow_force_pushes', 'force-pushed')):
+            if rule not in {r['type'] for r in rules} and older.get(key, {}).get('enabled', True):
+                out.append(('protection', 'lets %s be %s' % (ref, done)))
 
     security = repo.get('security_and_analysis')
     if not private and security is None:
@@ -82,7 +86,8 @@ def audit(full_name, settings, get=gh, now=None):
     runs = (get('%s/actions/runs?branch=%s&status=completed&per_page=100' % (base, ref)) or {}).get('workflow_runs', [])
     seen = set()
     for run in runs:  # newest first: only the latest run of each workflow counts
-        if run['workflow_id'] not in seen:
+        # a pull request from a fork's own "main" is listed here too, and says nothing about this one
+        if run['workflow_id'] not in seen and not run['event'].startswith('pull_request'):
             seen.add(run['workflow_id'])
             if run['conclusion'] in ('failure', 'timed_out', 'startup_failure'):
                 out.append(('ci', 'fails "%s" on %s: %s' % (run['name'], ref, run['html_url'])))
@@ -99,16 +104,20 @@ def load(path):
         config = tomllib.load(f)
     unknown = set(config) - set(DEFAULTS) - {'repositories'}
     if unknown:
-        raise SystemExit('%s: unknown keys: %s' % (path, ', '.join(sorted(unknown))))
+        raise Unreadable('%s: unknown keys: %s' % (path, ', '.join(sorted(unknown))))
     if not config.get('repositories'):
-        raise SystemExit('%s: names no repositories' % path)
+        raise Unreadable('%s: names no repositories' % path)
     return config['repositories'], {**DEFAULTS, **{k: v for k, v in config.items() if k != 'repositories'}}
 
 
 def main(argv, get=gh):
-    if len(argv) != 1:
-        raise SystemExit(__doc__.strip())
-    repositories, settings = load(argv[0])
+    try:
+        if len(argv) != 1:
+            raise Unreadable(__doc__.strip())
+        repositories, settings = load(argv[0])
+    except (Unreadable, OSError, tomllib.TOMLDecodeError) as e:
+        print(e, file=sys.stderr)
+        return 2
     found = unread = 0
     for name in repositories:
         try:
