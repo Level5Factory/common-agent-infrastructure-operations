@@ -9,6 +9,8 @@ import sys
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT + '/hosts')
+import hosting  # noqa: E402
 
 FAKE_GH = '''#!%s
 import json, os, re, subprocess, sys
@@ -34,7 +36,7 @@ if m and path not in answers:
     made = [json.loads(s)['tag'] for s in open(log)] if os.path.exists(log) else []
     tag = m.group(1).replace('%%2F', '/')
     if tag in made:
-        print(tag)
+        print(json.dumps({'tag_name': tag}))
         sys.exit(0)
     sys.exit('gh: Not Found (HTTP 404)')
 if path not in answers:
@@ -42,7 +44,7 @@ if path not in answers:
 got = answers[path]
 if got == 'down':
     sys.exit('error connecting to api.github.com')
-if '--jq' in args and isinstance(got, list):
+if '--jq' in args and isinstance(got, list):  # the coordination tool, which people copy alone
     print('\\n'.join(json.dumps(x) for x in got))
 else:
     print(json.dumps(got))
@@ -55,6 +57,15 @@ def load(path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def only(value, names):
+    """The answer of a host, without the fields that are not named."""
+    if isinstance(value, list):
+        return [only(one, names) for one in value]
+    if not isinstance(value, dict) or names == ['']:
+        return value
+    return {name: only(one, [n.partition('.')[2] for n in names if n.partition('.')[0] == name]) for name, one in value.items() if name in {n.partition('.')[0] for n in names}}
 
 
 class Box:
@@ -113,11 +124,14 @@ def box(tmp_path, monkeypatch):
     gh.write_text(FAKE_GH)
     gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv('PATH', '%s:%s' % (bin_dir, os.environ['PATH']))
+    monkeypatch.setenv('CODE_HOST', 'github')
     monkeypatch.setenv('FAKE_GH', str(tmp_path / 'gh'))
     monkeypatch.setenv('GIT_CONFIG_GLOBAL', str(tmp_path / 'gitconfig'))
     monkeypatch.setenv('GIT_CONFIG_NOSYSTEM', '1')
     (tmp_path / 'gitconfig').write_text('[user]\nname = Tester\nemail = tester@example.com\n')
     b = Box(tmp_path)
+    real = hosting.found('github', '').ask  # so that nothing gets a field that hosting.CALLS does not name
+    monkeypatch.setattr(hosting.found('github', ''), 'ask', lambda path, *more: only(real(path, *more), hosting.call(path)[0].split(' : ')[0].split()))
     b.answer('repos/{owner}/{repo}', {'default_branch': 'main', 'full_name': 'example/project'})
     monkeypatch.chdir(b.clone)
     return b

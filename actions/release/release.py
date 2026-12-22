@@ -23,6 +23,9 @@ import tempfile
 import tomllib
 import urllib.parse
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', 'hosts'))
+import hosting  # noqa: E402
+
 VERSION_RE = re.compile(r'(\d+)\.(\d+)\.(\d+)(?:\+[0-9A-Za-z.-]+)?')        # what follows a + is build metadata: ignored
 TAG_RE = re.compile(r'[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*')
 PYTHON = r'^__version__\s*=\s*[\'"]([^\'"]+)[\'"]'
@@ -338,14 +341,13 @@ def check(conf, base):
 
 # ---- on the default branch --------------------------------------------------------------------------------------------
 def release_exists(tag):
-    """GitHub's answer; Failed when it gives none, so that a network fault is not read as "not released"."""
-    r = subprocess.run(['gh', 'api', 'repos/{owner}/{repo}/releases/tags/' + urllib.parse.quote(tag, safe=''),
-                        '--jq', '.tag_name'], capture_output=True, text=True)
-    if r.returncode == 0:
-        return r.stdout.strip() == tag
-    if 'HTTP 404' in r.stderr:
+    """The host's answer; Failed when it gives none, so that a network fault is not read as "not released"."""
+    try:
+        return hosting.ask('repos/{owner}/{repo}/releases/tags/' + urllib.parse.quote(tag, safe=''))['tag_name'] == tag
+    except hosting.Missing:
         return False
-    raise Failed('GitHub could not say whether %s is released: %s' % (tag, r.stderr.strip()[:200]))
+    except hosting.Failed as e:
+        raise Failed('Nothing says whether %s is released: %s' % (tag, e))
 
 
 def publish(conf, dry_run):
@@ -383,10 +385,10 @@ def publish(conf, dry_run):
                     notes_file = os.path.join(stage, 'NOTES.md')
                     with open(notes_file, 'w', encoding='utf-8') as f:
                         f.write(text)
-                    r = subprocess.run(['gh', 'release', 'create', tag, '--target', head, '--title', title, '--notes-file',
-                                        notes_file, '--latest=false', *files], capture_output=True, text=True)
-                    if r.returncode != 0:
-                        raise Failed('the release was not made: %s' % r.stderr.strip()[-500:])
+                    try:
+                        hosting.host().release(tag, head, title, notes_file, files)
+                    except hosting.Failed as e:
+                        raise Failed('the release was not made: %s' % e)
             made.add(tag)
         except Failed as e:
             bad = 1

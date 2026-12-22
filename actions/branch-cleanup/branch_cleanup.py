@@ -24,13 +24,15 @@ for an organization that sets them in one place: the file then changes only what
 """
 import argparse
 import fnmatch
-import json
 import os
 import re
 import subprocess
 import sys
 import time
 import tomllib
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', 'hosts'))
+import hosting  # noqa: E402
 
 DEFAULTS = {
     'stale_days': 30,
@@ -41,9 +43,7 @@ DEFAULTS = {
     'delete_unmerged': False,
 }
 
-
-class Failed(Exception):
-    pass
+Failed = hosting.Failed
 
 
 def run(*cmd, check=True):
@@ -96,31 +96,18 @@ def matches(branch, patterns):
     return any(fnmatch.fnmatchcase(branch, p) for p in patterns)
 
 
-# ---- what git and GitHub say ------------------------------------------------------------------------------------------
-def api(path):
-    r = run('gh', 'api', path, check=False)
-    return json.loads(r.stdout) if r.returncode == 0 else None
-
-
-def api_list(path):
-    """Every page of a list, one JSON object a line."""
-    r = run('gh', 'api', '--paginate', path, '--jq', '.[] | @json')
-    return [json.loads(s) for s in r.stdout.splitlines() if s.strip()]
-
-
+# ---- what git and the host say -----------------------------------------------------------------------------------------
 class Repo:
     """What the rules ask about the repository."""
 
     def __init__(self):
         if run('git', 'rev-parse', '--is-shallow-repository').stdout.strip() == 'true':
             raise Failed('this clone holds a shallow history: check out with fetch-depth: 0')
-        about = api('repos/{owner}/{repo}')
-        if about is None:
-            raise Failed('GitHub could not be asked about this repository')
+        about = hosting.ask('repos/{owner}/{repo}')
         self.default = about['default_branch']
         self.full_name = about['full_name']
-        self.pulls = api_list('repos/{owner}/{repo}/pulls?state=all&per_page=100')
-        self.protected = {b['name'] for b in api_list('repos/{owner}/{repo}/branches?protected=true&per_page=100')}
+        self.pulls = hosting.every('repos/{owner}/{repo}/pulls?state=all')
+        self.protected = {b['name'] for b in hosting.every('repos/{owner}/{repo}/branches?protected=true')}
         self._issues = {}
         self._trees = None
 
@@ -157,9 +144,12 @@ class Repo:
         return out
 
     def issue_state(self, n):
-        """'open', 'closed', or None when GitHub did not say."""
+        """'open', 'closed', or None when the host did not say."""
         if n not in self._issues:
-            self._issues[n] = (api('repos/{owner}/{repo}/issues/%d' % n) or {}).get('state')
+            try:
+                self._issues[n] = hosting.ask('repos/{owner}/{repo}/issues/%d' % n)['state']
+            except Failed:
+                self._issues[n] = None
         return self._issues[n]
 
     def delete(self, b, sha):

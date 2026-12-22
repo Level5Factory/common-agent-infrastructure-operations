@@ -21,7 +21,7 @@ Small tools for repositories where several agents and people work at once. They 
 
 **Do several repositories of one organization use these?** Then they do not call this repository. They call one of the organization's own, which holds its choice of tools and settings: see [A layer for your organization](docs/organization-layer.md).
 
-Each tool works alone. They need Python 3.11 or later, git and the [gh](https://cli.github.com) command, and no other package. There are some exceptions: the wiki also needs Node.js and PyYAML, the review a Claude subscription or API key, the reading an API key, and the checks install the tools that they run.
+Each tool works alone. They need Python 3.11 or later, git and the [gh](https://cli.github.com) command, and no other package. GitHub is the only code host so far, and [`hosts/hosting.py`](hosts/hosting.py) says what a file for another one has to do. There are some exceptions: the wiki also needs Node.js and PyYAML, the review a Claude subscription or API key, the reading an API key, and the checks install the tools that they run.
 
 ## Use an action
 

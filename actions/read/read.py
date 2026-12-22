@@ -20,9 +20,10 @@ import re
 import sys
 import threading
 
-for near in (('..', 'merge'), ('..', 'review'), ('..', '..', 'vendors')):
+for near in (('..', 'merge'), ('..', 'review'), ('..', '..', 'vendors'), ('..', '..', 'hosts')):
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), *near))
 import asking  # noqa: E402
+import hosting  # noqa: E402
 import merge  # noqa: E402
 import review  # noqa: E402
 from review import output, quiet, record  # noqa: E402
@@ -88,7 +89,7 @@ def files(skip):
 
 def last_issue(repo, label):
     """The issue of this question, open or closed, or None.  Only who may write here can give an issue the label."""
-    for issue in merge.every('repos/%s/issues?state=all&labels=%s' % (repo, label)):
+    for issue in hosting.every('repos/%s/issues?state=all&labels=%s' % (repo, label)):
         if re.search(MARK.replace('%s', r'\S+') + '$', (issue['body'] or '').rstrip()):
             return issue
     return None
@@ -96,7 +97,7 @@ def last_issue(repo, label):
 
 def answers(repo, issue):
     """What people who belong to the repository answered to it."""
-    for comment in merge.every('repos/%s/issues/%d/comments' % (repo, issue['number'])):
+    for comment in hosting.every('repos/%s/issues/%d/comments' % (repo, issue['number'])):
         if comment['author_association'] in ('OWNER', 'MEMBER', 'COLLABORATOR'):
             yield 'An answer to that:\n\n' + (comment['body'] or '')
 
@@ -159,10 +160,8 @@ def keep(repo, job, answer, commit, private):
     """Write what was found into the issue of the question."""
     text, issue = report(answer, commit, private) + '\n\n', job['issue']
     # also when nothing was found, because the issue says which commit was read.  Until it is all done, the mark fits no reading
-    issue = issue or merge.github('repos/%s/issues' % repo, '-f', 'title=' + job['title'], '-f', 'body=' + text + MARK % (commit, 'unfinished'),
-                                  '-f', 'labels[]=' + job['label'])
-    merge.github('repos/%s/issues/%d' % (repo, issue['number']), '-X', 'PATCH', '-f', 'body=' + text + job['mark'],
-                 '-f', 'state=' + ('open' if answer['findings'] else 'closed'))
+    issue = issue or hosting.ask('repos/%s/issues' % repo, title=job['title'], body=text + MARK % (commit, 'unfinished'), labels=[job['label']])
+    hosting.ask('repos/%s/issues/%d' % (repo, issue['number']), 'PATCH', body=text + job['mark'], state='open' if answer['findings'] else 'closed')
     print('%d findings, in %s' % (len(answer['findings']), issue['html_url']))
 
 
@@ -187,7 +186,7 @@ def main():
     if not jobs or not parts:
         print('There is nothing new to read.')
         return 0
-    private, status = merge.github('repos/' + repo)['private'], 0
+    private, status = hosting.ask('repos/' + repo)['private'], 0
     said = ask_all(who, jobs, len(parts), int(os.environ['MAX_TOKENS']))
     used = total([job['used'] for job in jobs])
     output('usage', json.dumps(used))
@@ -200,7 +199,7 @@ def main():
             keep(repo, job, answer, commit, private)
         except Exception as e:  # the next answer has an issue of its own
             spent = isinstance(e, asking.NoAnswer) and e.spent  # which is no fault
-            why = str(e) if isinstance(e, (asking.NoAnswer, merge.Leave)) else repr(e)
+            why = str(e) if isinstance(e, (asking.NoAnswer, hosting.Failed)) else repr(e)
             print('::%s title=Not read::%s: %s' % ('warning' if spent else 'error', job['title'], quiet(why)))
             status = status or int(not spent)
     return status
