@@ -108,8 +108,9 @@ def test_secrets_are_looked_for_in_the_whole_history_or_not_at_all(box, monkeypa
     box.commit()
     box.commit()
     box.push()
-    monkeypatch.setattr(ck, 'gitleaks', lambda folder: None)
-    assert [c[1] for c in ck.secrets([])] == ['git', 'dir']
+    folders = []
+    monkeypatch.setattr(ck, 'gitleaks', folders.append)
+    assert [c[:2] for c in ck.secrets([])] == [[folders[0] + '/gitleaks', 'git'], [folders[0] + '/gitleaks', 'dir']]
     box.sh('git', 'clone', '-q', '--depth', '1', 'file://%s' % box.remote, str(box.tmp / 'shallow'))
     monkeypatch.chdir(box.tmp / 'shallow')
     with pytest.raises(SystemExit, match='fetch-depth: 0'):
@@ -121,7 +122,9 @@ def test_a_scanner_that_is_not_the_expected_file_does_not_run(tmp_path, monkeypa
     with tarfile.open(tmp_path / 'released', 'w:gz') as t:
         t.add(tmp_path / 'gitleaks', 'gitleaks')
     digest = hashlib.sha256((tmp_path / 'released').read_bytes()).hexdigest()
-    monkeypatch.setattr(ck.subprocess, 'run', lambda command, check: shutil.copy(tmp_path / 'released', command[command.index('-o') + 1]))
+    asked = []
+    monkeypatch.setattr(ck.subprocess, 'run', lambda command, check: (
+        asked.append(command[-1]), shutil.copy(tmp_path / 'released', command[command.index('-o') + 1])))
     here, folder = (platform.system(), platform.machine()), tmp_path / 'folder'
     folder.mkdir()
     monkeypatch.setattr(ck, 'GITLEAKS_FILES', {here: ('name', '0' * 64)})
@@ -131,6 +134,7 @@ def test_a_scanner_that_is_not_the_expected_file_does_not_run(tmp_path, monkeypa
     monkeypatch.setattr(ck, 'GITLEAKS_FILES', {here: ('name', digest)})
     ck.gitleaks(str(folder))
     assert (folder / 'gitleaks').read_text() == 'the scanner'
+    assert set(asked) == {'https://github.com/gitleaks/gitleaks/releases/download/v%s/gitleaks_%s_name.tar.gz' % (ck.GITLEAKS, ck.GITLEAKS)}
 
 
 def test_a_machine_without_a_file_builds_the_scanner(monkeypatch):
@@ -139,6 +143,24 @@ def test_a_machine_without_a_file_builds_the_scanner(monkeypatch):
     monkeypatch.setattr(ck.subprocess, 'run', lambda command, check: ran.append(command))
     ck.gitleaks('here')
     assert [c[:4] for c in ran] == [['env', 'GOBIN=here', 'go', 'install']]
+
+
+def test_all_kinds_run_one_after_the_other_and_each_failure_is_named(monkeypatch, capsys):
+    ran = []
+
+    def run(command, **settings):
+        ran.append(command[-1])
+        return subprocess.CompletedProcess(command, command[-1] in failing)
+    monkeypatch.setattr(ck.subprocess, 'run', run)
+    monkeypatch.setattr(sys, 'argv', ['check.py', 'all'])
+    failing = ['lint', 'tests']
+    with pytest.raises(SystemExit, match='These kinds failed: lint, tests.'):
+        ck.main()
+    assert ran == ['secrets', 'security', 'lint', 'docs', 'build', 'types', 'tests']  # nothing from the repository runs before a scan
+    failing = []
+    with pytest.raises(SystemExit) as end:
+        ck.main()
+    assert end.value.code == 0 and 'All kinds passed' in capsys.readouterr().out
 
 
 def test_one_failure_is_enough_and_the_rest_still_runs(check, monkeypatch):

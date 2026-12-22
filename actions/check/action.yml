@@ -1,8 +1,8 @@
 name: Check
-description: Run one kind of check on a repository, whatever is in it, with tools at fixed versions.
+description: Run one kind of check, or all of them, on a repository, whatever is in it, with tools at fixed versions.
 inputs:
   kind:
-    description: "`build`, `types`, `tests`, `lint`, `secrets`, `security` or `docs`."
+    description: "`build`, `types`, `tests`, `lint`, `secrets`, `security` or `docs`. Or `all`, for every kind one after the other in one step."
     required: true
   skip:
     description: Files to leave out of every kind but `secrets`, one pattern on each line. `*` matches any text, `/` included.

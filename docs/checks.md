@@ -19,13 +19,15 @@ A kind that finds none of its files passes and says so. So a repository that hol
 1. Copy [`examples/checks.yml`](../examples/checks.yml) to `.github/workflows/`, and put a commit of this repository in place of `COMMIT`.
 2. In the workflow that merges, name the jobs under `checks`, as the [example](../examples/review-and-merge.yml) does.
 
+**In a private repository, run them all in one job.** GitHub bills [each job as at least a whole minute](https://docs.github.com/en/billing/reference/actions-runner-pricing), and most kinds take a few seconds. Take out `strategy` and `name`, and set `kind: all`. The log has a section for each kind, and its last line says which ones failed. The name of the job then covers all kinds in the workflow that merges. A repository that calls [your organization's layer](organization-layer.md) gives `one-job: true` instead. Jobs of their own show sooner what failed, and cost nothing in a public repository.
+
 If the repository has a job of its own for a kind, such as tests on several versions, take that kind out of the list and name your job instead.
 
 ## Settings
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `kind` | | The kind of check to run |
+| `kind` | | The kind of check to run, or `all` for every kind one after the other |
 | `skip` | none | Files to leave out of every kind but `secrets`, one pattern on each line |
 | `install` | none | What `types` and `tests` need besides their own tool, as pip takes it, one on each line, such as `.[test]` |
 
