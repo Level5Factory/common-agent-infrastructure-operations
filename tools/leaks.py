@@ -106,7 +106,7 @@ def command_of_push():
     """(the words behind `push` of the `git push` that runs above this one, or None if there is none; whether this computer shows them
     as they were typed).  Git tells its hook nothing of `-o`, which a server may show, nor of a branch that it then refuses."""
     number, exact = os.getppid(), True
-    while number > 1:
+    while number:
         try:
             with open('/proc/%d/cmdline' % number, 'rb') as f:
                 words = f.read().split(b'\0')[:-1]
@@ -131,20 +131,41 @@ def settings(name):
     return text_of(r.stdout).split('\n')[:-1]
 
 
-def wishes(words):
-    """(the texts behind `-o`, what is to go where) of a `git push` with these words."""
-    options, places, rest = [], [], iter(words)
+OPTION = re.compile(r'(?s)--push-o[a-z]*(?:=(.*))?|-[a-zA-Z46]*?o(.*)')
+WHOLE = (('--all', 'refs/heads/*'), ('--branches', 'refs/heads/*'), ('--tags', 'refs/tags/*'), ('--mirror', 'refs/*'))
+
+
+def wishes(words, remote):
+    """(the texts behind `-o`, what is to go where, or None if it only deletes) of a `git push` with these words.  A colon alone
+    stands for every name that both sides have."""
+    options, places, flags, rest = [], [], [], iter(words or [])
     for word in rest:
-        option = re.fullmatch(r'(?s)--push-o[a-z]*(?:=(.*))?|-[a-zA-Z46]*?o(.*)', word)
+        option = OPTION.fullmatch(word)
         if option:
             options.append(option[1] or option[2] or next(rest, ''))
         elif word in ('--repo', '--exec', '--receive-pack'):
             next(rest, '')
         elif word == 'tag':
             places.append('refs/tags/' + next(rest, ''))
-        elif not word.startswith('-'):
+        elif word.startswith('-'):
+            flags += [word] if word.startswith('--') else ['--delete'] if 'd' in word else []
+        else:
             places.append(word)
-    return options, places[1:]
+    asks = {name for name in ('--delete', *dict(WHOLE)) for flag in flags if flag[2:] and name.startswith(flag)}  # git knows them by their first letters
+    if '--delete' in asks:
+        return options, None
+    places = places[1:] + [place for name, place in WHOLE if name in asks]
+    if words is None:  # it may be anything
+        places = [':']
+    if not places:
+        places = settings('remote.%s.push' % remote) or {'matching': [':'], 'nothing': []}.get(''.join(settings('push.default')[-1:]), ['HEAD'])
+    return options, places
+
+
+def fits(pattern, name):
+    """Whether this place of a push, such as refs/heads/*, stands for the name."""
+    start, star, end = pattern.partition('*')
+    return name.startswith(start) and name.endswith(end) and len(name) >= len(start + end) if star else name == pattern
 
 
 def text_of(data):
@@ -362,13 +383,13 @@ class Search:
         if len(self.met) > 1 << 20:  # enough to remember
             self.met, self.near = set(), {}
         new = words - self.met
-        self.met |= new
         if new:
             together = '\n'.join(new)
             for term in {word for ls in self.all for _, _, word, _ in ls.terms if word and word in together}:
                 for word in new:
                     if term in word:
                         self.near.setdefault(word, set()).add(term)
+            self.met |= new  # not before, because the clock may stop this in between
         return set().union(*(self.near[word] for word in words & self.near.keys()))
 
     def alive(self, done, of):
@@ -573,8 +594,10 @@ class Search:
         if not self.rules:  # each list has this repository among its private ones
             return
         words, exact = command_of_push()
-        options, places = wishes(words or [])
-        for text in settings('push.pushOption') + (options if exact else [' '.join(words or [])]):
+        options, places = wishes(words, remote)
+        if options and not exact:  # nobody knows where a text ends
+            options = [' '.join(words[next(n for n, word in enumerate(words) if OPTION.fullmatch(word)):])]
+        for text in settings('push.pushOption') + options:
             for _, term, _ in self.hits(text):
                 self.note('an option of the push (-o): %s' % term)
         if words is None and not exact:
@@ -582,10 +605,9 @@ class Search:
         sent = [row.rsplit(' ', 3) for row in rows if row]  # the first may be `HEAD^{/some words}`, as it was typed
         there = branches_of(url)
         at = {text_of(name): thing.decode() for thing, name in there}
-        places = places or settings('remote.%s.push' % remote)
-        others = self.untold(places, not places or not {'--all', '--branches', '--mirror', '--tags'}.isdisjoint(words or []), at, sent)
-        if not sent:  # nothing is new, or another program in the hook has read git's lines before this one
-            self.notes.append('git named nothing that it sends, so every branch and tag that you asked for was looked at')
+        others = [] if places is None else self.untold(places, at, sent)
+        if places is not None and not sent:  # nothing is new, or another program in the hook has read git's lines before this one
+            self.notes.append('git named nothing that it sends, so every branch and tag that is only here was looked at')
         elif others:
             self.notes.append('git did not say that it sends %s.  It may send the commits even where it refuses the branch, so they were looked at too'
                               % ', '.join(self.shown(name, 'a branch') for name, _ in others))
@@ -595,24 +617,24 @@ class Search:
                 self.notes.append('the destination has newer commits than this clone knows.  After `git fetch` only yours count')
             self.commits(wanted + ['^' + commit.decode() for commit in self.here])
 
-    def untold(self, places, more, at, sent):
+    def untold(self, places, at, sent):
         """[name, object] for what the push was asked to send and git said nothing about: it is there already, or git refuses it.
-        With `more` that is not only what these places say."""
-        found = []
+        If git said nothing at all, for every branch and tag."""
+        found, own, told = [], self.own(''), {name for _, _, name, _ in sent}
         for place in places:
-            source, _, goal = place.lstrip('+').partition(':')
-            if '*' in source:
-                start, _, end = source.partition('*')
-                found += [(name, thing) for thing, name in self.own(start) if name.endswith(end)]
-            elif source and not source.startswith('^'):
+            source, colon, goal = place.removeprefix('+').partition(':')
+            if '*' in source and source[0] != '^':
+                found += [(name, thing) for thing, name in own if fits(source, name) and not any(fits(other[1:], name) for other in places if other[0] == '^')]
+            elif not source and colon and not goal:  # and nothing before the colon, but something behind it, takes a branch away
+                found += [(name, thing) for thing, name in own if name in at and name not in told and run('merge-base', '--is-ancestor', at[name], thing).returncode]
+            elif source and source[0] != '^':
                 r = run('rev-parse', '-q', '--verify', '--end-of-options', source)  # git has looked at it before; else the words are not the ones that were typed
-                found += [(goal or source, r.stdout.decode().strip())] if r.returncode == 0 else []
-        if more:  # the names that both sides have
-            told = {name for _, _, name, _ in sent}
-            found += [(name, thing) for thing, name in self.own('refs/heads/') + self.own('refs/tags/') if name not in told and (
-                not sent or name in at and run('merge-base', '--is-ancestor', at[name], thing).returncode)]
+                here = run('symbolic-ref', '-q', 'HEAD').stdout.decode().strip() if source == 'HEAD' else ''
+                found += [(goal or here or source, r.stdout.decode().strip())] if r.returncode == 0 else []
+        if not sent:
+            found += [(name, thing) for thing, name in own if name.startswith(('refs/heads/', 'refs/tags/'))]
         known = {*at.values(), *(ours for _, ours, _, _ in sent)}
-        return [(name, thing) for name, thing in found if thing not in known]
+        return [(name, thing) for name, thing in dict.fromkeys(found) if thing not in known]
 
     def own(self, start):
         """[object, name] for each of the names here that start this way."""

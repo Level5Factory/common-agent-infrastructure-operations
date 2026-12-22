@@ -37,7 +37,7 @@ JOINS = [
     (re.compile(r'\{\\["\'`^~=.]\{?([a-zA-Z])\}{1,2}'), r'\1'),
     (re.compile(r'\\-|(?<=[a-zA-Z{])\\["\'`^~=.]\{?(?=[a-zA-Z])|\\[a-zA-Z]{1,20}\*?(?:\{|-?\d+ ?| )'), ''),
     # a word in several parts: marks and remarks within it, strings that code puts together, and the end of a line
-    (re.compile(r'(?i)</?(?:\w+:)?(?:td|th|tr|p|div|li|br|dt|dd|h[1-6]|option|button|label|si|c|row|tab)(?:\s[^<>]{0,5000})?/?>'), lambda m: ' ' + '\n' * m[0].count('\n')),  # what stands on its own
+    (re.compile(r'(?i)</?(?:\w+:)?(?:td|th|tr|p|div|li|br|dt|dd|h[1-6]|option|button|si|is|row|tab)(?:\s[^<>]{0,5000})?/?>'), lambda m: ' ' + '\n' * m[0].count('\n')),  # what stands on its own
     (re.compile(r'<!--(?:(?!-->|<!--).){0,2000}-->|</?[a-zA-Z][^<>]{0,5000}>|[*`~]+', re.S), lambda m: '\n' * m[0].count('\n')),
     (re.compile(r'(?<=\w)([ \t]?)["\'`][ \t]*' + PLUS + r'(?:[\\_]?(\n)[ \t]*' + PLUS + r')?[a-zA-Z$@]{0,2}["\'`](\w*)'), r'\1\3\2'),
     (re.compile(r'(?<=\w)[-\\][ \t]*(\n)[#*/>|+%;"\'\- \t]*(\w+)'), r'\2\1')]
@@ -86,7 +86,7 @@ def changed(before, after):
 
 def spellings(text):
     """(form, the line of the text for each of its lines), the plain one first."""
-    text = folded(text)
+    text = folded(text.replace('\v', ' '))  # the end of a line that stood there in signs
     plain = text.replace('\0', '')
     yield plain, None
     if plain != text:
@@ -156,7 +156,8 @@ ESCAPES = [  # a sign that stands in each, the whole, and what it stands for
     ('[', re.compile(r'(?:\\e|\^\[)(?=\[)'), '\x1b'),
     ('\\', re.compile(r'(?<!\\)(?:\\++r)?\\++n'), '\v'),
     ('\\', re.compile(r'(?<!\\)\\++(?:f[BIPR]|[abdefnrstvwABDSWZ])'), ' '),  # the end of a line, a tab, a border of a word, bold for `man`
-    ('%', re.compile(r'%[-+ 0-9.]*[sdvrq](?=\w)'), ' ')]
+    ('\\"', re.compile(r'(?<!\\)\\++"'), '"'),
+    ('%', re.compile(r'%(?![0-9a-fA-F]{2})[-+ 0-9.]*[sdvrq](?=\w)'), ' ')]
 TWICE = re.compile('[\xc2-\xf4][\x80-\xbf\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013-\u203a\u20ac\u2122]{1,3}')
 BASE64 = re.compile(r'[A-Za-z0-9+/_-]{8,}|[A-Za-z0-9+/]{6,7}(?==)|(?<=["\'`=])[A-Za-z0-9+/]{6,7}(?=["\'`])')
 FOLDED = re.compile(r'(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{40,}\\?["\',]*[ \t]*\+?\n{1,3}(?:[ \t>"\'#*+]*+[A-Za-z0-9+/_-]{40,}\\?["\',]*[ \t]*\+?\n{1,3})*[ \t>"\'#*+]*[A-Za-z0-9+/_-]+')
@@ -252,11 +253,12 @@ def forms(text, unread=None, depth=0, met=None):
     """(form, the line of the text for each of its lines or None if they are the same).
     `unread` is a list that gets (line, why, bytes) for what lies in there and cannot be read."""
     yield from spellings(text)
-    unread, met = [] if unread is None else unread, set() if met is None else met
+    unread, met = [] if unread is None else unread, {} if met is None else met
 
     def new(data):  # once, also where another form of the text has only the start of it
-        start = data.args[0] if isinstance(data, Closed) else data[:30]
-        return start not in met and not met.add(start)
+        data = data.args[0] if isinstance(data, Closed) else data
+        known = met.setdefault(data[:30], [])
+        return not any(one.startswith(data) or data.startswith(one) for one in known) and not known.append(data)
 
     for line, more in inside_text(text):
         if new(more) and depth:  # `opened` names what stands in the text itself
@@ -268,7 +270,7 @@ def forms(text, unread=None, depth=0, met=None):
             found = '\n'.join(part.text for part in opened(data))
         if not found and len(data) > 24:  # among other bytes, as in a certificate, only what can hardly come up by chance
             found = telling(inflated(data)) or b'\n'.join(run for run in re.findall(rb'[\x20-\x7e]{5,}', data) if re.search(rb'[A-Za-z]{4}', run)).decode()
-        if other and data.startswith(SURE) and new(data):
+        if other and len(data) > 29 and data.startswith(SURE) and new(data):  # and not only the sign of its kind, as in a table of them
             unread += [(line, part.why, part.data) for part in closed(data)]
         if found:
             pieces.append(found)

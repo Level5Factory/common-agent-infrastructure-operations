@@ -55,18 +55,19 @@ LOOKS = {  # whose, what stands in each of them, so that a text without it costs
     'SendGrid': (('SG.',), r'SG\.[\w-]{20,}\.[\w-]{40,}'),
     'Mailgun or Mailchimp': (('key-', '-us'), r'key-[0-9a-f]{32}\b|[0-9a-f]{32}-us\d{1,2}\b'),
     'Brevo': (('xkeysib-',), r'xkeysib-[0-9a-f]{64}-\w{16}'),
-    'a signed token': (('.eyJ',), r'eyJ(?<![A-Za-z0-9]eyJ)[\w-]{10,4000}\.eyJ[\w-]{10,}\.[\w-]{20,}'),
+    'a signed token': (('.eyJ',), r'(?:eyJ(?<![\w-]eyJ)[\w-]{10,}|eyJ(?<![A-Za-z0-9]eyJ)[\w-]{10,4000})\.eyJ[\w-]{10,}\.[\w-]{20,}'),
     'a private key': (  # its lines may stand in code or in JSON, with their ends written as \\n
         ('PRIVATE KEY', 'Private-Lines:', 'AGE-SECRET-KEY-1', '"kty"'),
         r'-----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----(?:(?:\s|\\[nr])*+(?:\w[\w-]*+: (?:(?!\\[nr]).)*+(?:\s|\\[nr])++)*+[A-Za-z0-9+/]{16,}|(?:[\s"\'`#+*>|,;/]|\\[nr\\])*+[A-Za-z0-9+/]{40,})'
         r'|Private-Lines: \d+\s+[A-Za-z0-9+/=]{16,}|AGE-SECRET-KEY-1[A-Z0-9]{50,}|"kty"\s*:\s*"\w{2,3}"[^{}]{0,4000}"d"\s*:\s*"[\w-]{30,}"|"d"\s*:\s*"[\w-]{30,}"[^{}]{0,4000}"kty"'),
-    'a password in an address': (('://',), r'://[^\s/:@"\'<>]*:(?!\\*\$\{?\w+\}?@|\\*\$?\{|\*+@)[^\s/:@"\'<>]{6,}@[\w.\[-]+')}
+    'a password in an address': (('://',), r'://[^\s/:@"\'<>]*:(?!\\*\$\$?(?:\w+@|[{(])|\\*[#$]?\{|\*+@)[^\s/:@"\'<>]{6,}@(?:[\w.-]+|\[[\da-fA-F:.]+\])')}
 SIGNS = [(sign, whose) for whose, (signs, _) in LOOKS.items() for sign in signs]
 KEYS = {whose: re.compile(pattern) for whose, (_, pattern) in LOOKS.items()}
 FOR_SHOW = re.compile(  # words that say so, the same name for user and password, a variable, the digest of an image, and keys that the guides of their services show
     r'(?i)example|placeholder|redacted|fake|dummy|not-?a-?real|your[-_]|xxxx|abcdefgh|1234567890|@(?:localhost|host|127\.0\.0\.1)\b'
     r'|://([^/:@]+):\1@|\[password\]@|%[a-z_]+%@|@sha(?:256|512)\b'
-    r'|://[^/]*:(?:(?:my|your|the|a|db|user|test|some|super|app|admin|root|postgres|mysql|redis|pw|password|passwd|passw0rd|pass|pwd|secret|s3cr3t|token|change|me|it|abc|x|oauth|basic|git|gitlab|github|repo|registry|proxy|api|access|enterprise|links|tags)[-_.]?)+(?:\d{0,3}|1234\d*)@'
+    r'|://[^/]*:(?:(?:my|your|the|a|db|dev|local|demo|user|guest|some|super|app|admin|root|postgres|mysql|mongo|redis|rabbitmq|minio|change|me|it|x|foo|bar|baz|oauth|basic|git|gitlab|github'
+    r'|repo|registry|proxy|api|access|enterprise|links|tags|pw|passwd|passw0rd|pwd|s3cr3t|(?:password|pass|secret|token|test|abc)(?:\d{1,3}|1234\d*)?)[-_.]?)+@'
     r'|SflKxwRJSMeKKF2QT4fwpMeJf36POk6|Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50u|4eC39HqLyjWDarjtT1z|16C7e42F292c6912E77|1B4a2e77838347a7E42')
 
 

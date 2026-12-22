@@ -662,6 +662,14 @@ def test_a_picture_in_a_text_goes_by_its_own_name(box, private, said):
         box.sh('git', 'config', '--add', 'leaks.seen', name)
 
 
+def test_each_picture_in_a_text_is_named(private):
+    """Two of the same size start with the same bytes."""
+    pictures = [attempts.png((b'gAMA', more)) for more in (b'\0\1\2\3', b'\0\1\2\4')]
+    assert pictures[0][:30] == pictures[1][:30]
+    closed = leaks.Search([leaks.List(1, private('heron'))]).look('\n'.join('0x' + p.hex() for p in pictures * 2).encode())[1]
+    assert closed == [(':%d' % n, 'a picture (%s)' % leaks.names_of(p)[0]) for n, p in enumerate(pictures, 1)]
+
+
 def test_a_short_code_does_not_count_among_bytes(box, private, said):
     """There it comes up by chance, and nobody could take it out."""
     private('hxt', 'heron')
@@ -712,7 +720,7 @@ def test_whoever_reads_only_the_first_line_or_knows_few_letters_gets_an_answer(b
     assert 'code 1' in got.stderr and '\\u2192.md:1: list 1, line 2' in got.stdout
 
 
-def test_a_push_with_nothing_new_looks_at_what_is_only_here(box, private, said):
+def test_a_push_with_nothing_new_looks_at_what_is_only_here(box, private, said, monkeypatch):
     """Another program in the hook may have taken the lines that git wrote."""
     private('heron')
     box.commit('start', **{'a.md': 'one'})
@@ -724,6 +732,9 @@ def test_a_push_with_nothing_new_looks_at_what_is_only_here(box, private, said):
     code, out, err = said('--push', 'origin', str(box.remote))
     assert code == 1 and out[0].startswith('a.md:1 in commit') and 'git named nothing that it sends' in err
     assert said('--push', 'origin', str(box.remote), given='(delete) %s refs/heads/x %s' % ('0' * 40, '1' * 40))[0] == 0
+    for words, found in ((['origin', 'main'], 1), (['--follow-tags', 'origin', 'one'], 1), (['origin', '-d', 'more'], 0)):
+        monkeypatch.setattr(leaks, 'command_of_push', lambda words=words: (words, True))
+        assert said('--push', 'origin', str(box.remote))[0] == found
 
 
 @pytest.mark.parametrize('words, exact, code, why', [
@@ -732,11 +743,18 @@ def test_a_push_with_nothing_new_looks_at_what_is_only_here(box, private, said):
     (['-q', '--repo', 'origin', 'origin', 'main:new', '+mine:shared'], True, 1, 'did not say that it sends shared'),
     (['origin', 'refs/heads/mi*:refs/heads/*'], True, 1, 'did not say'),
     (['--all', 'origin'], True, 1, 'did not say that it sends refs/heads/mine'),
-    (['origin'], True, 1, 'did not say'),
+    (['--mir', 'origin'], True, 1, 'did not say'),
+    (['origin', ':'], True, 1, 'did not say'),
+    (['origin'], True, 0, ''),
+    (['origin', 'refs/heads/*', '^refs/heads/mi*'], True, 0, ''),
+    (['origin', '--delete', 'mine'], True, 0, ''),
+    (['-fd', 'origin', 'mine'], True, 0, ''),
+    (['--tags', 'origin'], True, 0, ''),
     (['origin', 'main:new', '-o', 'title=heron'], True, 1, ''),
     (['origin', 'main:new', '--push-option=heron'], True, 1, ''),
     (['--receive-pack', 'heron', 'origin', 'main:new'], True, 0, ''),
     (['origin', 'main:new', '-o', 'a', 'heron'], False, 1, ''),  # here the borders between the words are lost
+    (['origin', 'a-heron:new'], False, 0, ''),  # a name that stays here
     (None, True, 1, 'did not say'),
     (None, False, 1, 'does not show the command')])
 def test_git_tells_nothing_of_a_branch_that_it_refuses(box, private, said, monkeypatch, words, exact, code, why):
@@ -753,8 +771,11 @@ def test_git_tells_nothing_of_a_branch_that_it_refuses(box, private, said, monke
     monkeypatch.setattr(leaks, 'command_of_push', lambda: (words, exact))
     got, _, err = said('--push', 'origin', str(box.remote), given=told)
     assert got == code and why in err and ('did not say' in why or 'did not say' not in err or words is None), err
-    box.sh('git', 'config', 'remote.origin.push', 'refs/heads/main:refs/heads/new')  # what a push without the name of a branch sends
-    assert words != ['origin'] or said('--push', 'origin', str(box.remote), given=told)[0] == 0
+    if words == ['origin']:  # what a push without the name of a branch sends
+        for name, value in (('push.default', 'matching'), ('remote.origin.push', 'mine')):
+            box.sh('git', 'config', name, value)
+            assert said('--push', 'origin', str(box.remote), given=told)[0] == 1
+            box.sh('git', 'config', '--unset', name)
 
 
 def test_the_command_is_found_above_other_programs(box, private):
@@ -792,7 +813,7 @@ def test_the_history_says_which_branches_are_not_here(box, private, said):
 
 @pytest.mark.parametrize('text', [
     ("'q'" + ' ' * 900 + '|\n') * 40, '+' * 40000 + '.', '-----BEGIN ' + 'PRIVATE KEY-----\n' + 'level: error msg: no key\n' * 400, '\\' * 40000, '"kty" "d":' * 4000, '<!-- ' * 8000, 'blue ' * 8000, '=?' * 20000,
-    '"kty": "RSA", ' * 3000, 'sk-' * 20000, 'sk-A1-' * 10000, 'eyJ' * 20000 + '.eyJ', 'a://b:cccccccc' * 3000, '1, 2,\n' * 6000])
+    '"kty": "RSA", ' * 3000, 'sk-' * 20000, 'sk-A1-' * 10000, 'eyJ' * 20000 + '.eyJ', 'a://b:cccccccc' * 3000, 'a://b:' + 'testmongodbpassword' * 40 + '!@h.io/x', '1, 2,\n' * 6000])
 def test_no_text_keeps_it_busy(private, text):
     began = time.monotonic()
     leaks.unfit(text, [leaks.List(1, private('Blue Heron', 'owner:acme'))])
@@ -902,7 +923,7 @@ def test_a_text_in_wide_letters_without_a_mark_is_read_whole():
 def test_a_term_is_found_in_whatever_is_packed_in_whatever(private):
     search, missed = leaks.Search([leaks.List(1, private('Blue Heron', 'Gr\u00fcnfink'))]), []
     for inner, outer in itertools.product(attempts.WAYS, repeat=2):
-        for text in ('the blue-heron, "leek"', 'ein Gr\u00fcnfink, \u3053\u308c'):
+        for text in ('the blue-heron, "leek"', 'ein Gr\u00fcnfink, \u3053\u308c', 'it is\nblue <b>heron</b>\nand'):
             packed = 'x: %s\n' % attempts.WAYS[outer]('soup for %s, salt' % attempts.WAYS[inner](text))
             missed += [] if search.look(packed.encode())[0] else [(inner, outer)]
     assert missed == []

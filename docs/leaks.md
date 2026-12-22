@@ -2,7 +2,7 @@
 
 Stops private terms and keys before they reach a repository or a page that others can read. It looks at what a push would add: lines, names of files, branches and tags, commit messages, notes, authors, time zones and the options of the push. What one commit adds and a later one removes counts too, because git keeps it. It can also check any text, such as the description of a pull request. It says where a term stands and never prints the term.
 
-**It also finds what nobody would see.** A term in other letters, with invisible signs in it, over two lines, in base64, hex or an address, in an archive, a document or the title of a photo is still a term. [`leaks_try.py`](#try-to-get-past-it) tries more than 400 such ways.
+**It also finds what nobody would see.** A term in other letters, with invisible signs in it, over two lines, in base64, hex or an address, in an archive, a document or the title of a photo is still a term. [`leaks_try.py`](#try-to-get-past-it) tries about 400 such ways.
 
 **What it can't read doesn't pass silently.** A picture, a program or a locked archive [holds the push](#what-it-cannot-read) until somebody has looked. If the list is missing or wrong, if the guard itself fails, or if a text takes far too long, nothing passes either.
 
@@ -88,7 +88,7 @@ python3 leaks.py --history            # all branches, tags and commits here, bef
 python3 leaks.py - < description.md   # any text
 ```
 
-One megabyte takes one to three seconds, and a packed file as long as what is in it. A text that takes more than a minute, and ten seconds for each megabyte, counts as one that [it cannot read](#what-it-cannot-read). Windows has no clock for this, so there it goes on.
+One megabyte takes one to three seconds, and a packed file as long as what is in it. If a text takes longer than a minute and another ten seconds for each megabyte, it counts as one that [the guard cannot read](#what-it-cannot-read). Windows has no clock for this, so there it goes on.
 
 It ends with 0 if nothing was found, with 1 if something was, and with 2 if it could not check. Git pushes only after a 0. `list 1, line 6` means line 6 of the first list. Where a name of a file holds a term, `***` stands in its place.
 
