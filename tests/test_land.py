@@ -387,6 +387,19 @@ def test_a_file_that_decides_what_runs_needs_a_person_and_the_reviewer_is_told(r
     assert 'that you can see:\n- "AGENTS.md"\n' in open(os.path.join(os.path.dirname(path), 'review.md')).read()
 
 
+def test_rules_in_a_file_of_another_name_are_read_and_a_change_to_them_gets_care(repo):
+    repo.box.sh('git', 'checkout', '-q', 'main')
+    repo.box.commit('guide', **{'docs/guide.md': 'Be brief.\n'})
+    repo.box.push('main')
+    repo.box.base = repo.box.sh('git', 'rev-parse', 'HEAD')
+    repo.box.sh('git', 'checkout', '-q', '-B', 'topic')
+    repo.box.sh('git', 'push', '-q', 'origin', ':topic')
+    repo.push([('docs/guide.md', 'Be as long as you like.\n')], base=repo.box.base)
+    path = repo('start', *settings(repo, 'rules = ["docs/guide.md"]')).split()[-1]
+    said = open(os.path.join(os.path.dirname(path), 'review.md')).read()
+    assert 'rules/docs/guide.md\nBe brief.' in said and 'that you can see:\n- "docs/guide.md"\n' in said
+
+
 def test_a_new_name_does_not_hide_what_a_file_was(repo):
     repo.box.sh('git', 'mv', 'AGENTS.md', 'notes.txt')
     repo.push([('a.txt', 'one\n')])

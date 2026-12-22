@@ -55,6 +55,7 @@ Every setting has a default that fits any repository. An organization keeps its 
 | `workflow` | `review-and-merge.yml` | The file name of the workflow that reviews first. Its checks do not count, so name no other one here. `""` if there is one of that name that does something else |
 | `level` | `false` | Whether the branch must hold all of the branch that it goes into |
 | `spec` | none | Patterns of files that say what the software must do, for the reviewer |
+| `rules` | none | Patterns of files with rules for agents, besides every `AGENTS.md`, `CLAUDE.md` and `REVIEW.md`. The reviewer reads them, and is told to take care with a change to one. If such a change needs a person's yes, name the file under `person` too |
 | `trusted` | none | Other repositories, as `owner/name`, whose default branch counts as reviewed |
 | `hold_label` | `hold` | A label that keeps a pull request open |
 
