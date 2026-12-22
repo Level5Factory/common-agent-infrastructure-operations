@@ -404,6 +404,15 @@ def test_an_api_that_cannot_be_reached_is_a_reason_too(api, pull, monkeypatch):
     assert pull.output().startswith('reason=The connection to the Claude API failed') and len(api.waits) == 2
 
 
+@pytest.mark.parametrize('key', ['sk-one\nsk-two', 'sk-one sk-two', 'sk-\u2026two'])
+def test_a_key_that_cannot_be_sent_is_not_shown(api, pull, monkeypatch, capsys, key):
+    monkeypatch.setenv('ANTHROPIC_API_KEY', key)
+    with pytest.raises(SystemExit):
+        rv.ask()
+    assert pull.output().startswith('reason=The Claude API key holds') and not api.requests and not api.waits
+    assert 'sk-' not in pull.output() + ''.join(capsys.readouterr())
+
+
 def publish(pull, monkeypatch, answer):
     monkeypatch.setenv('REVIEW', answer if isinstance(answer, str) else json.dumps(answer))
     try:

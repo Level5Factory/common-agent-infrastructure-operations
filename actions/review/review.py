@@ -281,8 +281,11 @@ def attached():
 @contextlib.contextmanager
 def claude(path, body):
     """What the Claude API sends back for a request."""
+    key = os.environ['ANTHROPIC_API_KEY'].strip()
+    if not re.fullmatch('[!-~]+', key):  # the error about a header that cannot be sent would show what is in it
+        raise NoAnswer('The Claude API key holds a space, a line break or another character that a key cannot have.')
     request = urllib.request.Request(API + path, json.dumps(body).encode(), {
-        'content-type': 'application/json', 'anthropic-version': '2026-10-21', 'x-api-key': os.environ['ANTHROPIC_API_KEY'].strip(),
+        'content-type': 'application/json', 'anthropic-version': '2026-10-21', 'x-api-key': key,
         'anthropic-beta': 'server-side-fallback-2026-07-01'})
     try:
         with urllib.request.urlopen(request, timeout=180) as answer:  # nosec B310 - the address is always API, which is https

@@ -13,6 +13,7 @@ is the model: it reads and writes the pages itself, so no key is needed and noth
 Linux or macOS, Python 3.11 or later, git and Node.js 22.22 or later.  See docs/documentation.md.
 """
 import contextlib
+import datetime
 import fcntl
 import glob
 import json
@@ -252,6 +253,13 @@ def write_manifest(wiki, level):
         path, 'GitHub confirmed the name of the repository.' if sure else 'It is from the address of this clone, so correct it if the repository was renamed.')}
 
 
+def as_text(value):
+    """A date of YAML the way it is written there, because JSON has none.  Nothing else that JSON lacks has a place here."""
+    if isinstance(value, datetime.date):
+        return value.isoformat()
+    raise TypeError('a value of the type %s is neither text, a number nor a list' % type(value).__name__)
+
+
 def read(path):
     """The names and values in a file."""
     try:
@@ -268,7 +276,7 @@ def read(path):
                 found = yaml.safe_load(text)
             except yaml.YAMLError as e:
                 raise Failed('%s: %s' % (path, e)) from e
-        found = json.loads(json.dumps(found, default=str))  # JSON has no dates, so a value that is one becomes text
+        found = json.loads(json.dumps(found, default=as_text))
     except (OSError, ImportError, ValueError, TypeError) as e:
         raise Failed('%s: %s' % (path, e)) from e
     if not isinstance(found, dict):
