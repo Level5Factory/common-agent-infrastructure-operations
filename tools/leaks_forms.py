@@ -13,7 +13,7 @@ import unicodedata
 import zipfile
 import zlib
 
-DEPTH, LARGEST, MOST = 4, 1 << 28, 20000  # how often something may be wrapped, and how much and how many files may come out of it
+DEPTH, DEEPEST, LARGEST, MOST = 4, 8, 1 << 28, 20000  # how often a file and a text may be wrapped, and how much and how many files may come out of it
 
 
 # ---- a text -----------------------------------------------------------------------------------------------------------
@@ -83,17 +83,17 @@ def changed(before, after):
 
 
 def spellings(text):
-    """(form, the line of the text for each of its lines, whether it is the text itself), the plain one first."""
+    """(form, the line of the text for each of its lines), the plain one first."""
     text = folded(text)
     plain = text.replace('\0', '')
-    yield plain, None, True
+    yield plain, None
     if plain != text:
-        yield *changed(plain, re.sub('\0+', ' ', text)), True
+        yield changed(plain, re.sub('\0+', ' ', text))
     joined = plain
     for pattern, instead in JOINS:
         joined = pattern.sub(instead, joined)
     if joined != plain:
-        yield *changed(plain, joined), False
+        yield changed(plain, joined)
     words, lines, rows = [], [], joined.split('\n')
     for n, (row, more) in enumerate(zip(rows, rows[1:]), 1):  # a terminal cuts its longest lines within a word, and so does a calendar
         if len(row) > 59 and len(row) >= max(len(more), len(rows[n - 2]) if n > 1 else 0) and re.match(r'\w', row[-1]) and re.match(r' ?\w', more):
@@ -108,7 +108,7 @@ def spellings(text):
                 words.append(word)
                 lines.append(line)
     if words:
-        yield '\n'.join(words), lines, False
+        yield '\n'.join(words), lines
 
 
 # ---- encoded text -----------------------------------------------------------------------------------------------------
@@ -155,10 +155,10 @@ ESCAPES = [  # a sign that stands in each, the whole, and what it stands for
     ('\\', re.compile(r'(?<!\\)\\++(?:f[BIPR]|[abdefnrstvwABDSWZ])'), ' '),  # the end of a line, a tab, a border of a word, bold for `man`
     ('%', re.compile(r'%[-+ 0-9.]*[sdvrq](?=\w)'), ' ')]
 TWICE = re.compile('[\xc2-\xf4][\x80-\xbf\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013-\u203a\u20ac\u2122]{1,3}')
-BASE64 = re.compile(r'[A-Za-z0-9+/_-]{8,}')
+BASE64 = re.compile(r'[A-Za-z0-9+/_-]{8,}|[A-Za-z0-9+/]{6,7}(?==)|(?<=["\'`=])[A-Za-z0-9+/]{6,7}(?=["\'`])')
 FOLDED = re.compile(r'(?m)(?:^[ \t>"\'#*+]*+[A-Za-z0-9+/_-]{40,}\\?["\',]*[ \t]*\+?\n)+[ \t>"\'#*+]*[A-Za-z0-9+/_-]+')
 INLINE = re.compile(r'(?:\\n(?<=[A-Za-z0-9+/]{40}\\n)|\\r\\n(?<=[A-Za-z0-9+/]{40}\\r\\n))(?=[A-Za-z0-9+/=])')  # base64 over lines, within a string of JSON
-HEX = re.compile(r'(?<![0-9a-zA-Z])(?:(?:0x|\\x)?(?:[0-9a-fA-F]{2}){1,2}(?:[ ,:;-]{1,2}|,?\n[ \t]{0,20})){4,}(?:0x)?(?:[0-9a-fA-F]{2}){1,2}(?![0-9a-zA-Z])|(?:[0-9a-fA-F]{2}){5,}')
+HEX = re.compile(r'(?<![0-9a-zA-Z])(?:(?:0x|\\x)?(?:[0-9a-fA-F]{2}){1,2}(?:[ ,:;-]{1,2}|,?\n[ \t]{0,20})){4,}(?:0x)?(?:[0-9a-fA-F]{2}){1,2}(?![0-9a-zA-Z])|(?:[0-9a-fA-F]{2}){4,}')
 DUMP = re.compile(r'(?m)(?:^[ \t]*[0-9a-fA-F]{4,16}:?[ \t]+(?:[0-9a-fA-F]{2,4} {1,2}){2,16}.*(?:\n|\Z)){2,}')  # as xxd and hexdump write it
 NUMBERS = re.compile(r'(?<![\w.])(?:\d{1,3}(?:,\s{0,20}|\s{1,20})){4,}\d{1,3}(?![\w.])')
 PLANT = str.maketrans('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789')  # as in links to PlantUML
@@ -173,7 +173,7 @@ def unescaped(text):
 
 
 def decoded(text):
-    """(number of the line, bytes) for each run of letters that may stand for other ones."""
+    """(number of the line, bytes, whether it is no base64) for each run of letters that may stand for other ones."""
     def places(pattern):
         line, at = 1, 0
         for found in pattern.finditer(text):
@@ -192,24 +192,24 @@ def decoded(text):
 
     for line, run in places(BASE64):
         for data in tries(run):
-            yield line, data
+            yield line, data, False
         if len(last := run.rpartition('/')[2]) > 40:
-            yield line, inflated(next(tries(last.translate(PLANT))))
+            yield line, inflated(next(tries(last.translate(PLANT)))), False
     for line, run in places(FOLDED):
         rows = [re.sub(r'[^A-Za-z0-9+/_-]', '', row) for row in run.split('\n')]
         for way in {''.join(rows), ''.join(row.removeprefix('+') for row in rows)}:  # a diff puts a plus before each
-            yield line, next(tries(way))
+            yield line, next(tries(way)), False
     for line, run in places(HEX):
         digits = re.sub(r'0x|\\x|[^0-9a-fA-F]', '', run)
         for part in (digits, digits[1:]):
-            yield line, bytes.fromhex(part[:len(part) // 2 * 2])
+            yield line, bytes.fromhex(part[:len(part) // 2 * 2]), True
     for line, run in places(DUMP):
-        rows = [re.sub('[^0-9a-fA-F]', '', re.match(r'\s*\w+:?\s+((?:[0-9a-fA-F]{2,4} {1,2})+)', row)[1]) for row in run.splitlines()]
-        yield line, b''.join(bytes.fromhex(row[:len(row) // 2 * 2])[:16] for row in rows)
+        rows = [re.sub('[^0-9a-fA-F]', '', row) for row in re.findall(r'(?m)^[ \t]*\w+:?[ \t]+((?:[0-9a-fA-F]{2,4} {1,2})+)', run)]
+        yield line, b''.join(bytes.fromhex(row[:len(row) // 2 * 2])[:16] for row in rows), True
     for line, run in places(NUMBERS):
         numbers = [int(n) for n in re.findall(r'\d+', run)]
         if max(numbers) < 256:
-            yield line, bytes(numbers)
+            yield line, bytes(numbers), True
 
 
 SHOWN = bytes([*range(32, 127), 9, 10, 13])
@@ -219,12 +219,11 @@ def telling(data):
     """The bytes as text if they look like one.  Most runs of letters are no code for others, and give a mess."""
     if data.count(0) * 3 > len(data):
         data = data.replace(b'\0', b'')
-    odd = len(data.translate(None, SHOWN))
-    if len(data) < 4 or odd * 2 > len(data):
+    if len(data) < 4:
         return ''
-    if odd * 7 < len(data):
+    if len(data.translate(None, SHOWN)) * 7 < len(data):
         return data.decode('utf-8', 'replace')
-    try:  # letters with accents take two bytes, so look at what they make
+    try:  # most letters of the world take two bytes or more, so look at what they make
         text = data.decode()
     except UnicodeDecodeError:
         return ''
@@ -241,24 +240,39 @@ def inflated(data):
     return out if tool.eof and len(tool.unused_data) < 4 else b''
 
 
-def forms(text, depth=0):
-    """(form, the line of the text for each of its lines or None if they are the same, whether it is the text itself)."""
+def forms(text, unread=None, depth=0, met=None):
+    """(form, the line of the text for each of its lines or None if they are the same).
+    `unread` is a list that gets (line, why, bytes) for what lies in there and cannot be read."""
     yield from spellings(text)
-    if depth >= DEPTH:
-        return
+    unread, met = [] if unread is None else unread, set() if met is None else met
+
+    def new(data):  # once, also where another form of the text has only the start of it
+        start = data.args[0] if isinstance(data, Closed) else data[:30]
+        return start not in met and not met.add(start)
+
+    for line, more in inside_text(text):
+        if new(more) and depth:  # `opened` names what stands in the text itself
+            unread += [(line, part.why, part.data) for part in closed(more)]
     pieces, lines = [], []
-    for line, data in decoded(text):
+    for line, data, other in decoded(text):
         found = telling(data)
         if not found and wrapped(data):
             found = '\n'.join(part.text for part in opened(data))
-        elif not found and len(data) > 24:  # among other bytes, as in a certificate, only what can hardly come up by chance
+        if not found and len(data) > 24:  # among other bytes, as in a certificate, only what can hardly come up by chance
             found = telling(inflated(data)) or b'\n'.join(run for run in re.findall(rb'[\x20-\x7e]{5,}', data) if re.search(rb'[A-Za-z]{4}', run)).decode()
+        if other and data.startswith(SURE) and new(data):
+            unread += [(line, part.why, part.data) for part in closed(data)]
         if found:
             pieces.append(found)
             lines += [line] * (found.count('\n') + 1)
-    for more, places in ([('\n'.join(pieces), lines)] if pieces else []) + ([changed(text, other)] if (other := unescaped(text)) != text else []):
-        for form, inner, itself in forms(more, depth + 1):
-            yield form, [places[n - 1] for n in inner] if inner else places, itself
+    for more, places in ([('\n'.join(pieces), lines)] if pieces else []) + ([changed(text, plain)] if (plain := unescaped(text)) != text else []):
+        if depth >= DEEPEST:
+            unread.append((places[0], 'it is packed too often', more.encode()))
+            continue
+        below = []
+        for form, inner in forms(more, below, depth + 1, met):
+            yield form, [places[n - 1] for n in inner] if inner else places
+        unread += [(places[line - 1], why, data) for line, why, data in below]
 
 
 # ---- bytes ------------------------------------------------------------------------------------------------------------
@@ -335,6 +349,7 @@ PATCHED = re.compile(r'(?m)^(?:literal|delta) \d+\n[A-Za-z]\S+$')  # how `git di
 
 
 MARKS = tuple(mark for mark, _ in PACKED)
+SURE = (b'\x1f\x8b\x08', b'PK\3\4', *(mark for mark, _ in (*KINDS, *PACKED) if len(mark) > 2 and mark[0]))  # these hardly come up by chance
 
 
 def wrapped(data):
@@ -400,12 +415,20 @@ def inside_png(data):
 
 
 def inside_text(text):
+    """(line, bytes) for each file that stands in a text in base64."""
     for found in IN_TEXT.finditer(text):
         run = re.sub(r'\\[rn]|[^A-Za-z0-9+/]', '', found[0])
         run = run[:-1] if len(run) % 4 == 1 else run
-        yield '', binascii.a2b_base64(run + '=' * (-len(run) % 4))
-    if PATCHED.search(text):
-        yield '', Closed('a patch with a file that is no text')
+        yield text.count('\n', 0, found.start()) + 1, binascii.a2b_base64(run + '=' * (-len(run) % 4))
+    if found := PATCHED.search(text):
+        yield text.count('\n', 0, found.start()) + 1, Closed('a patch with a file that is no text', found.string.encode())
+
+
+def closed(data, *more):
+    """The parts of a file that cannot be read."""
+    if isinstance(data, Closed):
+        return [Part('', '', data.args[0], data.args[1], b'')]
+    return [part._replace(text='', raw=b'') for part in opened(data, '', *more) if part.why]
 
 
 def inside_zip(data):
@@ -422,6 +445,8 @@ def inside_zip(data):
             if start - at > 24:  # another archive or a program stands there; a little may say how large the last file was
                 yield '', data[at:start]
             at = max(at, end)
+        if z.comment:
+            yield '', z.comment
         for entry in z.infolist():
             if entry.flag_bits & 1:
                 yield entry.filename, Closed('it is locked')
@@ -456,37 +481,35 @@ def inside(data):
     return data, [], False
 
 
-Part = collections.namedtuple('Part', 'name text why data')  # its text, why that is not all of it or '', and what somebody has to look at then
+Part = collections.namedtuple('Part', 'name text why data raw')  # its text, why that is not all of it or '', what somebody has to look at then, and its bytes
 
 
 def opened(data, name='', depth=0, spent=None, whole=None):
     """The file itself, and each one inside of it."""
     spent = [0, 0] if spent is None else spent
     spent[0], spent[1] = spent[0] + len(data), spent[1] + 1
-    rest, found, closed, known, whole = data, [], '', False, data if whole is None else whole
+    rest, found, why, known, whole = data, [], '', False, data if whole is None else whole
     try:
         if depth > DEPTH or spent[0] > LARGEST or spent[1] > MOST:
             raise Closed('it holds too much')
         rest, parts, known = inside(data)
         for inner, more in parts:
             if isinstance(more, Closed):
-                found.append(Part(inner, '', str(more), whole))
+                found.append(Part(inner, '', str(more), whole, b''))
             else:
                 found += opened(more, inner, depth + 1, spent, whole)
     except Closed as e:
-        rest, closed = data, str(e)
+        rest, why = data, str(e)
     except (OSError, EOFError, ValueError, RuntimeError, NotImplementedError, KeyError, struct.error, zlib.error, lzma.LZMAError, zipfile.BadZipFile, tarfile.TarError):
-        rest, closed = data, 'it is broken'
+        rest, why = data, 'it is broken'
     text, all_of_it = as_text(rest)
     mark, kind = next(((mark, kind) for mark, kind in KINDS if data.startswith(mark)), (b'', ''))
-    if not closed and ELSEWHERE.fullmatch(data):
-        closed = 'Git LFS keeps it elsewhere'
-    elif not closed and not known and (kind and (not mark.isascii() or mark == b'%PDF-') or not all_of_it):
-        closed = kind or 'no text'
-    yield Part(name, text, closed, whole)
+    if not why and ELSEWHERE.fullmatch(data):
+        why = 'Git LFS keeps it elsewhere'
+    elif not why and not known and (kind and (not mark.isascii() or mark == b'%PDF-') or not all_of_it):
+        why = kind or 'no text'
+    yield Part(name, text, why, whole, rest)
     yield from found
     if all_of_it and not known:  # `forms` finds the text in what stands here in base64; this names what cannot be read
         for _, more in inside_text(text):
-            for part in [Part('', '', str(more), whole)] if isinstance(more, Closed) else opened(more, '', depth + 1, spent):
-                if part.why:
-                    yield part._replace(text='')
+            yield from closed(more, depth + 1, spent)

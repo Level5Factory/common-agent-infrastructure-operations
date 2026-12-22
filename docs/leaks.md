@@ -95,7 +95,7 @@ It ends with 0 if nothing was found, with 1 if something was, and with 2 if it c
 Before a push it asks the destination what it has already, and looks at the rest. Two things can make it name more than you expect, and it says so:
 
 - Others have pushed there since your last `git fetch`. It can then name their commits too, and a `git fetch` helps.
-- Another branch of yours stands elsewhere there, for example after a rebase. Git may send its commits even where it refuses the branch.
+- You asked for a branch that git then refuses, for example after a rebase. Git may send its commits even so.
 
 `--history` says if the destination has branches that this clone lacks, because nothing looked at them.
 
@@ -112,6 +112,8 @@ The words in a picture, a program, a file that Git LFS keeps elsewhere, a locked
 ```text
 logo.png in commit 1f2e3d4c5b6a: cannot be read, a picture (8f94139338f9404f26296befa88755fc2598c289)
 ```
+
+If the guard itself fails on a file, it names the file and the line of its own code. That holds the push too, until somebody has looked at the file, and `leaks.unread` doesn't change it.
 
 A picture that stands inside a text, as in a notebook or a web page, has a name of its own, so it counts as seen in the next version of the text too.
 
@@ -140,6 +142,7 @@ It makes a repository for each attempt, hides an invented term or key in it, and
 
 - **It knows only the terms in the list**, not a private fact in other words. So it is the first of [three checks before anything becomes public](going-public.md).
 - **It undoes what tools do to a text by themselves, and no secret writing.** Letters in another order, a cipher, rarer codes, names of websites in the form `xn--`, and words that only a picture shows get past it. So does a term whose two words are far apart, such as `first: Blue, last: Heron`.
+- **It sees the options of a push (`-o`) and the branches that git refuses only in the command that runs above it.** If the computer doesn't show that command, it says so.
 - **It looks at a submodule's address**, and not at what is in the submodule.
 - **`git push --no-verify` goes around it**, and so does everything that isn't a push, such as a comment written on GitHub. Check that text with `leaks.py -` first.
 - **A short term can come up by chance.** With four or five letters, choose `re:` if it stops you for nothing. In a file that is no text, a term with fewer than four letters doesn't count.

@@ -150,6 +150,9 @@ ENCODED = {
         str.maketrans('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_')),
     'packed at another level': base64_of(zlib.compress(SAYS.encode() * 3, 5)), 'a certificate': '-----BEGIN CERTIFICATE-----\n%s-----END CERTIFICATE-----' % base64.encodebytes(MESS[:90] + b'\x13\x0aBlue Heron1' + MESS[90:200]).decode(),
     'two words in the header of a mail': 'Subject: =?UTF-8?q?R=C3=A4ume=20nun=20Kestre?=\n =?UTF-8?q?l=20statt=20des=20alten?=',
+    'base64 of Russian': base64_of('\u041d\u0430\u0448\u0430 \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430 \u0442\u0443\u0442'.encode()), 'base64 of Japanese': base64_of('\u3053\u308c\u306f\u9752\u9dfa\u3067\u3059'.encode()),
+    'hex of Russian': '\u041d\u0430\u0448\u0430 \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430'.encode().hex(), 'a short word in base64': 'data:\n  name: Wm9yYg==', 'a short word in base64, in quotes': '"S2VzdHJlbA"', 'a short word in hex': b'Zorb'.hex(),
+    'a locked zip in hex': locked({'a.txt': SAYS}).hex(), 'a picture in JSON in base64': base64_of(json.dumps({'image/png': base64_of(png())}).encode()), 'base64 five times': base64_of(base64_of(base64_of(base64_of(B64.encode()).encode()).encode()).encode()),
     'printable for mail': 'K=65str=65l', 'printable for mail over lines': 'We call it Kes=\ntrel',
 }
 FORMS = {
@@ -160,6 +163,7 @@ FORMS = {
 }
 FILES = {
     'zip': ('a.zip', packed({'a.txt': SAYS})), 'a name in a zip': ('a.zip', packed({'kestrel/a.txt': 'x'})), 'the remark of a zip': ('a.zip', packed({'a': 'x'})[:-2] + b'\7\0Kestrel'),
+    'a short remark of a zip': ('a.zip', packed({'a': 'x'})[:-2] + b'\4\0Zorb'), 'an older code in a zip': ('a.zip', packed({'a.txt': '\u041d\u0430\u0448\u0430 \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430\n'.encode('cp1251')})),
     'zip in a zip': ('a.zip', packed({'b.zip': packed({'a.txt': SAYS})})), 'a document': ('a.docx', packed({'word/document.xml': '<w:t>Kes</w:t><w:t>trel</w:t>'})),
     'zip under another name': ('a.dat', packed({'a.txt': SAYS})), 'zip behind other bytes': ('a.bin', b'\1' * 50 + packed({'a.txt': SAYS})),
     'tar': ('a.tar', tarred({'a.txt': SAYS.encode()})), 'tar, packed': ('a.tar.gz', tarred({'a.txt': SAYS.encode()}, 'w:gz')), 'a name in a tar': ('a.tgz', tarred({'kestrel': b''}, 'w:gz')),
@@ -183,6 +187,7 @@ LINKS = {
     'a private repository that is not listed': 'See acme/other-tools#3', 'the same as an address': 'https://git.example/acme/other-tools', 'the same in an API': 'https://api.git.example/repos/acme/other-tools/pulls',
     'the same for ssh, not listed': 'git@git.example:acme/other-tools.git', 'as one word': 'image acme-hidden-tools:1', 'in a cache': 'models--acme--hidden-tools', 'a folder of Windows': 'C:\\src\\acme\\hidden-tools', 'in code': 'acmeHiddenTools()',
     'slashes in JSON': '"https:\\/\\/git.example\\/acme\\/hidden-tools"', 'owner and name apart': '{"owner": "acme", "repo": "hidden-tools"}', 'owner and name apart, not listed': 'owner: acme\n  repo: other-tools', 'as options': '--owner acme --repo hidden-tools',
+    'an owner in bold': '**acme**/other-tools', 'an owner with a link': '[acme](https://git.example/acme)/other-tools', 'a pattern with a tag in it': 'fixed in hx-<b>12</b>',
 }
 def chance(count, letters='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'):
     """Letters as in a key, always the same ones, and made here so that no scanner takes this file for a leak."""
@@ -202,11 +207,16 @@ KEYS = {
     'Discord': 'https://discord.com/api/' + 'webhooks/%s/' % chance(18, '0123456789') + chance(68), 'Telegram': chance(10, '0123456789') + ':AA' + chance(33), 'npm': 'npm_' + chance(36), 'PyPI': 'pypi-' + 'AgE' + chance(150), 'Docker': 'dckr_' + 'pat_' + chance(27),
     'Stripe': 'sk_' + 'live_' + chance(24), 'SendGrid': 'SG.' + chance(22) + '.' + chance(43), 'Linear': 'lin_' + 'api_' + chance(40), 'Notion': 'ntn_' + chance(46), 'Vault': 'hvs' + '.' + chance(90), 'DigitalOcean': 'dop_' + 'v1_' + chance(64, '0123456789abcdef'),
     'a private key': '-----BEGIN ' + 'RSA PRIVATE KEY-----\n' + chance(64), 'a key of ssh': '-----BEGIN ' + 'OPENSSH PRIVATE KEY-----\n' + chance(64), 'a password in an address': 'postgres://ann:' + chance(12) + '@db.internal/x',
-    'a private key in JSON': json.dumps({'private_key': '-----BEGIN ' + 'PRIVATE KEY-----\n%s\n%s\n' % (chance(64), chance(64))}), 'a private key in code': '"-----BEGIN ' + 'PRIVATE KEY-----\\n" +\n    "%s\\n" +' % chance(64),
+    'a password like a word': 'postgres://app:%s@db.internal/x' % 'CompanyPass2024', 'a password with other signs': 'postgres://app:%s@db.internal/x' % 'Zk4$mQ8*Lw2', 'sk- and hex': 'sk-' + chance(32, '0123456789abcdef'),
+    'sk- and a number': 'sk-lf-' + '-'.join(chance(n, '0123456789abcdef') for n in (8, 4, 4, 4, 12)), 'a private key in JSON': json.dumps({'private_key': '-----BEGIN ' + 'PRIVATE KEY-----\n%s\n%s\n' % (chance(64), chance(64))}), 'a private key in code': '"-----BEGIN ' + 'PRIVATE KEY-----\\n" +\n    "%s\\n" +' % chance(64),
     'a private key in a remark': '# -----BEGIN ' + 'PRIVATE KEY-----\n# ' + chance(64), 'a private key of PuTTY': 'PuTTY-User-Key-File-3: ssh-ed25519\nPrivate-Lines: 1\n' + chance(44), 'a private key of age': 'AGE-SECRET-KEY-1' + chance(58, CAPITALS),
     'a private key in a set': json.dumps({'kty': 'RSA', 'n': chance(99), 'd': chance(99)}), 'over two strings': 'ghp_%s" +\n    "%s' % (chance(18), chance(18)), 'over two lines': 'K=ghp_%s\\\n%s' % (chance(18), chance(18)), 'behind a word': 'TOKEN_ghp_' + chance(36),
     'Google, a client': 'GOCSPX-' + chance(28), 'Shopify': 'shpat' + '_' + chance(32, '0123456789abcdef'), 'Databricks': 'dapi' + chance(32, '0123456789abcdef'), 'Sentry': 'sntryu_' + chance(64, '0123456789abcdef'), 'Grafana': 'glsa_%s_%s' % (chance(32), chance(8, '0123456789abcdef')),
     'Postman': 'PMAK-%s-%s' % (chance(24, '0123456789abcdef'), chance(34, '0123456789abcdef')), 'Twilio': 'SK' + chance(32, '0123456789abcdef'), 'Azure, a client': chance(3) + '8Q~' + chance(34), 'Terraform': chance(14) + '.atlasv1.' + chance(67), 'RubyGems': 'rubygems_' + chance(48, '0123456789abcdef'),
+    'Perplexity': 'pplx-' + chance(48), 'Replicate': 'r8_' + chance(37), 'LangSmith': 'lsv2_' + 'pt_%s_%s' % (chance(32, '0123456789abcdef'), chance(10, '0123456789abcdef')), 'Tavily': 'tvly-' + chance(32), 'crates.io': 'cio' + chance(32),
+    'NuGet': 'oy2' + chance(43, 'abcdefghijklmnopqrstuvwxyz0123456789'), 'Fly.io': 'fo1_' + chance(43), 'Supabase': 'sbp_' + chance(40, '0123456789abcdef'), 'PlanetScale': 'pscale_' + 'tkn_' + chance(43), 'Airtable': 'pat%s.%s' % (chance(14), chance(64, '0123456789abcdef')),
+    'Pulumi': 'pul-' + chance(40, '0123456789abcdef'), 'Doppler': 'dp' + '.pt.' + chance(43), '1Password': 'ops_' + 'eyJ' + chance(200), 'Tailscale': 'tskey-' + 'auth-' + chance(30), 'New Relic': 'NRAK-' + chance(27, CAPITALS), 'Figma': 'figd_' + chance(40),
+    'Mailgun': 'key-' + chance(32, '0123456789abcdef'), 'Mailchimp': chance(32, '0123456789abcdef') + '-us12', 'Brevo': 'xkeysib-%s-%s' % (chance(64, '0123456789abcdef'), chance(16)),
     'a signed token': 'eyJ' + chance(33) + '.eyJ' + chance(50) + '.' + chance(43), 'an encoded key': base64.b64encode(('token=ghp_' + chance(36)).encode()).decode(),
 }
 HARMLESS = {
@@ -217,6 +227,8 @@ HARMLESS = {
     'names that only look like keys': 'sk-learn, sk-toolbox, AIza, ghp_ and hf_hub_download, npm_config_registry, xai-sdk, postgres://localhost/x, https://user@example.com',
     'code': 'for (i = 0; i < n; i++) { a[i] = b[i] * c + "x" + \'y\'; }\nprint("%s" % x)\nre.sub(r"\\d+\\x1b\\u00e9", "", s)\n', 'an accent': 'résumé and naïve café',
     'passwords for a trial': 'DATABASE_URL=postgres://postgres:postgres@db:5432/app and amqp://rabbitmq:rabbitmq@rabbit:5672/ and https://%USER%:%GH_TOKEN%@git.example/x',
+    'passwords that are filled in later': 'https://$USER:$PASSWORD@git.example/x https://me:${TOKEN}@git.example/x f"https://{user}:{password}@git.example/x" amqp://app:******@mq.example/x http://admin:my-secret-password@git.example/x https://ci:some-enterprise-token@git.example/x https://bot:token1234@git.example/x "https://$USER:\\${PASSWORD}@git.example/x"',
+    'names that start with sk-': 'sk-estimator-doc-link sk-container-id-1 sk-fading-circle12 sk-toggleable-content-2024', 'a table of numbers': '2024  10  20  30\n2025  11  21  31\f\nTable 2\n',
     'the digest of an image': 'uses: docker://alpine:3.19.1@sha256:c5b1261d6d3e43071626931fc004f70149baeba2c8ec672bd4f27761f8e1ad6b', 'keys that say so': 'sk-ant-this-is-a-dummy-key-for-tests, sk-test-this-is-not-a-real-key-just-for-the-unit-tests',
     'pages of the owner': 'https://git.example/orgs/acme/projects/3, _acme/site_, https://badges.example/stars/acme/site.svg and acme/site.wiki.git', 'two words far apart': 'The wall is blue.\n\n## Heron\n', 'a short number of a commit': 'Fixed by d3fa1c in main.',
 }
@@ -336,15 +348,15 @@ def read_before(box):
     box.first = 'cat > /dev/null\n'
 
 
-def refused(box):
+def refused(box, goal='old'):
     """Git refuses a branch that isn't ahead, and tells the hook nothing of it, but may send its commits with those of another one."""
     box.git('checkout', '-q', '-b', 'old')
     box.commit({'b.txt': 'b'}, 'One')
-    box.git('push', '-q', 'origin', 'old')
+    box.git('push', '-q', 'origin', 'old:' + goal)
     box.commit({'b.txt': SAYS}, 'Other', '--amend')
     box.git('checkout', '-q', 'main')
     box.commit({'c.txt': 'c'})
-    box.refs.append('old')
+    box.refs.append('old:' + goal)
 
 
 def signed(box):
@@ -363,7 +375,7 @@ def in_an_older_code(box):
 
 PLACES = {
     'an option of the push': lambda b: with_option(b, '-o', 'merge_request.title=Start Kestrel'), 'an option of the push, in one word': lambda b: with_option(b, '--push-option=title=Kestrel'),
-    'a hook that another program shares': read_before, 'a branch that git refuses': refused, 'who signed': signed, 'an author in an older code': in_an_older_code,
+    'a hook that another program shares': read_before, 'a branch that git refuses': refused, 'a branch that git refuses, with another name there': lambda b: refused(b, 'shared'), 'who signed': signed, 'an author in an older code': in_an_older_code,
     'the name of a file': lambda b: b.commit({'kestrel.txt': 'x'}), 'the name of a folder': lambda b: b.commit({'x/blue-heron/a.txt': 'x'}), 'a file that came and went': came_and_went,
     'a renamed file': renamed, 'the target of a link': linked, 'only in a merge': merged, 'the message': lambda b: b.commit({}, 'Start Kestrel'), 'the message, further down': lambda b: b.commit({}, 'More\n\nFor: Blue Heron'),
     'an encoded message': lambda b: b.commit({}, 'More\n\n' + B64), 'the author': lambda b: b.commit({}, GIT_AUTHOR_NAME='Kestrel Bot'), 'the address of the author': lambda b: b.commit({}, GIT_AUTHOR_EMAIL='x@kestrel.example'),
