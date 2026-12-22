@@ -2,6 +2,7 @@
 method = "squash"                           # or merge, or rebase
 max_lines = 300                             # unless set: no limit
 person = ["default", "docs/legal/*"]        # `default`: what runs checks, pins packages or tells agents how to work
+                                            # in a repository's own file, "organization" stands for the list of its organization
 reverts = 2                                 # 0: no limit
 revert_days = 90
 checks = ["build", "tests", "status:scan"]  # unless set: any check

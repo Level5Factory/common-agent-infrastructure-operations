@@ -250,7 +250,7 @@ def named(path, setting):
     return any(fnmatch.fnmatchcase(path, p.strip()) for p in os.environ[setting].splitlines() if p.strip())
 
 
-def gather(number, old, new, base):
+def gather(number, old, new, base, special=()):
     """What a reviewer reads, by the name of the file: the change from `old` to `new`, what it is for, and the rules in `base`."""
     # as it is now: the event still has the old description when a run is repeated. For GitHub a pull request is an issue too
     description = issue(number)
@@ -263,11 +263,11 @@ def gather(number, old, new, base):
     # from the base, so that a change cannot loosen its own review
     for path in (git('ls-tree', '--full-tree', '-r', '-z', '--name-only', base) or '').split('\0'):
         for folder, wanted in (('rules', os.path.basename(path) in RULES or named(path, 'MORE_RULES')), ('spec', named(path, 'SPEC'))):
-            if wanted:
+            if path and wanted:
                 parts['%s/%s' % (folder, path)] = git('show', '%s:%s' % (base, path)) or ''
     # with the old names, so that a new one does not hide what a file was
     care = [name for name in (git('diff-tree', '-r', '--name-only', '--no-renames', '-z', old, new) or '').split('\0')
-            if name and (for_a_person(name, BY_HAND) or named(name, 'MORE_RULES'))]
+            if name and (for_a_person(name, [*BY_HAND, *special]) or named(name, 'MORE_RULES'))]
     if care:
         parts['care.md'] = CARE + ''.join('- %s\n' % json.dumps(name) for name in care)
     known = '\n'.join(elsewhere(parts['changes.diff'], old, new))
@@ -290,6 +290,12 @@ def name_of(parts):
     near = {j for i, line in enumerate(lines) if re.match(r'[+-](?!\+\+ |-- )', line) for j in range(i - 3, i + 4)}
     lines = [line for i, line in enumerate(lines) if i in near or not line.startswith(' ')]
     return '-'.join(hashlib.sha256(text.encode()).hexdigest()[:16] for text in (parts['pull-request.md'], '\n'.join(lines)))
+
+
+def held_to(parts, branch):
+    """A name for what a change is held to: the rules, the spec, and the branch that it goes into."""
+    known = [branch, sorted((name, text) for name, text in parts.items() if name.startswith(('rules/', 'spec/')))]
+    return hashlib.sha256(json.dumps(known).encode()).hexdigest()[:16]
 
 
 def shown(parts):
@@ -332,7 +338,7 @@ def prepare():
         output('verdict', 'changes')
         sys.exit('::error title=Reviewed before::Claude has asked for changes in exactly this already: %s. Push a commit, or change the '
                  'description and run the job again, to have it reviewed again.' % before)
-    output('digest', digest + ' ' + name_of(parts))
+    output('digest', ' '.join((digest, name_of(parts), held_to(parts, pull['base']['ref']))))
     # Take the rest out of sight, unless it has changes of its own. `git sparse-checkout disable` brings it back
     git('sparse-checkout', 'set', '--no-cone', '!/*')
     left = [f for f in git('ls-files', '-z').split('\0') if f and shows(f)]

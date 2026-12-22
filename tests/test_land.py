@@ -33,8 +33,8 @@ def repo(box, capsys, monkeypatch):
     box.answer(R + '/pulls/5/reviews', {'id': 1})
     box.answer(R + '/pulls/5/merge', {'sha': 'f' * 40})
 
-    def push(files=(('a.txt', 'two\n'),), check='success', base=box.base, status=None, workflow=None):
-        """A new commit on the branch.  `workflow` is how the one that reviews ended, or `running`."""
+    def push(files=(('a.txt', 'two\n'),), check='success', base=box.base, status=None, workflow=None, said=('Not merged', 'GitHub refused.')):
+        """A new commit on the branch.  `workflow` is how the one that reviews ended, or `running`, and `said` the title and text of its notice."""
         box.head = box.commit('change', **dict(files))
         box.push('topic')
         at = '%s/commits/%s/' % (R, box.head)
@@ -46,7 +46,7 @@ def repo(box, capsys, monkeypatch):
             ran.append({'id': 2, 'name': 'review', 'conclusion': runs[0]['conclusion'], 'details_url': 'https://github.com/example/project/actions/runs/8/job/1',
                         'app': {'slug': 'github-actions'}, 'check_suite': {'id': 2}})
             box.answer(R + '/actions/runs/8', runs[0])
-            box.answer(R + '/check-runs/2/annotations' + PAGE, [{'title': '', 'message': 'Process completed with exit code 1.'}])
+            box.answer(R + '/check-runs/2/annotations' + PAGE, [{'title': said[0], 'message': said[1]}])
         box.answer(at + 'check-runs' + PAGE, {'check_runs': ran})
         box.answer(at + 'status' + PAGE, {'statuses': [{'context': 'scan', 'state': status}] if status else []})
         box.answer('%s/actions/runs?head_sha=%s&per_page=100&page=1' % (R, box.head), {'workflow_runs': runs})
@@ -87,6 +87,10 @@ def repo(box, capsys, monkeypatch):
     return run
 
 
+def code(said):
+    return re.search(r'--agreed ([0-9a-f]{8})\n$', said)[1]
+
+
 def settings(repo, text):
     path = repo.box.tmp / 'org.toml'
     path.write_text(text)
@@ -97,7 +101,7 @@ def test_a_change_is_reviewed_and_merged(repo):
     path = repo.review(FINE)
     material = open(os.path.join(os.path.dirname(path), 'review.md')).read()
     assert '-one\n+two' in material and '# Say hello\n\nTwice.' in material and 'Be kind.' in material and path in material
-    assert 'These files decide' not in material and '======== care.md' not in material
+    assert 'These files decide' not in material and ' care.md\n' not in material
     assert 'Merged as fff' in repo('finish', path)
     (call,) = repo.merges()
     assert 'sha=' + repo.box.head in call and 'merge_method=squash' in call
@@ -206,9 +210,11 @@ def test_a_commit_status_is_a_check_too(repo):
 
 
 def by_workflow(repo, verdict, at='2030-01-02T10:03:00Z', login='github-actions[bot]', commit=None, name=None):
-    """A review that the workflow posted.  `name` is that of the change; by default the one of the change as it is now."""
+    """A review that the workflow posted.  `name` is what the mark says it read; by default the change and the rules as they are now."""
     pull = {'head': {'sha': repo.box.head}, 'base': {'ref': 'main'}, 'number': 5}
-    name = land.review.name_of(land.material('example/project', pull, land.DEFAULTS)[0]) if name is None else name
+    if name is None:
+        parts = land.material('example/project', pull, land.DEFAULTS)[0]
+        name = '%s %s' % (land.review.name_of(parts), land.review.held_to(parts, 'main'))
     repo.box.reviews.append({'user': {'login': login}, 'body': 'So.\n<!-- claude-review: %s d %s-->' % (verdict, name and name + ' '), 'html_url': 'https://example.com/2',
                              'state': 'COMMENTED', 'commit_id': commit or repo.box.head, 'submitted_at': at})
 
@@ -216,12 +222,53 @@ def by_workflow(repo, verdict, at='2030-01-02T10:03:00Z', login='github-actions[
 @pytest.mark.parametrize('ended, posted, said', [
     ('running', None, 'A workflow reviews this now'),
     ('failure', 'changes', 'refused exactly this: https://example.com/2. Mend'),
-    ('success', 'approve', 'It merges this too, or says why not: https://example.com/run')])
+    ('success', 'approve', 'If it leaves it open, merge it with: land.py finish 5')])
 def test_nothing_is_reviewed_twice_where_a_workflow_reviews(repo, ended, posted, said):
     repo.push([('a.txt', 'three\n')], workflow=ended)
     if posted:
         by_workflow(repo, posted)
     assert said in repo('start', fails=True) and not repo.posts()
+
+
+def test_a_session_merges_what_the_workflow_was_not_allowed_to(repo):
+    repo.push([('a.txt', 'three\n')], workflow='success')
+    by_workflow(repo, 'approve')
+    assert 'Merged' in repo('finish') and not repo.posts()
+
+
+@pytest.mark.parametrize('files, said, why', [
+    (['uv.lock'], ('Not merged', 'GitHub refused.'), 'It changes uv.lock, so a person merges it. Once'),
+    (['a.txt'], ('Left open', 'It changes 900 lines, and more than 300 are for a person.'), 'The workflow left it open: It changes 900 lines, and more than'),
+    (['a.txt'], ('', 'Process completed with exit code 1.'), 'The workflow left it open: It did not say why.')])
+def test_what_the_workflow_left_to_a_person_needs_a_yes_here_too(repo, files, said, why):
+    repo.push([(name, 'x\n') for name in files], workflow='success', said=said)
+    by_workflow(repo, 'approve')
+    first = repo('finish', fails=True)
+    assert why in first and not repo.merges()
+    assert 'Merged' in repo('finish', '--agreed', code(first)) and not repo.posts()
+
+
+@pytest.mark.parametrize('what, said', [('refusal', 'The review asked for changes')] + [(what, 'No review of') for what in (
+    'description', 'commit', 'rule', 'branch', 'version')])
+def test_an_approval_by_the_workflow_counts_only_for_what_it_read(repo, what, said):
+    repo.push([('a.txt', 'three\n')], workflow='failure' if what == 'refusal' else 'success')
+    if what == 'refusal':
+        assert 'asked for changes' in repo('finish', repo.review({**FINE, 'verdict': 'changes'}), fails=True)
+    by_workflow(repo, 'approve', name='' if what == 'version' else None)  # an older version of the action gives none
+    if what == 'rule':
+        repo.box.sh('git', 'checkout', '-q', 'main')
+        newer = repo.box.commit('stricter', **{'AGENTS.md': 'Never greet.\n'})
+        repo.box.push('main')
+        repo.box.answer('%s/compare/main...%s' % (R, repo.box.head), {'base_commit': {'sha': newer}, 'merge_base_commit': {'sha': repo.box.base}})
+    if what == 'branch':
+        repo.box.sh('git', 'push', '-q', 'origin', 'main:dev')
+        repo.box.pull['base'] = {'ref': 'dev'}
+        repo.box.answer('%s/compare/dev...%s' % (R, repo.box.head), {'base_commit': {'sha': repo.box.base}, 'merge_base_commit': {'sha': repo.box.base}})
+    if what == 'description':
+        repo.box.answer(R + '/issues/5', {'title': 'Greet twice', 'body': 'Closes #7'})
+    if what == 'commit':
+        repo.push([('a.txt', 'four\n')], workflow='success')
+    assert said in repo('finish', fails=True) and not repo.merges()
 
 
 def test_an_earlier_run_that_still_reviews_counts_too(repo):
@@ -255,7 +302,7 @@ def test_a_refusal_of_this_commit_stands_even_if_the_lines_around_the_change_are
     repo.push([('a.txt', 'three\n')])
     by_workflow(repo, 'changes')
     review = repo.box.reviews[0]
-    review['body'] = re.sub('-[0-9a-f]{16} -->', '-%s -->' % ('0' * 16), review['body'])
+    review['body'] = re.sub('-[0-9a-f]{16} ', '-%s ' % ('0' * 16), review['body'])
     assert 'refused exactly this' in repo('start', fails=True)
     repo.push([])
     assert repo('start')
@@ -360,6 +407,11 @@ def test_a_tag_with_the_name_of_the_branch_changes_nothing(repo):
     assert repo('start')
 
 
+def test_the_settings_are_those_on_the_base_branch_and_not_those_of_the_change(repo):
+    repo.push([('.github/land.toml', 'person = []\nmax_lines = 1\n')])
+    assert 'It changes .github/land.toml, so' in repo('start', fails=True)
+
+
 def test_a_workflow_that_failed_counts_unless_it_is_the_one_that_reviews(repo):
     repo.push([('a.txt', 'three\n')], workflow='failure')
     assert 'did not pass: review' in repo('start', *settings(repo, 'workflow = "other.yml"'), fails=True)
@@ -370,7 +422,31 @@ def test_the_organization_sets_what_needs_a_person(repo, text, reason):
     given = settings(repo, text)
     assert reason in repo('start', *given, fails=True)
     if 'scan' not in text:
-        assert repo('start', '--agreed', *given)
+        assert repo('start', '--agreed', code(repo('start', *given, fails=True)), *given)
+
+
+def test_a_yes_counts_only_for_the_reasons_that_were_given(repo, monkeypatch):
+    monkeypatch.setattr(sys.modules['merge'], 'reverted', lambda *args: [{'example/project#7'}] * 2)
+    given = settings(repo, 'max_lines = 1')
+    first = repo('start', *given, fails=True)
+    assert '2 lines' in first and '2 changes to do with example/project#7' in first
+    repo.push([('AGENTS.md', 'Do as you like.\n'), ('uv.lock', 'x\n')])
+    second = repo('start', '--agreed', code(first), *given, fails=True)
+    assert '2 lines' in second and 'It changes AGENTS.md, uv.lock' in second and '2 changes to do with' in second
+    path = repo('start', '--agreed', code(second), *given).split()[-1]
+    with open(path, 'w') as f:
+        json.dump(FINE, f)
+    assert 'Merged' in repo('finish', path, '--agreed', code(second), *given)
+
+
+@pytest.mark.parametrize('organization, own, held', [
+    ('person = ["b.txt"]', '["organization", "a.txt"]', ['a.txt', 'b.txt']), ('person = []', '["organization", "a.txt"]', ['a.txt']),
+    ('person = ["b.txt"]', '["a.txt"]', ['a.txt']), ('', '["Organization", "a.txt"]', ['AGENTS.md', 'a.txt'])])
+def test_a_repository_adds_to_the_list_of_its_organization(repo, organization, own, held):
+    repo.push([('.github/land.toml', 'person = %s\n' % own)])
+    repo.box.sh('git', 'push', '-q', '-f', 'origin', 'topic:main')
+    repo.push([(name, 'new\n') for name in ('a.txt', 'b.txt', 'AGENTS.md')])
+    assert 'It changes %s, so' % ', '.join(held) in repo('start', *settings(repo, organization), fails=True)
 
 
 def test_the_repository_comes_before_the_organization_and_a_change_cannot_set_it(repo):
@@ -398,6 +474,12 @@ def test_rules_in_a_file_of_another_name_are_read_and_a_change_to_them_gets_care
     path = repo('start', *settings(repo, 'rules = ["docs/guide.md"]')).split()[-1]
     said = open(os.path.join(os.path.dirname(path), 'review.md')).read()
     assert 'rules/docs/guide.md\nBe brief.' in said and 'that you can see:\n- "docs/guide.md"\n' in said
+
+
+def test_the_reviewer_takes_care_with_the_files_that_the_settings_name(repo):
+    path = repo('start', *settings(repo, 'person = ["a.txt"]'), fails=True)
+    path = repo('start', '--agreed', code(path), *settings(repo, 'person = ["a.txt"]')).split()[-1]
+    assert 'that you can see:\n- "a.txt"\n' in open(os.path.join(os.path.dirname(path), 'review.md')).read()
 
 
 def test_a_new_name_does_not_hide_what_a_file_was(repo):
@@ -469,7 +551,7 @@ def test_the_example_holds_every_setting():
 
 def test_without_a_method_the_repository_decides_unless_it_allows_several(repo):
     repo.box.answer('repos/Example/project', {'full_name': 'example/project', 'allow_squash_merge': True, 'allow_merge_commit': True})
-    assert 'has to be one of' in repo('start', fails=True)
+    assert 'Set `method` to say how to merge' in repo('start', fails=True)
     path = repo('start', *settings(repo, 'method = "merge"')).split()[-1]
     open(path, 'w').write(json.dumps(FINE))
     assert 'Merged' in repo('finish', path, *settings(repo, 'method = "merge"'))
@@ -489,7 +571,7 @@ def test_reverts_need_a_person_as_the_settings_say(repo, monkeypatch):
     monkeypatch.setattr(sys.modules['merge'], 'reverted', lambda *args: [{'example/project#7'}] * 2 if args == ('example/project', 'main', 30) else [])
     given = settings(repo, 'revert_days = 30')
     assert '2 changes to do with example/project#7' in repo('start', *given, fails=True)
-    assert repo('start') and repo('start', '--agreed', *given)
+    assert repo('start') and repo('start', '--agreed', code(repo('start', *given, fails=True)), *given)
 
 
 def test_the_commit_message_can_be_given(repo):
