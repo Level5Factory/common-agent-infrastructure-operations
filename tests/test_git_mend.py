@@ -85,8 +85,11 @@ def test_an_open_branch_takes_main_in(work, capsys):
     assert work.sh('git', 'rev-parse', 'fix', cwd=work.remote) == work.first
     assert sync(capsys) == (0, 'fix: pushed; 4 commits ahead of main\n')
     assert log(work)[1:] == ['third', 'second', 'first'] and (work.clone / 'b').read_text() == 'B\n'
-    work.sh('git', 'checkout', '-q', '--orphan', 'pages')
-    assert sync(capsys, '-m', 'pages') == (0, 'pages: committed 3 files; pushed; 1 commit ahead of main\n')
+    work.sh('git', 'checkout', '-qb', 'new', 'origin/main')
+    work.commit('one', a='x\n2\n3\n', c='c\n')
+    work.commit('two', a='y\n2\n3\n')
+    on_main(work, a='y\n2\n3\n')  # a rebase would stop at `one`, and a merge does not
+    assert sync(capsys) == (0, 'new: took in 1 commit of main; pushed; 3 commits ahead of main\n')
 
 
 def test_a_conflict_changes_nothing_but_the_work_is_safe(work, capsys):
@@ -152,8 +155,7 @@ def test_a_hook_that_stops_the_merge(work, capsys):
 def test_what_stops_it(work, capsys):
     work.write('a', 'x')
     assert '1 file not committed' in sync(capsys)[1]
-    work.sh('git', 'config', 'remote.origin.pushurl', 'nowhere')
-    assert 'committed 1 file; not pushed: ' in sync(capsys, '-m', 'x')[1]
+    work.sh('git', 'stash', '-q')
     work.sh('git', 'checkout', '-q', '--detach')
     assert 'no branch is checked out' in sync(capsys)[1]
     work.sh('git', 'checkout', '-q', 'fix')

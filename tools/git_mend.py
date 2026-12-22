@@ -186,9 +186,10 @@ class Clone:
         if replace and since == old:
             self.git('reset', '-q', '--keep', other)
         elif replace:
-            if self.git('rebase', '-q', '--onto', other, since, ok=None).returncode and self.busy():
+            failed = self.git('rebase', '-q', '--onto', other, since, ok=None).returncode
+            if failed and self.busy():
                 self.git('rebase', '--abort')
-            if self.tree('HEAD') != tree:  # a merge among the commits held a change of its own, which a rebase leaves out
+            if failed or self.tree('HEAD') != tree:  # a merge among the commits held a change of its own, which a rebase leaves out
                 self.git('reset', '-q', '--keep', old)
                 return self.take(other, since)
         else:
@@ -234,7 +235,7 @@ def sync(clone, onto=None, text=None, start=None, push=True):
         if conflicts:
             raise Failed('; '.join(said + ['not pushed: %s has other commits, which conflict in %s. Run git merge %s' % (other, plain(*conflicts), other)]))
         said.append('took in what %s had' % other)
-    if not clone.has(main, 'HEAD') and clone.text('merge-base', main, 'HEAD', ok=(0, 1)):  # else it has a history of its own
+    if not clone.has(main, 'HEAD'):
         (done, by), behind = clone.landed(clone.commit('HEAD'), main), clone.ahead(main, 'HEAD')
         since = done or (None if there else clone.text('merge-base', main, 'HEAD', ok=(0, 1)))
         # commits that a branch on the remote has too, this one or one that it is built on, are never replaced by others
@@ -249,10 +250,7 @@ def sync(clone, onto=None, text=None, start=None, push=True):
         said.append('it has no work that %s lacks' % base)
     elif push and there != clone.commit('HEAD'):  # what is there and not here has landed
         lease = [] if not there or clone.has(there, 'HEAD') else ['--force-with-lease=refs/heads/%s:%s' % (here, there)]
-        try:
-            clone.git('push', '-q', '-u', '--recurse-submodules=check', *lease, clone.remote, 'HEAD:refs/heads/' + here)
-        except Failed as e:
-            raise Failed('; '.join([*said, 'not pushed: %s' % e])) from None
+        clone.git('push', '-q', '-u', '--recurse-submodules=check', *lease, clone.remote, 'HEAD:refs/heads/' + here)
         said.append('pushed')
     line = '%s: %s' % (here, '; '.join(said + ['%s ahead of %s' % (count(own, 'commit'), base)] * bool(own)))
     if conflicts:
