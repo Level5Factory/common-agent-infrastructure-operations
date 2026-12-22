@@ -57,7 +57,7 @@ Set these under `with:` in the workflow.
 | --- | --- | --- | --- |
 | `review` | `model` | `claude-opus-5-6` with a key, Claude Code's own with a token | The model that reviews. With a key, give its full name |
 | `review` | `effort` | `high` | With a key: how hard the model thinks, from `low` to `max`. More finds more, and costs more |
-| `review` | `max-tokens` | `100000` | With a key: how many tokens a review may read and write. A change that needs more waits for a person |
+| `review` | `max-tokens` | `100000` | With a key: how many tokens a review may read and write. A change that needs more is not sent to Claude, and waits for a person |
 | `review` | `show-usage` | `private` | Where to show the tokens and the cost of each review: in `private` repositories, `always` or `never` |
 | `review` | `spec` | none | Files that say what the software must do, one pattern on each line |
 | `review` | `trusted` | none | Other repositories, as `owner/name`, one on each line, whose default branch counts as reviewed |
@@ -75,7 +75,7 @@ With a key and the usual model, expect about 20 cents for a change of 300 lines 
 
 - The review waits for the checks, and does not start if one fails.
 - What a review asked to change is not reviewed again until something is different: the change with its surroundings, the description, the issues, the rules, the model or the effort. An approval is not remembered, because a workflow that somebody pushes could post one under the same name. If you give `review` a `token` of your own, nothing is remembered, because only reviews by GitHub's own bot count for this.
-- `max-tokens` is a limit for each run, and all its attempts count. One answer, the thinking included, has 32,000 of them at most, however high you set the limit. An answer that breaks off counts with the most that it could have, so the real cost can be lower than the one shown.
+- `max-tokens` is a limit for each run, and all its attempts count. One answer, the thinking included, can take 32,000 of them, however high you set the limit. Claude is only asked if that many are left, because an answer that is cut short costs money for nothing. So the usual limit leaves 68,000 for the change and what goes with it. An answer that breaks off counts with the most that it could have, so the real cost can be lower than the one shown.
 - A cheaper `model` or a lower `effort` costs less, and can miss more.
 
 In a private repository, the summary of the run and the posted review say what it took. The review also has it in a hidden line for programs, `<!-- claude-usage: {…} -->`, and the action has it as the output `usage`. In a public repository everybody could read that, so only the output has it, unless you set `show-usage` to `always`. Claude Code, which reviews when you use a token, writes its cost into the log in every case.
