@@ -1,0 +1,35 @@
+name: Release
+description: Check that a pull request leaves every part ready to release, and make the releases that are due after it merges.
+inputs:
+  config:
+    description: The settings file, from the root of the repository.
+    default: .github/release-lines.toml
+  dry-run:
+    description: Set to "true" to say what would be released and release nothing.
+    default: "false"
+  token:
+    description: A token that may write contents. A check only needs to read them.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        CONFIG: ${{ inputs.config }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        BASE_REF: ${{ github.base_ref }}
+        DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
+        SCRIPT: ${{ github.action_path }}/release.py
+      run: |
+        if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+          python3 "$SCRIPT" --config "$CONFIG" check "origin/$BASE_REF"
+          exit
+        fi
+        if [ "$GITHUB_REF" != "$DEFAULT_REF" ]; then
+          echo "Releases are made from the default branch only, not from $GITHUB_REF." >&2
+          exit 1
+        fi
+        args=(publish)
+        if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+        python3 "$SCRIPT" --config "$CONFIG" "${args[@]}"

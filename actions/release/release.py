@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""Versions and releases for a repository that holds one or more parts, each versioned on its own.
+
+Each part is a release line, listed in `.github/release-lines.toml` with the files it owns, its version and its changelog
+(see docs/release.md).  The rule behind it: the default branch holds only finished work, so a pull request that changes a
+line also raises that line's version, and the release is made when it merges.  Nobody pushes a tag by hand.
+
+    release.py check <base>          on a pull request: does it leave every line ready to release?  Changes nothing.
+    release.py publish [--dry-run]   on the default branch: make every release that is due, as the tag <line>/v<x.y.z>
+
+Python 3.11 or later and git; gh to publish.
+"""
+import argparse
+import glob
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+import urllib.parse
+
+VERSION_RE = re.compile(r'(\d+)\.(\d+)\.(\d+)')
+TAG_RE = re.compile(r'[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*')
+REQUIRED = {'tag': str, 'title': str, 'paths': list, 'version': str, 'changelog': str}
+OPTIONAL = {'package_version': str, 'requires': list, 'unversioned': list, 'setup': str, 'check': str, 'prepare': str,
+            'package': str, 'archive': str, 'assets': list, 'extra': dict}
+TOP = {'line': list, 'guarded': list, 'allowed': list, 'hooks': dict}
+HOOKS = ('check', 'publish')
+
+
+class Failed(Exception):
+    pass
+
+
+def git(*args, check=True):
+    r = subprocess.run(['git', *args], capture_output=True, text=True)
+    if check and r.returncode != 0:
+        raise Failed('git %s: %s' % (args[0], r.stderr.strip()))
+    return r
+
+
+def shell(cmd, what, env=None):
+    """Run a command from the settings; its output, or Failed with the end of it."""
+    r = subprocess.run(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                       env={**os.environ, **(env or {})})
+    if r.returncode != 0:
+        raise Failed('%s failed (%s):\n%s' % (what, cmd, r.stdout.strip()[-3000:]))
+    return r.stdout.strip()
+
+
+# ---- settings ---------------------------------------------------------------------------------------------------------
+def typed(table, kinds, where):
+    for k, v in table.items():
+        if k not in kinds:
+            raise Failed('%s: unknown key %r' % (where, k))
+        if not isinstance(v, kinds[k]) or (k in ('paths', 'requires', 'unversioned', 'assets', 'guarded', 'allowed')
+                                           and not all(isinstance(s, str) for s in v)):
+            raise Failed('%s: %s has a value of the wrong kind' % (where, k))
+
+
+def settings(path):
+    """The settings, checked, with the lines in an order that releases what a line requires before the line."""
+    try:
+        with open(path, 'rb') as f:
+            conf = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        raise Failed('%s: %s' % (path, e))
+    typed(conf, TOP, path)
+    for h in conf.get('hooks', {}):
+        if h not in HOOKS:
+            raise Failed('%s: unknown hook %r' % (path, h))
+    lines = {}
+    for ln in conf.get('line', []):
+        where = '%s, line %r' % (path, ln.get('tag', '?'))
+        for k in REQUIRED:
+            if k not in ln:
+                raise Failed('%s: %s is missing' % (where, k))
+        typed(ln, {**REQUIRED, **OPTIONAL}, where)
+        if not TAG_RE.fullmatch(ln['tag']) or any(re.match(r'v\d', part) for part in ln['tag'].split('/')):
+            raise Failed('%s: write the tag in small letters without spaces, such as "library" or "tools/cli", and keep versions out of it' % where)
+        if ln['tag'] in lines:
+            raise Failed('%s: listed twice' % where)
+        lines[ln['tag']] = ln
+    if not lines:
+        raise Failed('%s: no [[line]]' % path)
+    conf['line'] = in_order(lines)
+    return conf
+
+
+def requires(ln):
+    """[(line, version)] from `requires`, each written "<line> <x.y.z>"."""
+    out = []
+    for s in ln.get('requires', []):
+        parts = s.split()
+        if len(parts) != 2:
+            raise Failed('line %r: write requires as "<line> <x.y.z>", not %r' % (ln['tag'], s))
+        out.append((parts[0], parse(parts[1], 'line %r, requires' % ln['tag'])))
+    return out
+
+
+def in_order(lines):
+    out, state = [], {}
+
+    def visit(tag, path):
+        if state.get(tag) == 'done':
+            return
+        if state.get(tag) == 'open':
+            raise Failed('these lines require each other: %s' % ', '.join(path))
+        state[tag] = 'open'
+        for need, _ in requires(lines[tag]):
+            if need not in lines:
+                raise Failed('line %r requires %r, which is not a line here' % (tag, need))
+            visit(need, path + [need])
+        state[tag] = 'done'
+        out.append(lines[tag])
+
+    for tag in lines:
+        visit(tag, [tag])
+    return out
+
+
+# ---- versions, tags and changelogs ------------------------------------------------------------------------------------
+def parse(text, where):
+    m = VERSION_RE.fullmatch(text.strip())
+    if not m:
+        raise Failed('%s: %r is not a version x.y.z' % (where, text.strip()))
+    return tuple(int(x) for x in m.groups())
+
+
+def written(v):
+    return '%d.%d.%d' % v
+
+
+def read(path, rev=None):
+    """A file's text, from the working tree or at a commit; None if it is not there."""
+    if rev is None:
+        if not os.path.isfile(path):
+            return None
+        with open(path, encoding='utf-8') as f:
+            return f.read()
+    r = git('show', '%s:%s' % (rev, path), check=False)
+    return r.stdout if r.returncode == 0 else None
+
+
+def version(ln, rev=None):
+    """The line's version from a plain file or a pyproject.toml; None before the line has started."""
+    path = ln['version']
+    text = read(path, rev)
+    if text is None:
+        return None
+    if os.path.basename(path) == 'pyproject.toml':
+        text = tomllib.loads(text).get('project', {}).get('version')
+        if text is None:
+            raise Failed('%s: no version under [project]' % path)
+    return parse(text, path)
+
+
+def tag_commit(tag):
+    r = git('rev-parse', '-q', '--verify', 'refs/tags/%s^{commit}' % tag, check=False)
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def changes(ln, v):
+    """The changelog's section for a version: what follows the heading `## x.y.z`, up to the next `## `."""
+    text = read(ln['changelog'])
+    if text is None:
+        raise Failed('%s is missing' % ln['changelog'])
+    m = re.search(r'^## \[?%s\]?(?:[ \t][^\n]*)?$\n?(.*?)(?=^## |\Z)' % re.escape(written(v)), text, re.M | re.S)
+    if not m:
+        raise Failed('%s has no section "## %s"' % (ln['changelog'], written(v)))
+    if not m.group(1).strip():
+        raise Failed('%s: the section for %s is empty' % (ln['changelog'], written(v)))
+    return m.group(1).strip()
+
+
+def under(path, places):
+    """How closely a file fits a list of files and folders (a folder ends in /): the longest match, or -1."""
+    return max((len(p) for p in places if path == p or (p.endswith('/') and path.startswith(p))), default=-1)
+
+
+def owner(path, lines):
+    best = max(lines, key=lambda ln: under(path, ln['paths']))
+    return best if under(path, best['paths']) >= 0 else None
+
+
+# ---- one line ---------------------------------------------------------------------------------------------------------
+def examine(ln, lines, made, done, releasing):
+    """Check a line as it is checked out; the notes that its release carries.
+
+    made: tags made in this run.  done: set-up commands already run.  releasing: what it requires must be released too."""
+    v = version(ln)
+    changes(ln, v)
+    if ln.get('package_version'):
+        m = re.search(r'^__version__\s*=\s*[\'"]([^\'"]+)[\'"]', read(ln['package_version']) or '', re.M)
+        if not m or m.group(1) != written(v):
+            raise Failed('%s says %s and %s says %s' % (ln['package_version'], m.group(1) if m else 'nothing',
+                                                        ln['version'], written(v)))
+    notes = []
+    by_tag = {x['tag']: x for x in lines}
+    for need, nv in requires(ln):
+        have, tag = version(by_tag[need]), '%s/v%s' % (need, written(nv))
+        if have is None or have < nv:
+            raise Failed('it requires %s %s, which %s does not reach' % (need, written(nv), by_tag[need]['version']))
+        # a version raised in the same pull request is released first, by the same run
+        if releasing and tag not in made and tag_commit(tag) is None and have != nv:
+            raise Failed('it requires %s %s, which was never released' % (need, written(nv)))
+        notes.append('Requires %s %s.' % (need, written(nv)))
+    if ln.get('setup') and ln['setup'] not in done and os.environ.get('CI'):    # never into a person's own Python
+        shell(ln['setup'], 'the set-up')
+        done.add(ln['setup'])
+    if ln.get('check'):
+        out = shell(ln['check'], 'the check')
+        if out:
+            notes.append(out.splitlines()[-1].strip())
+    return notes
+
+
+def assets(ln, v, stage):
+    """The files that a release carries, copied to `stage` under names that hold the line and the version."""
+    name = '%s-%s' % (ln['tag'].replace('/', '-'), written(v))
+    out = []
+    if ln.get('prepare'):
+        shell(ln['prepare'], 'the preparation of the assets')
+    for pattern in ln.get('assets', []):
+        found = sorted(p for p in glob.glob(pattern, recursive=True) if os.path.isfile(p))
+        if not found:
+            raise Failed('no file matches the asset %r' % pattern)
+        for f in found:
+            to = os.path.join(stage, '%s-%s' % (name, os.path.basename(f)))
+            if to in out:
+                raise Failed('two assets would both be called %s' % os.path.basename(to))
+            shutil.copyfile(f, to)
+            out.append(to)
+    if ln.get('archive'):
+        folder = ln['archive'].rstrip('/')
+        files = [f for f in git('ls-files', '-z', '--', folder + '/').stdout.split('\0') if f]    # only what is in git
+        if not files:
+            raise Failed('the archive folder %s holds no file in git' % folder)
+        to = os.path.join(stage, name + '.tar.gz')
+        with tarfile.open(to, 'w:gz') as t:
+            for f in files:
+                t.add(f, arcname=name + f[len(folder):], recursive=False)
+        out.append(to)
+    if ln.get('package'):
+        dist = os.path.join(stage, 'dist')
+        r = subprocess.run([sys.executable, '-m', 'build', '--outdir', dist, ln['package']], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise Failed('the package could not be built:\n%s' % (r.stdout + r.stderr).strip()[-3000:])
+        out += sorted(glob.glob(os.path.join(dist, '*')))
+    return out
+
+
+# ---- on a pull request ------------------------------------------------------------------------------------------------
+def check(conf, base):
+    if git('rev-parse', '--is-shallow-repository').stdout.strip() == 'true':
+        raise Failed('this clone holds a shallow history: check out with fetch-depth: 0')
+    lines, fork = conf['line'], git('merge-base', base, 'HEAD').stdout.strip()
+    touched, stray = {}, []
+    for f in git('diff', '--name-only', '--no-renames', '-z', fork, 'HEAD').stdout.split('\0'):
+        ln = owner(f, lines) if f else None
+        if ln:
+            touched.setdefault(ln['tag'], []).append(f)
+        elif f and under(f, conf.get('guarded', [])) >= 0 and os.path.exists(f) \
+                and os.path.basename(f) not in conf.get('allowed', ['README.md']):
+            stray.append(f)
+    bad = 0
+    if stray:
+        bad = 1
+        say('(no line)', 'FAILED: %s: a guarded folder holds only files that a line owns' % ', '.join(stray[:5]))
+    done = set()
+    for ln in lines:
+        try:
+            v, old, files = version(ln), version(ln, base), touched.get(ln['tag'], [])
+            if v is None:
+                if old is not None or files:
+                    raise Failed('%s is missing' % ln['version'])
+                say(ln['tag'], 'not started')
+                continue
+            if old is not None and v < old:
+                raise Failed('the version goes down, from %s to %s' % (written(old), written(v)))
+            raised = old is None or v > old
+            if raised and tag_commit('%s/v%s' % (ln['tag'], written(v))):
+                raise Failed('%s is released already: raise the version again' % written(v))
+            unreleased = [f for f in files if under(f, ln.get('unversioned', [])) < 0]
+            if unreleased and not raised:
+                raise Failed('%s changed and the version is still %s: raise it' % (', '.join(unreleased[:3]), written(v)))
+            notes = examine(ln, lines, set(), done, raised)
+            say(ln['tag'], '%s: %s' % (written(v), 'released when this merges' if raised else 'nothing to release'))
+            for n in notes:
+                say('', '  ' + n)
+        except Failed as e:
+            bad = 1
+            say(ln['tag'], 'FAILED: %s' % e)
+    return hook(conf, 'check', {'RELEASE_BASE': base}) or bad
+
+
+# ---- on the default branch --------------------------------------------------------------------------------------------
+def release_exists(tag):
+    """GitHub's answer; Failed when it gives none, so that a network fault is not read as "not released"."""
+    r = subprocess.run(['gh', 'api', 'repos/{owner}/{repo}/releases/tags/' + urllib.parse.quote(tag, safe=''),
+                        '--jq', '.tag_name'], capture_output=True, text=True)
+    if r.returncode == 0:
+        return r.stdout.strip() == tag
+    if 'HTTP 404' in r.stderr:
+        return False
+    raise Failed('GitHub could not say whether %s is released: %s' % (tag, r.stderr.strip()[:200]))
+
+
+def publish(conf, dry_run):
+    lines, head = conf['line'], git('rev-parse', 'HEAD').stdout.strip()
+    bad = 0 if dry_run else hook(conf, 'publish', {})
+    made, done = set(), set()
+    for ln in lines:
+        try:
+            v = version(ln)
+            if v is None:
+                say(ln['tag'], 'not started')
+                continue
+            tag = '%s/v%s' % (ln['tag'], written(v))
+            at = tag_commit(tag)
+            if at and git('merge-base', '--is-ancestor', at, 'HEAD', check=False).returncode != 0:
+                raise Failed('the tag %s is on commit %s, which is not on this branch' % (tag, at[:12]))
+            if release_exists(tag):
+                say(ln['tag'], '%s is released' % written(v))
+                continue
+            if at and at != head:
+                raise Failed('the tag %s stands on an earlier commit and has no release: remove it, or raise the version'
+                             % tag)
+            for need, nv in requires(ln):               # one that failed in this run is not there either
+                want = '%s/v%s' % (need, written(nv))
+                if want not in made and not tag_commit(want):
+                    raise Failed('it requires %s %s, which is not released' % (need, written(nv)))
+            notes = examine(ln, lines, made, done, True)
+            with tempfile.TemporaryDirectory(prefix='release-') as stage:
+                files = assets(ln, v, stage)
+                text = '\n\n'.join([changes(ln, v), '---', *notes, 'Commit %s.' % head[:12]]) + '\n'
+                title = '%s %s' % (ln['title'], written(v))
+                say(ln['tag'], '%s %s%s' % ('would release' if dry_run else 'releasing', tag, ''.join(
+                    '\n%-28s   %s' % ('', os.path.basename(f)) for f in files)))
+                if not dry_run:
+                    notes_file = os.path.join(stage, 'NOTES.md')
+                    with open(notes_file, 'w', encoding='utf-8') as f:
+                        f.write(text)
+                    r = subprocess.run(['gh', 'release', 'create', tag, '--target', head, '--title', title, '--notes-file',
+                                        notes_file, '--latest=false', *files], capture_output=True, text=True)
+                    if r.returncode != 0:
+                        raise Failed('the release was not made: %s' % r.stderr.strip()[-500:])
+            made.add(tag)
+        except Failed as e:
+            bad = 1
+            say(ln['tag'], 'FAILED: %s' % e)
+    return bad
+
+
+def hook(conf, name, env):
+    """The repository's own command for this step, if it has one."""
+    cmd = conf.get('hooks', {}).get(name)
+    if not cmd:
+        return 0
+    try:
+        say('(hook)', shell(cmd, 'the %s hook' % name, env) or 'done')
+        return 0
+    except Failed as e:
+        say('(hook)', 'FAILED: %s' % e)
+        return 1
+
+
+def say(who, what):
+    print('%-28s %s' % (who, what), flush=True)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--config', default='.github/release-lines.toml')
+    sub = ap.add_subparsers(dest='what', required=True)
+    sub.add_parser('check').add_argument('base', help='the commit that the pull request merges into')
+    sub.add_parser('publish').add_argument('--dry-run', action='store_true')
+    a = ap.parse_args(argv)
+    try:
+        os.chdir(git('rev-parse', '--show-toplevel').stdout.strip())
+        conf = settings(a.config)
+        return check(conf, a.base) if a.what == 'check' else publish(conf, a.dry_run)
+    except Failed as e:
+        print('release: %s' % e, file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,0 +1,7 @@
+# Copy to .github/branch-cleanup.toml.  Leave out what you do not change: these are the defaults, apart from keep.
+stale_days = 30
+keep = ["release/*"]
+issue_branches = ["held/issue-{number}"]
+expire_only = ["used/*"]
+delete_empty = false
+delete_unmerged = false

@@ -1,0 +1,19 @@
+# Copy to .github/release-lines.toml.  Two parts in one repository: a library, and an app that needs it.
+[[line]]
+tag = "library"
+title = "The library"
+paths = ["library/"]
+version = "library/pyproject.toml"
+changelog = "library/CHANGELOG.md"
+setup = "python3 -m pip install -q build pytest ./library"
+check = "python3 -m pytest -q library"
+package = "library"
+
+[[line]]
+tag = "app"
+title = "The app"
+paths = ["app/"]
+version = "app/VERSION"
+changelog = "app/CHANGELOG.md"
+requires = ["library 1.2.0"]
+archive = "app"

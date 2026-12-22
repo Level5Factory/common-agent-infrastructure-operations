@@ -1,0 +1,31 @@
+# Copy to .github/workflows/branch-cleanup.yml.  Settings are optional (docs/branch-cleanup.md).
+name: branch clean-up
+
+on:
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: branch-cleanup
+  cancel-in-progress: false
+
+jobs:
+  tidy:
+    # a pull request from a fork gets a token that may not delete; the daily run does its work
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/branch-cleanup@COMMIT
