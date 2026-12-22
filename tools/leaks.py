@@ -48,7 +48,8 @@ def text_of(data):
 
 def inside_of(folder):
     """The way from the root of the repository to this folder, with a `/` at its end; nothing where there is no repository."""
-    r = subprocess.run([*GIT, '-C', folder, 'rev-parse', '--show-prefix'], capture_output=True, env={**os.environ, 'LC_ALL': 'C'})
+    env = {k: v for k, v in os.environ.items() if k not in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_PREFIX')}  # a hook may get them from git
+    r = subprocess.run([*GIT, '-C', folder, 'rev-parse', '--show-prefix'], capture_output=True, env={**env, 'LC_ALL': 'C'})
     if r.returncode and b'not a git repository' not in r.stderr:
         raise Unchecked('git rev-parse: %s' % text_of(r.stderr).strip())
     return os.fsdecode(r.stdout).removesuffix('\n')
@@ -185,8 +186,9 @@ class Search:
         text = text_of(data)
         for _, term, _ in self.hits(text):
             self.note('%s, its message or who made it: %s' % (where, term))
-        # the merge of a signed tag keeps that tag too, with a space before each line
-        for who, zone in re.findall(r'(?m)^(?:author|committer| ?tagger) (.*?)(?: -?\d+ ([+-]\d+))?$', text.partition('\n\n')[0]):
+        # the merge of a signed tag keeps that tag too, with a space before each line; its message starts after a line of one space
+        head = re.sub(r'(?m)^ $(\n .*)*', '', text.partition('\n\n')[0])
+        for who, zone in re.findall(r'(?m)^(?:author|committer| ?tagger) (.*?)(?: -?\d+ ([+-]\d+))?$', head):
             for ls in self.rules:
                 if ls.zones and zone not in ls.zones:
                     self.note('%s: a time zone that %s does not allow' % (where, ls.name))

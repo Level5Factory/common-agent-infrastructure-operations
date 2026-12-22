@@ -12,6 +12,7 @@ Small tools for repositories where several agents and people work at once. They 
 | Checks | Runs the build, types, tests, linter, scans for secrets and security holes, and checks of the documentation that fit what is in the repository | GitHub action | [docs/checks.md](docs/checks.md) |
 | Audit | Lists what each repository of an organization lacks: files, protection, security settings, passing workflows | Command, `tools/audit.py` | [docs/audit.md](docs/audit.md) |
 | Leak guard | Stops a push that would carry private terms, and checks any text for them. It never prints the term | Command and git hook, `tools/leaks.py` | [docs/leaks.md](docs/leaks.md) |
+| Shared files | Keeps copies of files that several repositories share equal to their source, and brings them up to date | Command, `tools/copies.py` | [docs/copies.md](docs/copies.md) |
 | Budget | Shows what GitHub Actions and Claude's reviews used, where it went and whether the pace fits. It needs no key. For private repositories | GitHub action | [docs/budget.md](docs/budget.md) |
 | Documentation | Has an agent write a wiki of the code that says which lines each statement rests on, in open formats: OpenWiki, OKF and AI-XF | Command, `tools/wiki.py` | [docs/documentation.md](docs/documentation.md) |
 | Git mend | Shows in one call whether work is in the main branch and which commit brought it, even after a squash | Command, `tools/git_mend.py` | [docs/git-mend.md](docs/git-mend.md) |

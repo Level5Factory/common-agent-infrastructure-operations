@@ -168,7 +168,7 @@ def test_the_message_the_people_and_the_time_zone_count(box, private, said):
 
 def test_a_signed_tag_that_was_merged_counts_as_one(box, private, said):
     private('zone:+0000', r'author:.* <.*@example\.com>')
-    tag = 'object %s\ntype commit\ntag v1\ntagger Ann <ann@%%s> 1%%s\n\nfirst\n' % box.commit('fine')
+    tag = 'object %s\ntype commit\ntag v1\ntagger Ann <ann@%%s> 1%%s\n\nfirst\n\ntagger script fixed\n' % box.commit('fine')
     commit = box.sh('git', 'cat-file', 'commit', 'HEAD')
     for where, zone, count in (('example.com', ' +0000', 0), ('home.example', ' +0900', 2), ('home.example', '', 2)):
         header = 'mergetag ' + (tag % (where, zone)).rstrip('\n').replace('\n', '\n ')
@@ -194,6 +194,10 @@ def test_the_folders_of_this_computer_do_not_count(box, private, said, monkeypat
         assert said(path)[1] == [named]  # but those inside the repository do
     monkeypatch.chdir(home / 'blue')
     assert said('heron.md')[1] == said('../blue/heron.md')[1] == [named]
+    monkeypatch.setenv('GIT_DIR', '.git')  # as in a hook
+    monkeypatch.chdir(home)
+    assert said('blue/heron.md')[1] == [named]
+    monkeypatch.delenv('GIT_DIR')
     monkeypatch.chdir('/')
     (box.tmp / 'blue').mkdir()
     (box.tmp / 'blue' / 'heron.md').write_text('teal')  # in no repository

@@ -156,7 +156,7 @@ def test_all_kinds_run_one_after_the_other_and_each_failure_is_named(monkeypatch
     failing = ['lint', 'tests']
     with pytest.raises(SystemExit, match='These kinds failed: lint, tests.'):
         ck.main()
-    assert ran == ['secrets', 'security', 'lint', 'docs', 'build', 'types', 'tests']  # nothing from the repository runs before a scan
+    assert ran == ['secrets', 'security', 'lint', 'docs', 'copies', 'build', 'types', 'tests']  # nothing from the repository runs before a scan
     failing = []
     with pytest.raises(SystemExit) as end:
         ck.main()
@@ -169,6 +169,15 @@ def test_one_failure_is_enough_and_the_rest_still_runs(check, monkeypatch):
 
 
 INDEX = '---\nokf_version: "0.3"\n---\n\n# Pages\n'
+
+
+def test_shared_files_are_compared_where_there_are_settings_for_it(box, check):
+    source = box.sh('git', 'rev-parse', '--show-toplevel')
+    commit = box.commit(**{'a.txt': 'same\n'})
+    settings = '[shared]\nfrom = "%s"\ncommit = "%s"\nfiles = ["a.txt -> b.txt"]\n' % (source, commit)
+    assert check('copies')[0] == 0
+    assert check('copies', **{'copies.toml': settings, 'b.txt': 'same\n'})[0] == 0
+    assert check('copies', **{'b.txt': 'other\n'})[0] == 1
 
 
 def test_documentation_is_checked_by_the_format_that_it_says_it_has(box, monkeypatch):
