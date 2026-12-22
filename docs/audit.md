@@ -1,12 +1,23 @@
 # Audit
 
-`tools/audit.py` compares the repositories of an organization with a short baseline and prints one line for each difference, such as `acme/widgets file: has no LICENSE-MIT on main`. It only reads.
+`tools/audit.py` compares the repositories of an organization with a short baseline and prints one line for each difference, such as `acme/widgets file: has no README.md on main`. It only reads.
 
 Copy [`examples/audit.toml`](../examples/audit.toml), name your repositories in it, sign in to `gh` with an account that can read them, and run:
 
 ```sh
 python3 tools/audit.py audit.toml
 ```
+
+## The files to expect
+
+By default every repository needs a `README.md`, and a public one also needs a licence file of any kind. If your organization has a rule of its own, name the files in `public_files` and `private_files`. This one asks for two licences in public and a notice in private:
+
+```toml
+public_files = ["README.md", "LICENSE-MIT", "LICENSE-APACHE"]
+private_files = ["README.md", "LICENSE"]
+```
+
+A `*` stands for any text, and ` or ` separates names of which one is enough, as in `"LICENSE* or COPYING*"`. Capital and small letters count as the same.
 
 ## What it reports
 

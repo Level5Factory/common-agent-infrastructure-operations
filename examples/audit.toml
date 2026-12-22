@@ -3,5 +3,5 @@ repositories = ["acme/widgets", "acme/handbook"]
 
 default_branch = "main"
 stale_days = 14
-public_files = ["README.md", "LICENSE-MIT", "LICENSE-APACHE"]
-private_files = ["README.md", "LICENSE"]
+public_files = ["README.md", "LICENSE* or LICENCE* or COPYING* or UNLICENSE*"]
+private_files = ["README.md"]
