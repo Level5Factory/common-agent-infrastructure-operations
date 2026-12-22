@@ -38,6 +38,9 @@ import urllib.request
 FOLDER = '.review'
 RULES = ('AGENTS.md', 'CLAUDE.md', 'REVIEW.md')
 COMMIT = re.compile('[0-9a-f]{40}')
+# The whole change as it is, and the same text on every machine: this command heeds few settings of the user, and these undo the rest
+DIFF = ('-c', 'core.quotePath=true', '-c', 'diff.suppressBlankEmpty=false', 'diff-tree', '-p', '--no-ext-diff', '--no-textconv', '--full-index',
+        '--src-prefix=a/', '--dst-prefix=b/', '--find-renames', '--diff-algorithm=myers', '--indent-heuristic', '--unified=20')
 CLOSES = re.compile(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b', re.I)
 API = 'https://api.anthropic.com/v1/messages'
 MODEL = 'claude-opus-5-6'
@@ -148,15 +151,15 @@ def github(path):
     return json.loads(done.stdout) if done.returncode == 0 else None
 
 
-def elsewhere(diff):
+def elsewhere(diff, old='HEAD^1', new='HEAD'):
     """What the change starts to use from a repository in TRUSTED, if it is on that one's default branch, or is that branch: a line for each.
 
     That is what a submodule moves to, and what stands behind the `@` of an action or a reusable workflow."""
-    urls, paths = (dict(re.findall(r'^submodule\.(.*)\.%s (.*)$' % key, git('config', '--blob', 'HEAD^1:.gitmodules', '--get-regexp', r'\.%s$' % key) or '', re.M))
+    urls, paths = (dict(re.findall(r'^submodule\.(.*)\.%s (.*)$' % key, git('config', '--blob', old + ':.gitmodules', '--get-regexp', r'\.%s$' % key) or '', re.M))
                    for key in ('url', 'path'))
     here = '/%s/' % os.environ['GITHUB_REPOSITORY']  # an address like ../tools.git starts from this repository
     urls = {name: posixpath.normpath(here + url) if url.startswith('.') else url for name, url in urls.items()}
-    moved = re.findall(r'^:160000 160000 (\w+) (\w+) M\t(.*)$', git('-c', 'core.quotePath=false', 'diff', '--raw', '--no-abbrev', 'HEAD^1', 'HEAD') or '', re.M)
+    moved = re.findall(r'^:160000 160000 (\w+) (\w+) M\t(.*)$', git('-c', 'core.quotePath=false', 'diff', '--raw', '--no-abbrev', old, new) or '', re.M)
     for repo in os.environ['TRUSTED'].split():
         uses = {'-': collections.defaultdict(set), '+': collections.defaultdict(set)}  # by what is used, so that each is compared with itself only
         for line in diff.splitlines():
@@ -203,7 +206,7 @@ def refused(number, digest):
         for review in reviews:
             # its last line, because what comes before it may repeat words of the pull request
             last = (review['body'] or '').rstrip().rsplit('\n', 1)[-1]
-            if last == '<!-- claude-review: changes %s -->' % digest and (review['user'] or {}).get('login') == BOT:
+            if last.startswith('<!-- claude-review: changes %s ' % digest) and (review['user'] or {}).get('login') == BOT:
                 found = review['html_url']
         if len(reviews) < 100:
             return found
@@ -213,6 +216,39 @@ def refused(number, digest):
 def shows(path):
     """Whether there is anything to see at `path`. The empty folder of a submodule that was not checked out can stay behind."""
     return os.path.lexists(path) and not (os.path.isdir(path) and not os.path.islink(path) and not os.listdir(path))
+
+
+def gather(number, old, new, base):
+    """What a reviewer reads, by the name of the file: the change from `old` to `new`, what it is for, and the rules in `base`."""
+    # as it is now: the event still has the old description when a run is repeated. For GitHub a pull request is an issue too
+    description = issue(number)
+    parts = {'pull-request.md': description,
+             'changes.diff': git(*DIFF, old, new)}
+    if not parts['changes.diff']:
+        sys.exit('The pull request changes nothing, or its changes could not be read.')
+    for issue_number in CLOSES.findall(description):
+        parts['spec/issue-%s.md' % issue_number] = issue(issue_number)
+    # from the base, so that a change cannot loosen its own review
+    for path in (git('ls-tree', '--full-tree', '-r', '-z', '--name-only', base) or '').split('\0'):
+        for folder, wanted in (('rules', os.path.basename(path) in RULES),
+                               ('spec', any(fnmatch.fnmatchcase(path, p.strip()) for p in os.environ['SPEC'].splitlines() if p.strip()))):
+            if wanted:
+                parts['%s/%s' % (folder, path)] = git('show', '%s:%s' % (base, path)) or ''
+    known = '\n'.join(elsewhere(parts['changes.diff'], old, new))
+    if known:
+        parts['elsewhere.md'] = known + '\n'
+    return parts
+
+
+def name_of(parts):
+    """A name for how a change is described, and after a `-` one for what it does.
+
+    It stays the same when the branch that it goes into moves on, unless that is within three lines of the change: those say where it is."""
+    diff = re.sub(r'^index .*\n(?!Binary )', '', parts['changes.diff'], flags=re.M)  # for a binary file, only that line tells versions apart
+    lines = [line for line in diff.split('\n') if not line.startswith('@@')]
+    near = {j for i, line in enumerate(lines) if re.match(r'[+-](?!\+\+ |-- )', line) for j in range(i - 3, i + 4)}
+    lines = [line for i, line in enumerate(lines) if i in near or not line.startswith(' ')]
+    return '-'.join(hashlib.sha256(text.encode()).hexdigest()[:16] for text in (parts['pull-request.md'], '\n'.join(lines)))
 
 
 def prepare():
@@ -226,23 +262,7 @@ def prepare():
     if (git('rev-parse', '-q', '--verify', 'HEAD^2') or '').strip() != pull['head']['sha']:
         sys.exit('The checkout is not the trial merge of %s. Use actions/checkout with `fetch-depth: 2` and no `ref`. If it '
                  'does, a newer commit came in, and its own run reviews it.' % pull['head']['sha'])
-    # as it is now: the event still has the old description when a run is repeated. For GitHub a pull request is an issue too
-    description = issue(pull['number'])
-    parts = {'pull-request.md': description,
-             'changes.diff': git('diff', '--no-ext-diff', '--no-color', '--unified=20', 'HEAD^1', 'HEAD')}
-    if not parts['changes.diff']:
-        sys.exit('The pull request changes nothing, or its changes could not be read.')
-    for number in CLOSES.findall(description):
-        parts['spec/issue-%s.md' % number] = issue(number)
-    # from the base, so that a change cannot loosen its own review
-    for path in (git('ls-tree', '-r', '-z', '--name-only', 'HEAD^1') or '').split('\0'):
-        for folder, wanted in (('rules', os.path.basename(path) in RULES),
-                               ('spec', any(fnmatch.fnmatchcase(path, p.strip()) for p in os.environ['SPEC'].splitlines() if p.strip()))):
-            if wanted:
-                parts['%s/%s' % (folder, path)] = git('show', 'HEAD^1:' + path) or ''
-    known = '\n'.join(elsewhere(parts['changes.diff']))
-    if known:
-        parts['elsewhere.md'] = known + '\n'
+    parts = gather(pull['number'], 'HEAD^1', 'HEAD', 'HEAD^1')
     material = [brief(''), ANSWER, os.environ.get('MODEL') or '', MODEL, os.environ['EFFORT'], sorted(parts.items())]
     digest = hashlib.sha256(json.dumps(material).encode()).hexdigest()
     before = refused(pull['number'], digest)
@@ -250,7 +270,7 @@ def prepare():
         output('verdict', 'changes')
         sys.exit('::error title=Reviewed before::Claude has asked for changes in exactly this already: %s. Push a commit, or change the '
                  'description and run the job again, to have it reviewed again.' % before)
-    output('digest', digest)
+    output('digest', digest + ' ' + name_of(parts))
     # Take the rest out of sight, unless it has changes of its own. `git sparse-checkout disable` brings it back
     git('sparse-checkout', 'set', '--no-cone', '!/*')
     left = [f for f in git('ls-files', '-z').split('\0') if f and shows(f)]
