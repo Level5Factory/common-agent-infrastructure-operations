@@ -97,6 +97,9 @@ def ask(said):
     ("build --role builder high,low --after 'tests failed twice' --failed think", 'top low'),
     ("build --role builder low,high --after 'tests failed twice' --failed think", 'top'),  # one conversation does both
     ("design --role reviewer --after 'tests failed twice'", 'high'),  # whoever judges it did not fail
+    ("build --role builder high,high --after 'tests failed twice' --decides", 'top'),  # it failed at high, and decides
+    ("build --role builder low,low --after 'tests failed twice' --decides", 'top'),
+    ("build --role planner high,high --after 'tests failed twice' --decides", 'high'),
     ("release --role builder --after incident", 'high'),
     ("release --role reviewer --after incident", 'high'),  # takes no part, so it is there for that
 ])
@@ -113,13 +116,23 @@ def test_it_says_why(ask):
     assert ask('release --role builder --decides')[1].endswith('; whoever decides something gets at least high')
     assert ask('build --role builder top,low')[1] == 'these are the levels of the issue; a plan first, and then a new conversation that carries it out'
     assert ask("build --role builder top,low --after 'tests failed twice' --failed do")[1].endswith('; the plan stands; tests failed twice raises do')
+    assert ask("design --role reviewer --after 'tests failed twice'")[1].endswith('; reviewer decides on what others did, so nothing is raised')
+    assert ask("release --role builder --after incident")[1].endswith('; whoever decides something gets at least high')
     level, why = ask('build --role builder low,low --after flood')
     assert level == 'low' and why.endswith('; nothing is set for flood, so it changes nothing')
 
 
 def test_it_may_start_nothing(ask):
     assert ask('release --role owner') == ('', 'owner needs no model')
-    assert ask("build --role builder top,top --after 'tests failed twice'") == ('', 'no model is above the one that failed: split the issue')
+    for more in ('', ' --decides'):
+        assert ask("build --role builder top,top --after 'tests failed twice'" + more) == ('', 'no model is above the one that failed: split the issue')
+
+
+def test_a_lead_that_decides_after_its_own_failure_goes_up(ask):
+    with open(EXAMPLE, encoding='utf-8') as f:
+        text = f.read().replace('raise = true,', 'raise = true, decide = ["builder", "planner"],')
+    assert ask("build --role builder high,high --after 'tests failed twice'", settings=text)[0] == 'top'
+    assert ask("build --role planner high,high --after 'tests failed twice'", settings=text)[0] == 'high'
 
 
 def test_the_answer_is_the_one_in_the_guide(said):
@@ -156,7 +169,7 @@ def test_rules_and_models_can_stay_in_other_files(said, tmp_path):
         code, out = said(*args, settings=LINKED)
         return json.loads(out) if code == 0 else out
 
-    (tmp_path / 'issues.json').write_text('{"open": [{"number": "A-1", "sizes": {"idea": "2b", "work": "1"}}]}')
+    (tmp_path / 'issues.json').write_text('{"open": [{"title": "\\ud83d\\ude00", "number": "A-1", "sizes": {"idea": "2b", "work": "1"}}]}')
     assert [one['level'] for one in run('2.1', '--role', 'planner', 'A-1')['conversations']] == ['2b']
     assert run('3.1', '--role', 'guest') == {'conversations': [{'for': 'idea and work', 'level': '1', 'vendor': 'lab', 'model': 'small', 'effort': None, 'agent': None}],
                                             'why': '3.1 has idea 1 and work 1'}
@@ -172,6 +185,7 @@ def test_rules_and_models_can_stay_in_other_files(said, tmp_path):
     inside = [{'id': '2', 'parts': [part]}, RULES['phases'][1]]  # an entry within an entry
     assert [one['level'] for one in run('2.1', '--role', 'planner', phases=inside)['conversations']] == ['2']
     assert run('2.1', '--role', 'planner', changes=[{'about': '3', 'more': [{'about': '2.1', 'change': 'harder'}]}])['why'].endswith('; not taken into account, 2.1: harder')
+    assert 'put `about: 2.1` into quotes' in run('2.1', '--role', 'planner', changes=[{'about': 2.10, 'change': 'x'}])
     assert 'two entries with the same name' in run('2.1', '--role', 'planner', phases=RULES['phases'] * 2)
     (tmp_path / 'rules.yaml').write_text('scale: [')
     code, out = said('2.1', settings=LINKED)
@@ -211,6 +225,8 @@ def test_it_never_guesses(said, args, reason):
     ('{ model = "small" }', '"small"', 'not laid out as docs/models.md says'),
     ('levels = ["low", "medium", "high", "top"]', '', 'has no setting `levels`'),
     ('replace = ["build"]', 'replace = ["built"]', 'There is no step built'),
+    ('decide_at_least = "high"', 'decide_at_least = "hihg"', '`decide_at_least` is none of low, medium, high, top'),
+    ('decide = ["builder", "planner"]', 'decide = ["bulider"]', 'No step has the role bulider'),
     ('raise_by_both =', 'raise_by_all =', 'there is no setting `raise_by_all`'),
     ('decide_at_least =', 'decides =', 'there is no setting `decides`'),
     ('decide = "checks" }\nreview', 'decides = "checks" }\nreview', 'there is no setting `decides`'),

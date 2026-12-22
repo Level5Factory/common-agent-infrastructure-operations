@@ -40,7 +40,7 @@ The answer is one line, always in the same order:
 1. It starts from the two levels of the step. Issues change them only at the steps under `[issues_at]`.
 2. One conversation works at the higher of the two. At a step under `replace`, the lead gets two conversations if thinking is harder than doing, unless the lead also decides there or both would have the same model and effort.
 3. Whoever decides something gets at least `decide_at_least`: the roles under `decide`, and a role that comes to a step only because something went wrong.
-4. After a failure with `raise`, the part that failed goes to the next level that has another model or effort. Whoever only judges the work is not raised.
+4. After a failure with `raise`, the part that failed goes to the next level that has another model or effort. The lead goes up also if it decides something. Any other role that decides stays where it is, because it was the work of others that failed.
 
 It says which model does the work, and not whether the work may go on.
 
@@ -55,12 +55,12 @@ It says which model does the work, and not whether the work may go on.
 | `decide_at_least` | none | The lowest level for whoever decides |
 | `without_model` | none | Roles that are persons or programs. For them nothing is started |
 | `[issues]` | none | Where the levels of issues are, if a file has them |
-| `[issues_at]` | none | Steps at which issues count. `replace`: the step does the issue itself, so the issue's levels take the place of its own. `raise`: a harder issue makes the thinking harder. `raise_by_both`: so does one that is hard to do, because it is hard to judge too |
+| `[issues_at]` | none | Steps at which issues count. `replace`: the step does the issue itself, so the issue's levels take the place of its own. `raise`: a harder issue makes the thinking harder. `raise_by_both`: so does one that is hard to do, because it is hard to judge too. At all other steps, the answer says that issues don't count, and nobody looks whether they are there |
 | `[after]` | none | What can go wrong. `raise = true` takes the next model, and `otherwise` says what to do if there is none. `decide` names roles that then decide. `{}` changes nothing. A name that isn't here is passed over, and the answer says so |
 | `[notes]` | none | Changes to these rules that you keep in words, in a file that `from` and `keys` name. A program can't apply them, so the answer only shows those for this step, for a part of it or for what it belongs to, such as `2` and `2.3` for the step `2.3.1`. It always shows those for a name under `every` |
 | `[agents.VENDOR]` | none | The files that agents start from, see below |
 
-**Your rules can stay where they are.** Any table can take its content from another file, YAML, JSON or TOML: `from = "FILE#KEY.KEY"` is the part below these keys. For `steps`, `issues` and `notes`, `keys` says what that file calls the `id` and the rest, and each entry with that id counts, however deep it lies. If one in a list lacks it, that is an error. What you write beside `from` is added to it or takes its place. Paths start at the top of your repository.
+**Your rules can stay where they are.** Any table can take its content from another file, YAML, JSON or TOML: `from = "FILE#KEY.KEY"` is the part below these keys. For `steps`, `issues` and `notes`, `keys` says what that file calls the `id` and the rest, and each entry with that id counts, however deep it lies. If one in a list lacks it, that is an error. Put names such as `2.10` into quotes in YAML, or they are numbers. What you write beside `from` is added to it or takes its place. Paths start at the top of your repository.
 
 ## Files for agents
 

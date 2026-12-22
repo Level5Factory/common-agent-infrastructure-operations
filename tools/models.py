@@ -49,6 +49,8 @@ def read(path):
     try:
         if path.endswith('.toml'):
             return tomllib.loads(text)
+        if path.endswith('.json'):
+            return json.loads(text)
         try:
             import yaml
         except ImportError:
@@ -99,6 +101,9 @@ def listed(table):
     for part in found if isinstance(found, list) else [found] if found else []:
         if not below(part, keys['id'], place):
             raise Wrong('%s holds something without `%s`' % (place, keys['id']))
+    for one in below(found, keys['id'], place):
+        if isinstance(one[keys['id']], float):
+            raise Wrong('%s: put `%s: %s` into quotes, because as a number 2.10 is the same as 2.1' % (place, keys['id'], one[keys['id']]))
     return [(str(one[keys['id']]), {**one, **{ours: one.get(theirs) for ours, theirs in keys.items()}}) for one in below(found, keys['id'], place)]
 
 
@@ -140,11 +145,13 @@ class Work:
             if name not in maps:
                 raise Wrong('%s has no models of %s. Put a model for each level under [models.VENDOR]' % (path, name or 'any vendor'))
         self.models, self.files, self.filed = maps[self.vendor], files.get(self.vendor), list(files)
-        base = list(self.get('levels'))
+        base, self.least = list(self.get('levels')), self.get('decide_at_least', None)
         added = [name for name in self.models if name not in base]
         self.levels = [name for level in base for name in [level, *(one for one in added if self.models[one].get('above') == level)]]
         if len(self.levels) < len(base) + len(added) or len({self.models[one]['above'] for one in added}) < len(added):
             raise Wrong('%s: each level besides %s names one of these under `above`, and no two the same: %s' % (path, ', '.join(base), ', '.join(added)))
+        if self.least not in [None, *self.levels]:
+            raise Wrong('%s: `decide_at_least` is none of %s' % (path, ', '.join(self.levels)))
 
     def get(self, key, *default):
         if key not in self.raw and not default:
@@ -210,8 +217,8 @@ class Work:
         roles = {name: [who for kind in (one.get('roles') or {}).values() for who in names(kind)] + names(one.get('decide')) for name, one in steps.items()}
         if not role and roles[step]:
             raise Wrong('Say with --role who does it: %s' % ', '.join(dict.fromkeys(roles[step])))
-        if role and role not in sum(roles.values(), []):
-            raise Wrong('No step has the role %s' % role)
+        for who in sorted({*names(role), *(who for one in self.after.values() for who in names(one.get('decide')))}.difference(*roles.values())):
+            raise Wrong('No step has the role %s' % who)
         decides = decides or role in names(steps[step].get('decide')) + names(rule.get('decide'))
         if role and role not in roles[step] and not decides:
             if after not in self.after:
@@ -221,12 +228,14 @@ class Work:
         two, *why = self.hard(step, steps[step], issues)
         if after and after not in self.after:
             why.append('nothing is set for %s, so it changes nothing' % after)
-        top, both, least = self.highest(two), ' and '.join(self.parts), self.get('decide_at_least', two[0])
-        jobs = {both: self.highest([top, least]) if decides else top}
-        if decides and jobs[both] != top:
-            why.append('whoever decides something gets at least %s' % least)
-        rises = rule.get('raise') and not decides
+        top, both = self.highest(two), ' and '.join(self.parts)
+        jobs = {both: self.highest([top, self.least or top]) if decides else top}
+        if jobs[both] != top:
+            why.append('whoever decides something gets at least %s' % self.least)
         leads = not role or role in names((steps[step].get('roles') or {}).get('lead'))
+        rises = rule.get('raise') and (leads or not decides)
+        if rule.get('raise') and not rises:
+            why.append('%s decides on what others did, so nothing is raised' % role)
         if step in self.at.get('replace', ()) and leads and not decides and top != two[1]:
             if self.same(*two):
                 why.append('both parts have the same model and effort')
