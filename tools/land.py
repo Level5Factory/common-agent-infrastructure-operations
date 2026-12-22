@@ -44,13 +44,14 @@ DEFAULTS = {
     'spec': [],                 # patterns of files that say what the software must do
     'rules': [],                # patterns of files with rules for agents, besides every AGENTS.md, CLAUDE.md and REVIEW.md
     'trusted': [],              # repositories, as owner/name, whose default branch counts as reviewed
+    'generated': [],            # patterns of files that a tool writes.  The reviewer gets them without what only a program can read
     'hold_label': 'hold',       # a label that keeps a pull request open
 }
 # At the end of a review: the verdict, a name for all that was read, and one for the change alone, after this tool also the commit
 MARK = '<!-- %s: %s -->'
 OURS, THEIRS = 'land', 'claude-review'  # from this tool, and from the action in actions/review
 
-CHANGED = 'The description, an issue, a rule or the branch that it goes into changed after the review, so that it no longer counts. Start again.'
+CHANGED = 'The description, an issue, a rule, a setting or the branch that it goes into changed after the review, so that it no longer counts. Start again.'
 
 ANSWER = """
 Write your answer to %s, as JSON that fits the schema below. Use nothing but this file, run nothing, and change nothing
@@ -176,9 +177,10 @@ def material(repo, pull, settings):
     base, old = compared['base_commit']['sha'], compared['merge_base_commit']['sha']
     git('fetch', '-q', '--no-tags', 'origin', base, old, commit)
     os.environ.update(GITHUB_REPOSITORY=repo, SPEC='\n'.join(settings['spec']), MORE_RULES='\n'.join(settings['rules']),
-                      TRUSTED=' '.join(settings['trusted']))
+                      TRUSTED=' '.join(settings['trusted']), GENERATED='\n'.join(settings['generated']))
     parts = review.gather(pull['number'], old, commit, base)
-    return parts, hashlib.sha256(json.dumps([pull['base']['ref'], sorted(parts.items())]).encode()).hexdigest()[:16], (base, old)
+    everything = [pull['base']['ref'], sorted(parts.items()), sorted(review.shown(parts).items())]
+    return parts, hashlib.sha256(json.dumps(everything).encode()).hexdigest()[:16], (base, old)
 
 
 def not_yet(repo, pull, digest, parts):
@@ -195,6 +197,7 @@ def start(repo, pull, settings, options):
     parts, digest, ends = material(repo, pull, settings)
     ready(repo, pull, settings, options, parts, ends)
     not_yet(repo, pull, digest, parts)
+    parts = review.shown(parts)  # not before: a refusal stands for all of the change
     number, commit = pull['number'], pull['head']['sha']
     folder = tempfile.mkdtemp(prefix='land-%d-' % number)
     path, answer = os.path.join(folder, 'review.md'), os.path.join(folder, 'answer.json')

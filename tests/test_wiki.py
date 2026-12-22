@@ -33,7 +33,7 @@ def do(tool, a):
         json.dump({'mode': a['mode']}, open(state, 'w'))
         seen = subprocess.run(['git', 'ls-files', '-o', '--exclude-standard'], capture_output=True, text=True).stdout.split('\\n')
         return dict(runId='r', mode=a['mode'], source=[n for n in seen if n and n != 'AGENTS.md' and not n.startswith(home)], home=home, rules=text('.openwikiignore'),
-                    quiet=os.environ.get('OPENWIKI_TELEMETRY_DISABLED'), before=os.environ['npm_config_before'])
+                    quiet=os.environ.get('OPENWIKI_TELEMETRY_DISABLED'), before=os.environ['npm_config_before'], layout=os.environ.get('OPENWIKI_PRESERVE_LAYOUT'))
     assert a.pop('runId') == 'r'
     if tool == 'next_page':
         return {'status': 'complete'} if os.path.exists(home + '/.done') else {'job': {'id': 'j', 'path': '/' + home + '/%s'}}
@@ -87,6 +87,13 @@ def test_a_run_from_its_start_to_its_end(wiki):
 def test_openwiki_reports_nothing_and_leaves_no_workflow(wiki):
     answer = wiki('begin')
     assert answer['before'].startswith('20') and answer['quiet'] == '1' and answer['source'] == [] and not os.path.exists('.github')
+
+
+def test_pages_can_come_and_go_while_the_code_is_as_it_was_unless_somebody_wants_them_kept(wiki, monkeypatch):
+    monkeypatch.delenv('OPENWIKI_PRESERVE_LAYOUT', raising=False)
+    assert wiki('begin')['layout'] == 'false'
+    monkeypatch.setenv('OPENWIKI_PRESERVE_LAYOUT', 'true')
+    assert wiki('begin')['layout'] == 'true'
 
 
 def test_what_a_person_has_git_ignore_stays_ignored(wiki):

@@ -1,3 +1,4 @@
+import hashlib
 import http.server
 import json
 import threading
@@ -93,6 +94,49 @@ def test_the_empty_folder_of_a_submodule_is_not_in_the_way(pull, inside):
     else:
         rv.prepare()
         assert (pull.clone / 'tools').is_dir() and (pull.clone / '.review/changes.diff').exists()
+
+
+def test_in_files_that_a_tool_writes_the_reviewer_gets_no_long_runs(box, monkeypatch):
+    run = 'eyJ_-+/9' * 11
+    old = box.commit('base', **{'code.txt': '%s\n' % run + 'line\n' * 9, 'notes/gone.json': 'Z9' * 50, 'notes/pages.md': 'x'})
+    box.sh('git', 'mv', 'code.txt', 'notes/moved.txt')
+    box.sh('git', 'rm', '-q', 'notes/gone.json')
+    box.commit('change', **{'notes/pages.md': 'one two ' * 20 + '\n' + '-' * 99, 'notes/a b.json': '"sha256:%s:%s=="' % ('0' * 64, run), 'sub/notes/c.json': run,
+                            'notes/moved.txt': run + '\nnew\n' + 'line\n' * 9, 'run.py': '--- a/notes/x\n+++ b/notes/x\n%s' % run, 'notes/ä.json': run})
+    parts = {'changes.diff': box.sh('git', 'diff', old, 'HEAD') + '\n'}
+    assert rv.shown(parts) == parts
+    monkeypatch.setenv('GENERATED', '\n none/* \n notes/*\n*/notes/*')
+    seen = rv.shown(parts)
+    assert '\n+"sha256:%s:[90 characters, %s]"\n' % ('0' * 64, hashlib.sha256((run + '==').encode()).hexdigest()[:8]) in seen['changes.diff']
+    assert seen['shortened.md'] == rv.SHORTENED + '- notes/a b.json\n- notes/gone.json\n- sub/notes/c.json\n'
+    whole = [section.split('\n')[0] for section in seen['changes.diff'].split('diff --git ') if run in section]
+    assert whole == ['a/code.txt b/notes/moved.txt', '"a/notes/\\303\\244.json" "b/notes/\\303\\244.json"', 'a/run.py b/run.py']
+    assert '\n-[100 characters, ' in seen['changes.diff'] and '\n+%s\n' % ('-' * 99) in seen['changes.diff'] and 'one two one' in seen['changes.diff']
+
+
+def test_what_is_left_out_still_makes_it_another_change(pull, monkeypatch):
+    monkeypatch.setenv('GENERATED', '*')
+    found = set()
+    for run in 'x1' * 41, 'y1' * 41:
+        pull.sh('git', 'checkout', '-q', '-B', 'topic', 'main^1')
+        head = pull.commit('notes', **{'notes.json': run + '\n'})
+        pull.sh('git', 'checkout', '-q', '-B', 'trial', 'main^1')
+        pull.sh('git', 'merge', '-q', '--no-ff', '-m', 'trial', 'topic')
+        event = json.loads((pull.tmp / 'event.json').read_text())
+        event['pull_request']['head']['sha'] = head
+        (pull.tmp / 'event.json').write_text(json.dumps(event))
+        rv.prepare()
+        assert '\n+[82 characters, ' in (pull.clone / '.review/changes.diff').read_text() and (pull.clone / '.review/shortened.md').exists()
+        found.add(pull.output().rsplit('digest=')[-1].split('\n')[0])
+        pull.sh('git', 'sparse-checkout', 'disable')
+    assert len(found) == 2 and len({both.split()[1] for both in found}) == 2
+
+
+def test_material_that_is_left_out_differently_is_reviewed_again(pull, digest, monkeypatch):
+    before(pull, 'changes', digest)
+    monkeypatch.setattr(rv, 'shown', lambda parts: {**parts, 'shortened.md': 'x'})
+    rv.prepare()
+    assert 'digest=' in pull.output() and 'verdict=' not in pull.output()
 
 
 def test_the_spec_is_the_issues_it_closes_and_the_files_named(pull, monkeypatch):
