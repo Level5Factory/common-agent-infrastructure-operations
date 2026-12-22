@@ -10,6 +10,8 @@ Small tools for repositories where several agents and people work at once. They 
 | Review and merge | Has Claude review each pull request, and merges it when the review, the tests and the scans all pass | Two GitHub actions | [docs/review-and-merge.md](docs/review-and-merge.md) |
 | Coordination | Lets agents claim issues, hand them over and take a number that nobody else can take, without a server | Command, `coordination/agent_claims.py` | [docs/coordination.md](docs/coordination.md) |
 
+Do several repositories of one organization use these? Put your choice of tools and settings [in one place](docs/organization-layer.md).
+
 Each tool works alone. They need Python 3.11 or later, git and the [gh](https://cli.github.com) command, and no other package. The review also needs a Claude subscription or API key.
 
 ## Use an action

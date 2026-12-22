@@ -149,3 +149,27 @@ def test_what_can_start(team):
     assert [i['issue'] for i in json.loads(team.do('ready', '--json'))] == [1, 3, 6]
     team.later(9)
     assert '#5' in team.do('ready')
+
+
+def test_a_project_can_name_its_branches_and_its_waiting_words(team, monkeypatch):
+    monkeypatch.setenv('CLAIMS_ISSUE_BRANCH', 'lock/{number}/issue')
+    monkeypatch.setenv('CLAIMS_RESERVE_BRANCH', 'taken/{id}-{kind}')
+    team.do('claim', 7)
+    assert '#7 is held by ann' in team.do('claim', 7, who='bob', expect=3)
+    team.do('reserve', 'number', 5)
+    team.do('reserve', 'number', 5, who='bob', expect=3)
+    assert team.remote_branches() == {'main', 'lock/7/issue', 'taken/5-number'}
+    team.do('handover', 7, '--to', 'bob')
+    assert '#7' in team.do('status') and 'bob' in team.do('status')
+    team.do('release', 7, who='bob')
+    assert 'nothing is claimed' in team.do('status')
+    monkeypatch.setenv('CLAIMS_WAITS', 'braucht, wartet auf')
+    assert claims.needs('Braucht #3\nWartet auf: #4\nNeeds #5\nbrauchten #6') == {3, 4}
+
+
+@pytest.mark.parametrize('name, form', [('CLAIMS_ISSUE_BRANCH', 'held/issue'), ('CLAIMS_ISSUE_BRANCH', 'held/{number}/{number}'),
+                                        ('CLAIMS_ISSUE_BRANCH', 'a b{number}'), ('CLAIMS_ISSUE_BRANCH', 'h*/{number}'),
+                                        ('CLAIMS_RESERVE_BRANCH', 'used/{id}')])
+def test_a_wrong_branch_form_is_refused(team, monkeypatch, name, form):
+    monkeypatch.setenv(name, form)
+    assert name in team.do('claim', 7, expect=1)
