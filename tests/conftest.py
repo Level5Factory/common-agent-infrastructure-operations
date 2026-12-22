@@ -105,7 +105,7 @@ class Box:
 @pytest.fixture
 def box(tmp_path, monkeypatch):
     for k in list(os.environ):
-        if k.startswith(('GIT_', 'GITHUB_', 'CLAIMS_', 'GUARD_')) or k == 'CI':
+        if k.startswith(('GIT_', 'GITHUB_', 'CLAIMS_', 'GUARD_', 'LEAKS_')) or k == 'CI':
             monkeypatch.delenv(k)
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir()
