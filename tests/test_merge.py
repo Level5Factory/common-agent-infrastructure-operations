@@ -218,6 +218,13 @@ def test_it_waits_for_a_check_that_is_running(ready):
     assert ready(patience=600, pause=pause) is None and pauses == [5, 10, 20]
 
 
+def test_a_check_with_a_result_has_ended_even_if_github_calls_it_running(ready):
+    ready.set_up(checks=[OWN, {**check('test', 'failure'), 'status': 'in_progress'}])
+    assert 'did not pass: test' in ready()
+    ready.set_up(checks=[OWN, {**check('test'), 'status': 'in_progress'}])
+    assert ready() is None
+
+
 def test_but_not_for_ever(ready):
     ready.set_up(checks=[OWN, check('test', None)])
     pauses = []

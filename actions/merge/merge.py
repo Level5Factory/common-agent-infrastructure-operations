@@ -173,7 +173,7 @@ def required(lines):
 
 
 def result(item):
-    return item['conclusion'] if item['status'] == 'completed' else 'pending'
+    return item['conclusion'] or 'pending'  # not its status: GitHub can leave a check that has ended at `in_progress`
 
 
 def waiting_for(repo, commit, workflow, needed):
