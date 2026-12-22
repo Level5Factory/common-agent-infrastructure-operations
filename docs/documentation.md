@@ -124,6 +124,8 @@ Update the wiki when a piece of work is finished or before a release, not with e
 - `noop`: nothing to do.
 - `claimIssues`: the statements whose lines have changed. Plan only those pages, and pages for what is new. If nothing needs writing, hand in `pages: []` and finish.
 
+To change what a page says although the code is the same, edit the page and run `wiki.py begin update`. It then names that page under `pageUpdateWindows`, with `fullReview`. Plan it and hand it in like any other. The same goes for a page that somebody has edited since the last run.
+
 For a page that is there already, `next` lists the claims to decide on. In `submit`, put the ones that still hold under `confirmedClaimIds`, the ones that are gone under `retractedClaimIds`, and changed ones under `claims` with their `id`.
 
 ## What it costs
@@ -138,7 +140,7 @@ Do not use the scheduled workflow that OpenWiki offers. It runs a model of its o
 
 - The first run adds a section about the wiki to `AGENTS.md`, between `<!-- OPENWIKI:START -->` and `<!-- OPENWIKI:END -->`. It touches nothing outside of these marks. A person merges that change, because the file tells agents how to work. If a part of your `AGENTS.md` is copied from elsewhere, keep this section outside of it. The levels below the top add nothing.
 - A new wiki has more lines than [review and merge](review-and-merge.md) merges by itself, so a person merges it.
-- `manifest.ai-xf.yaml` gives the wiki its `namespace`, which other wikis use to link to it: the owner, the repository and the level, such as `acme-shop-research`. It must never change after the first merge. The tool asks GitHub, through `gh`, what the repository is called now, because a clone can still have an old name. If it says that it could not ask, look yourself.
+- `manifest.ai-xf.yaml` gives the wiki its `namespace`, which other wikis use to link to it: the owner and the repository, such as `acme-shop`. For a level, each folder follows after two dashes, such as `acme-shop--research--data`. So no level can have the name of another repository, such as `acme/shop-research`. The namespace must never change after the first merge. The tool asks GitHub, through `gh`, what the repository is called now, because a clone can still have an old name. If it says that it could not ask, look yourself.
 - The [check action](checks.md) has a kind `docs`. It runs the validators of OKF and AI-XF on every folder that says it has one of these formats. A repository without any passes.
 
 ## New versions
