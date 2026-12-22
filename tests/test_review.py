@@ -99,11 +99,11 @@ def moves(pull, monkeypatch):
     (pull.tmp / 'event.json').write_text(json.dumps(event))
     monkeypatch.setenv('TRUSTED', 'shop/tools\n')
 
-    def run(**statuses):
+    def run(total_commits=1, **statuses):
         pull.answer('repos/shop/tools', {'default_branch': 'trunk'})
         for path, status in statuses.items():
             first, last = {'to_trunk': (NEW, 'trunk'), 'step': (OLD, NEW)}[path]
-            pull.answer('repos/shop/tools/compare/%s...%s' % (first, last), {'status': status, 'commits': [{'commit': {'message': 'Sharpen\n\nMore'}}]})
+            pull.answer('repos/shop/tools/compare/%s...%s' % (first, last), {'status': status, 'total_commits': total_commits, 'commits': [{'commit': {'message': 'Sharpen\n\nMore'}}]})
         rv.prepare()
         found = pull.clone / '.review' / 'elsewhere.md'
         return found.read_text() if found.exists() else None
@@ -114,6 +114,10 @@ def moves(pull, monkeypatch):
 def test_what_a_trusted_repository_has_on_its_branch_counts_as_reviewed(moves, status):
     assert moves(to_trunk=status, step='ahead') == (
         '- %s is on trunk of shop/tools.\n  Compared with %s, which it takes the place of, it is newer, by these commits:\n  - Sharpen\n' % (NEW, OLD))
+
+
+def test_it_says_when_there_are_more_commits_than_github_names(moves):
+    assert moves(to_trunk='ahead', step='ahead', total_commits=300).endswith('  - Sharpen\n  - and 299 more, whose titles are not here\n')
 
 
 def test_a_step_back_is_named_as_one(moves):
@@ -207,6 +211,7 @@ def test_but_an_approval_is_not_remembered_because_a_pushed_workflow_could_post_
 @pytest.mark.parametrize('change', [
     lambda pull, env: pull.describe('Another description.'),
     lambda pull, env: env.setenv('MODEL', 'claude-other'),
+    lambda pull, env: env.setattr(rv, 'MODEL', 'claude-next'),
     lambda pull, env: env.setenv('EFFORT', 'low'),
 ])
 def test_other_material_or_another_reviewer_gets_a_review_of_its_own(pull, digest, monkeypatch, change):
@@ -214,13 +219,6 @@ def test_other_material_or_another_reviewer_gets_a_review_of_its_own(pull, diges
     change(pull, monkeypatch)
     rv.prepare()
     assert 'verdict=' not in pull.output() and 'digest=' in pull.output()
-
-
-def test_the_usual_model_is_the_same_by_its_name(pull, digest, monkeypatch):
-    before(pull, 'changes', digest)
-    monkeypatch.setenv('MODEL', rv.MODEL)
-    with pytest.raises(SystemExit, match='exactly this already'):
-        rv.prepare()
 
 
 @pytest.mark.parametrize('forged', [{'user': 'sam'}, {'user': 'other[bot]'}, {'after': '\nmore'}])
@@ -408,7 +406,8 @@ def test_an_approval_is_posted_as_a_comment_on_the_reviewed_commit(pull, monkeyp
 
 
 def test_it_says_what_it_could_not_check(pull, monkeypatch):
-    _, _, (post,) = publish(pull, monkeypatch, {**FINE, 'not_checked': ['What greet() does\nwith @sam.']})
+    out, _, (post,) = publish(pull, monkeypatch, {**FINE, 'not_checked': ['What greet() does\nwith @sam.']})
+    assert out == 'verdict=approve\n'  # the brief says that it is not one if the verdict depends on it
     assert 'Not checked' in post['body'] and '\n- What greet() does with @\u200bsam.\n' in post['body']
 
 
