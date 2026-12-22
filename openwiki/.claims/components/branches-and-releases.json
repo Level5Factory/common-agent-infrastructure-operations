@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:da3862062c77d961765773e48c0b98a671463efb518af78f11a6d19bd51c693e",
+  "claims": [
+    {
+      "id": "claim_83f5c2b4d6614ac89d0f24303d8d9895",
+      "statement": "A branch that fits issue_branches is deleted only when its issue is closed, and kept when GitHub does not say.",
+      "evidence": [
+        {
+          "resource": "repo://actions/branch-cleanup/branch_cleanup.py#L159-L163",
+          "version": "repo-lines-v1:sha256:22bc01df59b44f0f08f30a4d52debfcd971f0d59897dfc88e3b89202378b372a:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNWQ3NmQ5NTM3ODBkNDYyNDk4OTExMGY5MmZkYTY3NmFlZjRmMWMwNjM1M2VjZDhkOGMzMTMxM2NjNzI0MGYzYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjcxYmQzMmUwYWZkNDdjMjYwYjRiY2RhYTNjOGVmMTE2YmFiY2MwYmU3OTk2MTMwN2YyMjBhMjAzNDBmMDUzZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjFlNzE0ODBiOGFhZDg0ZjUxOGE3NWQzOGQ5OWQ2YjFjYWJjM2M4YzhlN2YwYmI5N2Y1YzljNmIyNWZiYTZmMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMTNhMWQ2NGY4ODA4NWJkMzM3NWNkMDI4ZjlmNzY2MjYxMjBhMGRiYjEzM2I0MTMxNjdjM2RmM2E2ODZkNWY0MyJ9"
+        },
+        {
+          "resource": "repo://actions/branch-cleanup/branch_cleanup.py#L184-L187",
+          "version": "repo-lines-v1:sha256:b3309be43ebe32a39f0702408787d432255cfb71430df8f675e2b897031596a3:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTFhZmU5NDFhMThhZTZlYjhlMGU3NjBmYmVkMWFkZWEwNTFmNjZhZTNiYzcwMTdmM2IyMGQzMjE2MWZhZjlhMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTI4MDQ4MjBlYTI4YmJmNjEwM2YxZmRhNjJiYzY3NTkwNjkxYjNlNWViOTcxYTcxNDBhMDMyY2ZmYjIyNWViNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDE0MzA2ZDI3OWQ3MzQ4ZmJmYjg1ZDZiOGE2ZjgwNzkwZDU5MmFjMGU5ZjBlZDI2Yjk1NjU5MmIxNTQ2NTg5MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzIwZTg0M2I3ODc3ZDQ1NGEyNjFhOGYyZmUyYTNkNmYxMDMyYjQyNjNjYzg1ZjA4OTkwYWFkMmUyNDM4NTA4ZiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_680679d3b7fc46f0b03fff351f9d510d",
+      "statement": "Unless delete_unmerged is set, the branch of a merged pull request is deleted only if it still points at the pull request's last commit.",
+      "evidence": [
+        {
+          "resource": "repo://actions/branch-cleanup/branch_cleanup.py#L189-L189",
+          "version": "repo-lines-v1:sha256:4456138b36c96a163d8ccdb867908fb1239e9f9261ad3955d1f98da9628fe8db:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDQ1NjEzOGIzNmM5NmExNjNkOGNjZGI4Njc5MDhmYjEyMzllOWY5MjYxYWQzOTU1ZDFmOThkYTk2MjhmZThkYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDQ1NjEzOGIzNmM5NmExNjNkOGNjZGI4Njc5MDhmYjEyMzllOWY5MjYxYWQzOTU1ZDFmOThkYTk2MjhmZThkYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjIzODlmNThiYzgwOWU2YjA2MWZjOWEwMGM3NWQwYTk4ZDQ4ZjkxZjUxNjkwZTkxMTYyOTU1NDUzZDJhMDRiNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmVjZDJkOTQzMjM3NDFlYzJjMTE4YzkwOTMwNjFiOGY3YjY1MzE5ODY3ODNkZTZmNGQ2ZjQwMWM4OTg0Njc4YyJ9"
+        },
+        {
+          "resource": "repo://actions/branch-cleanup/branch_cleanup.py#L194-L200",
+          "version": "repo-lines-v1:sha256:9a9c7e847022fe349d58096313f9a8ed1d0d04576be4cf4ca1e8b02fe5d680bb:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGNkOThmZWJmMzRhNjY5MTY4MTQ2ZDQ4ZWRmYjU1YzA5ZDU3OTJjMjNhMjQ2M2M5YzAzYmVmZTJjZWMzYjI3MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTIyZjYzMjg4ZDgwNWVkMDZlNzQ3NWEzOTg4MGI2Zjk4M2MwYmYyYWQ2ODgxZGZhYWM4ODZlNDQ3NmJkMWU5NSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjdkNjE5NTkxMjVjMmNjYWE1NGQ3ZjJlZWI3OTM3ZDY4NWZmNGJmMGM5NjZiNWM3ZTM2MjYwZjg3NDg5MGJlOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTkxZTVmMWQxMGU1MWZiMjJkNWQzYjE2MWUyNjEwYzFjYjQxMjdjZjI3MGFkM2I3M2NjZDU0YThiNzAzZWJmMSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_66165055e4b04196a7bb5e4e7c1cac8f",
+      "statement": "A commit holds no unmerged work if it changes no file, if the default branch has the same change, or if its files equal those of a commit there; a merge always counts.",
+      "evidence": [
+        {
+          "resource": "repo://actions/branch-cleanup/branch_cleanup.py#L142-L157",
+          "version": "repo-lines-v1:sha256:0b7c5106f65e650b60d8fa6d178ba0c76b457ef53232f36c24f9eb910cb620e0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEyNDNjMjIxOTAzMmI5OTNiNGFhODFjYzZlMGM2ZDAwMjZiY2Y2OWE5MzYwODU1NzFiNzE2YjlmYmEwNTRkNWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJiYjU0MmE5MDcwY2FhNGM5OTg5ZmQxN2U0NGE5NmIwMmViNTBmY2JjZWQ2N2VhMGU0N2FjODgzZTg5NjgwZGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNmNjc3YTNkNjJiZDhiMjljNzQxYzU0MmY2NjgxNjcyZjgzNjg0ZTQ5YjNiZmY5OTY0MjVhZThiMDY4NDdiZjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyNzU0OWFmMmZmZjNiNDA2ZGJlNjUxNDljNTMyZWUxYzBmYTdmMzNlNmFlMzA2OGU1ZmM0MTZhZDMzOTFjNmMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_dc4b9f6a63b34f31a25af21d95055f00",
+      "statement": "A deletion is refused if the branch has moved since it was looked at.",
+      "evidence": [
+        {
+          "resource": "repo://actions/branch-cleanup/branch_cleanup.py#L165-L168",
+          "version": "repo-lines-v1:sha256:290c46240ca8a64c1ab132a20fdefda8e11effb33a9913506a50efc64b51fdd3:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTQ0ZTFmNzI1NThjMjM2N2NhN2I5YWMxODExYTU1NzRkYTUzODQ5MTE3NmJlMzI3NGQ5NDE1ZmMxNTAxZDZlOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2IwZWQwZjZmY2FkNjdiNzhlMzNkM2NiODY4YTAwYTRkZjRhNGZiZjYwZDY5ODRjNzkzZGZiN2I3ZWVhODRiZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiN2E2YTM4OGE0N2E2NjQ1ODI2NDI1NjE0NTQyYzhmNWQzN2Y3MDExZjE0YmQ3ZmI1MzczYjAwMzE0ZjE0MDg3ZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDFkYWE3ODdiMjhlMTIyODJjOGZhYTQ4MTU4YmZhZjg4YTViZDZkOWJkNmJkM2FiYjM1ZjkzMjA5YmU2ZjU4NCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_bdfa88974164411887858b3ff1314d45",
+      "statement": "Main guard reports a forced push, and a push whose last commit has no merged pull request after the patience has run out.",
+      "evidence": [
+        {
+          "resource": "repo://actions/main-guard/main_guard.py#L41-L76",
+          "version": "repo-lines-v1:sha256:205ab729941898719afd312788176b9747297703589b7ea8d2a1f46ef418042a:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNlYTE4ZDgwYjdhNTgxZjcyMWJkZTc1YjEzNDE3YzBiMjY2NDg0ODM3Zjc0YWI4Nzc0M2U4MTk1NDI4OWFiYTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRhYTllZWU1M2M4Y2FhMjhmNTRhNDAwNWVjOTVhMGQ0NDQ2YjFjN2EzYjI3YmU5Mzg4NjM1Y2U4NzliODFmZDEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQxNTllNDI3MWYyNzk0ZTM5MGUyZDkwZDc4NTYxZTk0MjcyYWVlOWE0MGVkZTQwZmFhMDQ2YzQ3MTI3NzVhOWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg5M2JkNjZlMmJiNzFmM2I4YTkyNDA2NGJiZjdiMDdjNTkwM2E3NzNmYTRmOGMzNTQ2MDYwMzg2NjcxZDNhNzMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_d93d98fa162149ea98d9c9d388a884f4",
+      "statement": "A line whose files changed must raise its version, unless the files are listed as unversioned.",
+      "evidence": [
+        {
+          "resource": "repo://actions/release/release.py#L313-L330",
+          "version": "repo-lines-v1:sha256:5185884b886933693c59da089af31442f86b667b7acc1342810c4137db64eece:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVjZmE4MmJlNDY3MGY4ZDkwYzcwYTUxYmQ1NTgyOGNjZTFjMzgzYzIzZjdjZDFkZjY2MWYyMDEzNTgxMTc5MjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJkZTMzYTQ2ZmQ4MDk2ZmJlYjM1NzNjOWQ1NDljYmVhOTNkZGRkMTBmYTQwMzhmMzQzNWFjZTQ2MmVhOTE0ZTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiYTBhYjk2NzRiMWRlOGRhZDk4NjUyYzMyMTQzOThlZDRkZWNiMmZiZjllMDQ4YWM5MjA4ODhlMTE1NGYyMTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJhNTBjNjFjYjkwMTgxNGRiMzMxY2VkMWMyZmNjMzllODMxZGFlMGE4MWEwYjUyMzgxYmYyNWQwODcwMzFjOGMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_5f06772a21954ecb89f8942323792f6c",
+      "statement": "A file belongs to the release line with the longest path that fits it.",
+      "evidence": [
+        {
+          "resource": "repo://actions/release/release.py#L218-L225",
+          "version": "repo-lines-v1:sha256:0bf3a82216da145e4b7ae735a08189269303e3b4f482b9a6b44069d8ccbb9a1f:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzQ3YWU2MTllY2NhYTQ0NjMzZTY4OGFlZGZiNmM2ZjQ2MGMzNGQ3Y2ZlMGVkZDNiNzBiOWRlZTRjMjRkZjg3MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiY2U0YjRjNmUzNTNjZTIyZGVhYTY1Zjg1YmQ5YmMzNGFmN2Y4MTMxNzJmZjgzOGYwZTVlOWM2NWQ2MGJjNmUzYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTkwM2EyMDZhNzIyMGFjMmQ3ZDljNjliY2E3OTlkMjAzNjU1MGRiYzc1NzBiZGU4YzMwZjI3MzA0MGRiN2YzOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTQ2N2RkOWZlMDcyYjY4ZDE0YThjMzI0ZmEwNjEwODcwMWRkZDg1YzczMGY2YjNkY2QwNmMxODhjOTE4ZjQzYSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_40344f564ee2415694efd5eadca7f97a",
+      "statement": "Release lines are ordered so that what a line requires comes first, and a circle is refused.",
+      "evidence": [
+        {
+          "resource": "repo://actions/release/release.py#L133-L151",
+          "version": "repo-lines-v1:sha256:9b4fb18465cf1d63c6a59e838d90746248b581571563c119eccf87483646a002:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkzODQ0MmJhZmRlYWQ4M2FlMDFiMDg1MGZiMGFiOWI1YWE2M2MzNGNjZjE1ODNiMmJkMDg3ZTAwMjkxNzQ5OTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU0NTI2YWZkNzhlMmJiZGM0N2QwODZmNjliOTdhZjYwZTQ5MjAzZDNjNDlhMTAwMDNmNTQxNzEyODlmOTYxZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiNDY4YWQwYWJkNWRmODYyMGJiOTRiZGZmZTg1ZjQyMTEwZWNkYThhZjc2NGE0ZDVjM2JhMDZiYWE1Zjc3M2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFiMmIzNzM1ZmFmN2IzOTZiMzhjNzUzYzZhMDc1ZDcxZjBjZjY4MWY4NTJmMWM3MWM3Y2I2ZjMyZTViZTA3NzcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_f86b2fdaaed6489f9616f2faea4df0c9",
+      "statement": "A tag on an earlier commit without a release stops that line, and the other lines still go out.",
+      "evidence": [
+        {
+          "resource": "repo://actions/release/release.py#L351-L394",
+          "version": "repo-lines-v1:sha256:fb4c5ff2ae50f50276519f2f1c7d07dd473505669d0143ecb955246062ec4525:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyMjVjYjlhMWNmMTExNjY4MzBkMmFlYjVkODg1ODNkMTZiNzJiYWI3MTgzNTA1ZjE3YjllYTE5YjExOGY0NzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdkODBlZGE0ZGMwYWE4NTVlODMxMzM4NWZkNjVmZmM4MDliMDFjYTM5M2YxYzQ5YzYwYWNjNzZkY2E3NzM5ZWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZjZTE2MzVlYzAzNzNjZTA0NDQzNDkzYWI3OTgwYzYxN2ViNDkxNzM3OWU3NGY4MTc0NjBhNmYyNmQwMTJmMzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVlNjFkOTQzN2M5ZmU3NGMxN2JlYzhhOTIxMWNlZjY3ZGY2NTdhZTFhODY3NGY3NjI0OGE2NGNkY2ZhMmI2ZGUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_726dc7091f744326bcbb9b49d6def37b",
+      "statement": "Commands from the release settings run in a shell with the environment of the job.",
+      "evidence": [
+        {
+          "resource": "repo://actions/release/release.py#L47-L53",
+          "version": "repo-lines-v1:sha256:4c94b4473af7449ec022467125aecc181ed0bf91b70d2d0527861bc40b62a492:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZmFjN2NlNDBiZDI2OGIwNWY5ZTdiMDRlMzg3ZjdkNTljZDUzZmRmMDUzNzBiZTkxOWU2YWRkZDY2YmVlNzBkNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDIyYzlkMzQ5ZWFjMTM4MmEwYzc4NjBmODhiZmQ1YWVkYzRmNzI2ZjcxYWE1N2RlYzcwMjlmZWY1NWUwY2NjNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTZhN2RjNTE2OGZhNzJiYjlkZTcyMTM4YjNjNWZlYzJhMWZhMTdiNGE1MTBhMmNhMGM3ZjYzNmY3MTZjMDQzNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNGQ3ODMzYzQ2ZWNhOGFlMWNhYWJiNjNmMDkyZjVmMDIwYzY3M2RkZTNmZmZhZDg1ZWY5Y2ExMzg4OTI1NTQ1YiJ9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-22T13:07:37.912Z"
+  }
+}

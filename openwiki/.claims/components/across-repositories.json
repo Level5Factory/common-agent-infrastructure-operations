@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:34b59bfb84d72452fd959d3b00c221f9f68b29bf6d4775b11782573033db427f",
+  "claims": [
+    {
+      "id": "claim_db7b9dd863b84453b8c84fe9e6d710b3",
+      "statement": "pins.py takes the commit from the git index and fails for a mention at another commit or of a path that the submodule lacks.",
+      "evidence": [
+        {
+          "resource": "repo://tools/pins.py#L30-L35",
+          "version": "repo-lines-v1:sha256:aa1a4e9692bc13eca56a0569841a62813e4e938ced63cfeeb8efbc520975b3c9:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzUzODFjYmVmNGYwNzhiNWZlNWY3ZGRlM2YxZmI2MDczNDYwMmViNGExODg5OTdkYTA4YjA1OTA1OTJiMjE0MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMGM4OGVhNTJlZjA0NGE1N2M4OGQxMzg1NWI0MjA0MWZjMDc4MzUyZDc5YTk0NWEzOWVjMzY4YzFiNmJkYWZhYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTg0NWFhNDljMWZmN2M3YjY3NjA4Y2IxOGNmYjQ1NWI2ZjljMGU1MTNhNGU2OGQyMzA3N2ExMjFlOTUxYTllNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiY2E3NGNhMzM5NzBkYzFhMGNkYTI1YTQzMGQxOTQ1YjkxY2EzZmFlMjg2YTQxMDc5ZDAxMzUxNjRmYmI3ZWM2OSJ9"
+        },
+        {
+          "resource": "repo://tools/pins.py#L60-L73",
+          "version": "repo-lines-v1:sha256:b66d4bd7614c67ed502bb81514355365b1f6f263da059f5ec312948637c1313b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhlMjljMTQzNDg2MWE0NWQ0OGU1NzcxMzhhMjVlNDQ1ZGJhYTFiNGRlMWRhNzBmMjMyNDYyNzA1OTk3MGQ4YmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjODJiZjYwMGM1ODgzZjcwMzUwMDAwZmUzY2VjOWNkYmM2NjE1ZmI1NDI0NTY4OWEzYTFhMTFjM2ViZWMxMWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNlMTkyNTE3NjE1NDNkOWFkN2Y2ZjNkYTNkYTU5NTQ0YmUzYzQyYTc5N2E1YmIzNGY5ODhjY2EzMjM5OWIwZTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI4M2JhZjU2MzgwNDMyN2I3ODExZGE1ODhjYTU0YjQ0MTQ2NzM2MDc0ZjMwZWI1ODg5YjM5MzU4NTQ5YmRmMDkifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_490184c463a84bab961639d64b6582f1",
+      "statement": "pins.py set moves the submodule and every mention, and commits nothing.",
+      "evidence": [
+        {
+          "resource": "repo://tools/pins.py#L76-L86",
+          "version": "repo-lines-v1:sha256:aeaeb19064b17fd77fae6b1e55f453eefc5567dc18cd907589365e9980ea17e7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjZWZmYTI4YjNmMWUwMjZiNjMzNDM3ODlmMTdmZGI3NTMwZmE1YzY1ZGY3MmU1ZTczZmJhMGY5ODVkZGUxMzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzOTAxNWEyNmMzYWZmMTljOWNkOTQyMmFmNDAyOWE3Y2ZmODg0YmQ1MmRjNmNhMjE3NjMyYzYxMTk0YTJmMzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRhYmY2ODgwNzk0OGMxMjUxYzQwZjk3YmEwMDQyYmQ5YTkyMGJhYTExNTkxYzY2MDA5MjUzOGY5OGYzNjI0MjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEwMGMxMzA4MmZhNjYxNjdhNDQ4N2E0ZDI5YTVjYjY4YTdhZDUwYjU0NzUyN2Q3MzAwMGUyYTMxNDljNTJmNTMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_2a73d34c34f14ce99e15227516e61248",
+      "statement": "Each step of a claim is pushed so that git refuses it if somebody else took a step first.",
+      "evidence": [
+        {
+          "resource": "repo://coordination/agent_claims.py#L106-L120",
+          "version": "repo-lines-v1:sha256:b888b7bbdebee195c1290eacd91a4d310dc1324a8a0962131addec81b088a0ba:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxNDVlMDJjMzE2ZThkZWJkZDc3ZGMyNjA2NTMwZGZmNjJkNzA3NDRlMTNkMDU0MmRkODg5NWViNzk5ZTJkYmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZiZDI0ZGRkYTUxODM2N2JiOTJkYzUwZGVkMTNkNjJkNmZhNmQxMmVkOWI4ZWMyZDZlZGNmZDZhNmJlYTI1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM2M2E5OWM0NTJmZTZkYzhhNjdkYTIwZGZlMWQ5N2ZmMTczZDVkNGExODA2ZGY4YTM1MDFlMTY0ZDliYzZhY2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRhZjg2ZjA2ZTNiMzJiOWRkMzZhYWM5ODM4YzI0ZTUwYzY3YjgyYWI1NjI2MWRhNjYyZTM4Nzg0MzJlN2JhYjQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_ba8f1cd7949d4366b937d34df631b6af",
+      "statement": "A claim whose time has run out can be taken over by anybody.",
+      "evidence": [
+        {
+          "resource": "repo://coordination/agent_claims.py#L153-L177",
+          "version": "repo-lines-v1:sha256:ab64e992118735d1d049c69a9c45babcedf608a072daa8fead83ebd3cf62eb5c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMzNTE1NzAxOTdhNTAwZTYzNWMxODYxNDJmZjIzMWU2NjJkNTkwM2MxODMxYjA0YjNiY2Q5ZjBmOTZiN2Q0YmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJmNzRhOTZhNzM3NzBkNDFmZDkzOTExOWJlMDRmMDllZDFhYWEwOGEyMWI3MTRhNjdmMzk4MWNjZTZiNjY5ZDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI1NjVkMDc1NjI1MGJkNWE2MTBjODA1ZTg5MTFiNjAzYWVmMTdjYTY4N2YwYjUwZGZmZWUwYTUzNWJkOTBlZDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU1NDgwMjg1MDc2NjE3ZDc3OTA5NmY4NWU5ZTA0YzY0ODg1ZDQ1NWViYWJkOTlmYmFjYmU2M2IxYWI5Mzk4M2QifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_b82f3017dbb34096a175145cbd51b094",
+      "statement": "A reservation can be made only once.",
+      "evidence": [
+        {
+          "resource": "repo://coordination/agent_claims.py#L233-L244",
+          "version": "repo-lines-v1:sha256:0196623648800da9b6b347986aa5726ae926b8bcd91c31ec36deaaa34d766654:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxZjAzMTJjNGZkZTljZjZjMDY0YWI0YjNiNmIwYmUwYjNmYjkwYjJkY2NlMTQ1NTI0M2NlNjNhYTI3NzgwMWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZiZmJmMGZiY2FjY2ZiZjVhNGIzMDBhNWRjZTIwYzU2MWQ1NDU2MDFlZjRlZWI4ZDI2NDA2MTQ5Y2Y4OTQ0OTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI2Yzg5NDc4ZjM1MmY1OTU3M2FiODczZmNiZjc1NTdhYTRhNWI0MGIzMGMzY2QzZTMwYzQ5YjgzOTI3NGEzMWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM3YTQ2ZDc5NDg2NTBmZjE2N2ViNTYxZTM0MjZjMTA0YTljNjgxMTcyY2YyZDIwODhlZTQ4NGEwOTQzZDM5MTEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_3533309eebb14bc2a0cffc6db620ada4",
+      "statement": "ready leaves out issues that are held and issues that wait for an open one.",
+      "evidence": [
+        {
+          "resource": "repo://coordination/agent_claims.py#L248-L274",
+          "version": "repo-lines-v1:sha256:be6f5f2cac773d69d77e11b3befa6f58329e46c9fee0e0ddca36b78c108957ef:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYyYTBlZDhhNmIzM2NlZDFiYWVmM2YzODBmZjkzMzYzODRiNWUxNzUwNDczZmYxMWNmODZmYjkyZjE1ZGM0ODciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRkZjA3NmEwMTAwY2VhOTZlYTI1NmQ0YWM2NmZkODJlOTcwNmRkMTI4M2M3NzIxM2I1N2JhNzY0Y2ZjNmRjNTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM3YTQ2ZDc5NDg2NTBmZjE2N2ViNTYxZTM0MjZjMTA0YTljNjgxMTcyY2YyZDIwODhlZTQ4NGEwOTQzZDM5MTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEwMGMxMzA4MmZhNjYxNjdhNDQ4N2E0ZDI5YTVjYjY4YTdhZDUwYjU0NzUyN2Q3MzAwMGUyYTMxNDljNTJmNTMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_3d0967c45e424e8c938244d8246fc43b",
+      "statement": "The audit ends with 2 if a repository or the settings could not be read, and with 1 if there are findings.",
+      "evidence": [
+        {
+          "resource": "repo://tools/audit.py#L113-L131",
+          "version": "repo-lines-v1:sha256:b3d474dd9962f3f195acc28d68e6869edbf514994eb07cdefedfb79bb239d6fc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJkYzAxOTg0M2M2ODQzNDYxOGIzYTYyMWVkNDUyOWVhYjIzMmUyMzFlMTZmMmJlNmRlYmU3NmY2MzY4ZTRmOGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmOTQyNmRkMGE5Yzg5ZjU5NGNkZTRhMDczMjJlNzNiNDI2NTc0NGViYWM0NWE5MTIwOGUzZjJmMzEwODFkMTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA0ZjQ1ZWVhMWU5YTliZDI3NzJmZGM1NTAwNjlmODU3NmE1NmNhOTM3MjgzNjk0ZDhiZjdlZGU4MjRlMmNlMzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwMjY5NzZiOTI4ZmJjYjU3NjJhZDBiZWYyYzM4MTViNDMyNDRiZDlkMDYwZGRkMjhiM2U5NWNjZmIyNTQxYzEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_137d10dcbecd427bb13f66646b2ee4ef",
+      "statement": "The budget says that its figures are too low when a repository could not be read or a runner has no known price, and then ends with 1.",
+      "evidence": [
+        {
+          "resource": "repo://actions/budget/budget.py#L124-L132",
+          "version": "repo-lines-v1:sha256:9e2a0473f7ea76780817af3b951aa83d207e218d199590fb2d721838e87eb8f4:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjIxOTgzNDNhYmM0ZjcwYWRlYTgyZDA0OTQ2MjdhMTNjNDlkMjhjYThhNTMwYWVlMjgzOTZjZDZiNmQzNjk1ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWQ4MGI5OTA1MjFmNGY1OTdjODVhNGM0ODA0Mzc0YzEwOTA5MWQ0NWRjN2M4NTQ5NGMyYmY1YmVlY2JkMzdlNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjk3NzY3YTg1YjMxYWYwNDlmMjUxMjNhMDNkZDM3ZjhlZDc5ODZiNzI0N2Q1MTAxYjk4OTg4MjExNjFhYTIyYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNGQ0NzU5NDQ1NTJhMzk0YjMzYmQzMjFmMWQzODExMWJkMjE3MDM3ZjcyZTVmNmRlNzI3OTMyM2VkNmM4ZmI2NSJ9"
+        },
+        {
+          "resource": "repo://actions/budget/budget.py#L188-L189",
+          "version": "repo-lines-v1:sha256:2be66140e4b85c94aa7b8f2953aabe25bc885e2105d1c81d799ad088e8da47f4:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzlhNmU5MmIzNDQ3Mzc5Y2M4ZGE4MzZhZjNhODlhYzQ3MGQ0MTc5ZDhmYjlhZjJmZGM5ZGJhODg2YTU0OTE5NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYzVlNTljN2RjYjIyMGJkZGUxODc0MjM4NmZjZGE0NWJkNmYwOTE2YmMwOTlhYWFlZGJkZWY2N2NkZjkyMWU1ZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzk5MDFlN2E5YWQ2ZGRmZmVjNzk3YmZlYWFjOWExYTc4MjkzMDc1YTM4MDFmYjhmZWI5ZWFhOWY4ODg3NjM2MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmIxNjlkODdiY2RmZGE2NGVhZTgxMzk5ZDIxMGQ1ODU1OWMwYTVjN2VkMDk1NDBjNjFhMDE5YzMxNzdkNGU4MyJ9"
+        },
+        {
+          "resource": "repo://actions/budget/budget.py#L268-L269",
+          "version": "repo-lines-v1:sha256:5569295f0b75f8bcee481c741d024c4a79eb6227afedc6abc122c533473ba923:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTRlZjMxZjgzZWNlYjhkOTcwNTQ2NzJiMzU0Yzk0NDQwNWJlOGIzNDM4NGFjNjAzZjI4NTBkN2M4MjAwMDBhZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNmQyZjM1ZTMxZjdlYjgwODYyY2VlZGNhMDI5ZmNjNzc5MmY2ZjQwNzA4YTI5ZmI1NGM4Mzk2YzZjMTRkMDM0NSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzVlYzg0ZTdmYjM3M2RlZTcyYjUwMjY0OWQ0ZmFjYmQ3MjQyYWI1NDE0MjZjMTNmNmQwYWNlYmQzNzM4NGZlYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTdkZjk1Y2UxOGNhNmJjMzAwOGU1OTFjYWE2OWI1N2ZhODE2YTUzNDRhM2FmNDJiZjk1ZDlkY2UyZTZhMGE1OSJ9"
+        },
+        {
+          "resource": "repo://actions/budget/budget.py#L308-L308",
+          "version": "repo-lines-v1:sha256:988bd65ab253f1912b47148d0119466252ab73a284972466f90e0a8e712a4516:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTg4YmQ2NWFiMjUzZjE5MTJiNDcxNDhkMDExOTQ2NjI1MmFiNzNhMjg0OTcyNDY2ZjkwZTBhOGU3MTJhNDUxNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTg4YmQ2NWFiMjUzZjE5MTJiNDcxNDhkMDExOTQ2NjI1MmFiNzNhMjg0OTcyNDY2ZjkwZTBhOGU3MTJhNDUxNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTM1NTc2NzA2NjJhNTU5YTdkZDcyOTY5MGMyOTcxN2NkNDk0ZDFiNGViMWY0Nzc1NWE5Y2NjODUyMWUzZWI4ZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjAyNjk3NmI5MjhmYmNiNTc2MmFkMGJlZjJjMzgxNWI0MzI0NGJkOWQwNjBkZGQyOGIzZTk1Y2NmYjI1NDFjMSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_fb8019e1d5644ea3babaa5121b9909f2",
+      "statement": "Reviews that do not say what they took count as the average of those that do, and only reviews by the named reviewer count.",
+      "evidence": [
+        {
+          "resource": "repo://actions/budget/budget.py#L200-L211",
+          "version": "repo-lines-v1:sha256:f03c05c31b9f1f5138c96dba0c9237041bb4c05775ec8ee08685fa1851147542:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEyYzEyNzA5MjEwODRmZjhkOTE0ZWIyNzkwZTNmYWU1MDM0NWI0YjViZDFhMjNlMTQ4OTg2NjhhNzRjNzliZjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZlM2VkZGZkY2ZjODczNGUzMGZiMTk5ODVmNzI4ZWQ3NzljYzk4OGQzNGE0ZDAzZGM2MTYwOGU1MmVmZTU1M2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJhZDQwMDM1MTQ3ZjRlZTZiMDEwNmFlM2Q1Y2UyNDVkZjFjOTBlZjdmNThiNzdiMDZkMDgyN2Q4OTBiZTM4NjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZlY2YyMWFmZWMzZWM5YzZhMDdmMTZiNWFiNTg0ZDdhODkwMjY0YWU1NTA1MzJhMDg0YTY5OTVlZDNjZGFiZDMifQ"
+        },
+        {
+          "resource": "repo://actions/budget/budget.py#L227-L233",
+          "version": "repo-lines-v1:sha256:04ea613f634d5c4c25fa42d0fdafe85fdee8c277457ced1b72795ae561f87607:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzJmMDM4NWIyMGIxNTZkODIzZjJkYTRmYmZiNjZiZTZlNTlkNjQxNGQxMWY1MzQ1YjM4MTBlOGU3YmMwNThjNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTJlMWE5YmVlYjU0YTJkZGZhNzdhMTU2OGY2NDI1NzI2MTFhYzRjNTVmNzc1NDc3ZTgxYzk1MGJlNjIxYWM2OCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYmQwMzlmZDNhMjUwNTA4MDFiNTNlOWQxNmZkZGNlZjk4MjY2NGI5OWE4ZWMzNTU4ZWQ4ODY1YjNjZDlkM2I0YSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZGVkNWEwY2IxZWU2NmIwMDAzY2JhYWQ4NWRjZDcyNTFhY2EzMjg2MWZlYjVhZDdmNmUxMDgzMmM1YTQwOTMxYiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_9da7c0a85f5c4bd2b68c48854f0663a1",
+      "statement": "In a workflow the budget refuses to run unless GitHub says that the repository is private.",
+      "evidence": [
+        {
+          "resource": "repo://actions/budget/budget.py#L277-L285",
+          "version": "repo-lines-v1:sha256:e54a27e6a31fdd7c0d9853ca6b0e3c6c6aa4ad587c90799b4d0fd976656d6e78:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDFkYzk4NDhhNWI1MDBkZjFkZTFjODBlOGY4YTQwYzQ2N2VkMmIwOGFlMTE4YzhmYzA4Y2E3MDdiMGY2MDViZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWU2MzllNDhiNTIyMjQ3NDM1OTQ5YzlmMDgxOGMzNGFlY2YxNzBmODM0Mzk1NjY1YWQ0MDk2ZmEwYWVlYjg1NiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTQzMTU2OGJkMjYyZjgwNjkwMmQxM2JjODkxMWRiNDE4NTA0NWY4NWE3OTA5NzA2ZDhiZjUwNTAzMDRlNmYyNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDQzZmJjZTg0YTFlYTAwZTU5Yjk3YjZhNmQyZDcyMTIwZjJiYzNjMGQ1OTBmMGYyNTUxYWQzYWQ0ZWMwODY0NCJ9"
+        },
+        {
+          "resource": "repo://actions/budget/budget.py#L293-L300",
+          "version": "repo-lines-v1:sha256:9931f8a0e1a1c4e1110faa5024ab3a6161a99c834fa8eb255e2bad616bbd9670:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWRhNWM2NmUxN2IxNDUzOTc4MzRiOGM4NTRkYzQxOTNlMjEyNTE4MGE4OTk2YTE0YzMxODgzMzI2YjJlZmJjZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjMwODY2ZTFiY2M1YWI3NmUzZWY1OTAxMmQwYWQzOWE2ODdhYmUwMDIzYjQzOGFjYjExMzBhMTg4MjVlODE5MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTExYzNhNjZiNTg1MTY0NzJiNTFlYjQ2OTIzNjBiMmI5ZGIxOTcxM2YzMGNlNWUwODM4MTJjYzg5MWQ3Yzc3YiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNWMzOTkzMDEyZjhjNzkyY2FiNThmNWJjNzI1OThlYWRjNDkyNjkzNmQ0YzZiN2U5MTQ4YWViYjAxZmNlYzFhYiJ9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-22T13:07:37.912Z"
+  }
+}
