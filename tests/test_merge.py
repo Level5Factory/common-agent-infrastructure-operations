@@ -1,3 +1,4 @@
+import datetime
 import json
 
 import pytest
@@ -8,31 +9,37 @@ REPO, SHA, RUN = 'example/project', 'c' * 40, '77'
 AT = 'repos/%s/' % REPO
 PAGE = '?per_page=100&page=1'
 PULL = {'number': 5, 'state': 'open', 'draft': False, 'mergeable': True, 'labels': [], 'base': {'ref': 'main'},
+        'title': 'Greet', 'body': 'Closes #30', 'additions': 200, 'deletions': 100,
         'head': {'sha': SHA, 'repo': {'full_name': REPO}}}
 
 
-def check(name, conclusion='success', run='12', id=1, app='github-actions'):
+def check(name, conclusion='success', run='12', id=1, app='github-actions', suite=1):
     return {'id': id, 'name': name, 'status': 'completed' if conclusion else 'in_progress', 'conclusion': conclusion,
-            'details_url': 'https://github.com/%s/actions/runs/%s/job/1' % (REPO, run), 'app': {'slug': app}}
+            'details_url': 'https://github.com/%s/actions/runs/%s/job/1' % (REPO, run), 'app': {'slug': app}, 'check_suite': {'id': suite}}
 
 
 OWN = check('merge', None, run=RUN, id=50)
+ALL = ['build: all', 'types: all', 'tests: all', 'lint: all', 'secrets: scan', 'security: scan']
+PASSED = [check('all', id=60), check('scan', id=61)]
 
 
 @pytest.fixture
 def ready(box):
     """A pull request with nothing in its way.  Call it to try the merge; it returns None, or why it was left open."""
-    def set_up(pull=PULL, files=('a.py',), reviews=(), checks=(OWN,), statuses=()):
+    since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=90)).strftime('%Y-%m-%dT00:00:00Z')
+
+    def set_up(pull=PULL, files=('a.py',), reviews=(), checks=(OWN,), statuses=(), needed=PASSED, commits=()):
         box.answer(AT + 'pulls/5', pull)
         box.answer(AT + 'pulls/5/files' + PAGE, [f if isinstance(f, dict) else {'filename': f} for f in files])
         box.answer(AT + 'pulls/5/reviews' + PAGE, list(reviews))
-        box.answer(AT + 'commits/%s/check-runs' % SHA + PAGE, {'check_runs': list(checks)})
-        box.answer(AT + 'commits/%s/status' % SHA, {'statuses': list(statuses)})
+        box.answer(AT + 'commits/%s/check-runs' % SHA + PAGE, {'check_runs': [*checks, *needed]})
+        box.answer(AT + 'commits/%s/status' % SHA + PAGE, {'statuses': list(statuses)})
+        box.answer(AT + 'commits?sha=main&since=%s&per_page=100&page=1' % since, [{'commit': {'message': m}} for m in commits])
         box.answer(AT + 'pulls/5/merge', {'merged': True})
 
     def attempt(patience=0, pause=lambda s: None):
         try:
-            mg.merge(REPO, 5, SHA, RUN, 'squash', ['.github/workflows/*'], 'hold', patience, pause)
+            mg.merge(REPO, 5, SHA, RUN, ALL, 300, ['policy/*'], 'hold', patience, pause)
         except mg.Leave as e:
             assert not merges()
             return str(e)
@@ -60,14 +67,17 @@ def test_it_merges_the_commit_that_was_reviewed(ready):
     ({'labels': [{'name': 'hold'}]}, 'label "hold"'),
     ({'mergeable': False}, 'conflicts with main'),
     ({'mergeable': None}, 'work out if it can merge'),
+    ({'additions': 201}, '301 lines'),
 ])
 def test_a_pull_request_that_is_not_ready_is_left(ready, change, reason):
     ready.set_up(pull={**PULL, **change})
     assert reason in ready()
 
 
-@pytest.mark.parametrize('file', ['.github/workflows/test.yml', {'filename': 'x.yml', 'previous_filename': '.github/workflows/x.yml'}])
-def test_a_change_to_the_workflows_is_for_a_person(ready, file):
+@pytest.mark.parametrize('file', [
+    '.github/workflows/test.yml', {'filename': 'x.yml', 'previous_filename': '.github/workflows/x.yml'}, 'app/package-lock.json', 'uv.lock',
+    'go.sum', 'requirements-dev.txt', 'AGENTS.md', 'lib/agents.md', '.claude/settings.json', 'app/.claude/skills/a/run.py', 'policy/a.toml'])
+def test_a_change_to_workflows_lockfiles_or_agent_policy_is_for_a_person(ready, file):
     ready.set_up(files=['a.py', file])
     assert 'a person merges it' in ready()
 
@@ -84,6 +94,48 @@ def test_a_person_who_asked_for_changes_is_heard(ready):
 def test_until_that_person_approves(ready):
     ready.set_up(reviews=[review('CHANGES_REQUESTED'), review('APPROVED')])
     assert ready() is None
+
+
+@pytest.mark.parametrize('conclusion', ['skipped', 'neutral', 'failure'])
+def test_a_needed_check_must_have_run_and_passed(ready, conclusion):
+    ready.set_up(needed=[check('all'), check('scan', conclusion)])
+    assert 'did not pass: scan' in ready()
+
+
+def test_a_needed_check_that_is_missing_keeps_it_open(ready):
+    ready.set_up(needed=[check('all')], statuses=[{'context': 'scan', 'state': 'success'}])
+    assert 'Still waiting for scan' in ready()
+
+
+def test_a_failure_in_another_workflow_is_not_hidden_by_a_check_of_the_same_name(ready):
+    ready.set_up(checks=[OWN, check('test', 'failure', id=8, suite=1), check('test', id=9, suite=2)])
+    assert 'did not pass: test' in ready()
+
+
+def test_unless_it_was_only_cancelled_for_a_newer_run(ready):
+    ready.set_up(checks=[OWN, check('test', 'cancelled', id=8, suite=1), check('test', id=9, suite=2)])
+    assert ready() is None
+
+
+BACK = 'Revert "Greet (#12)" (#13)\n\nThis reverts commit abcdef1.'
+
+
+@pytest.mark.parametrize('pull, commits, reason', [
+    ({}, [BACK, 'Revert "Greet again (#14)" (#15)'], '2 changes to do with example/project#30 were reverted'),
+    ({}, [BACK, 'Tidy up'], None),
+    ({}, [BACK, 'Revert "Revert "Greet (#12)" (#13)" (#16)', 'Reapply "Greet (#12)"'], None),
+    ({}, [BACK, 'Revert "Other (#17)" (#18)'], None),
+    ({'body': 'Closes #31'}, [BACK, BACK], None),
+    ({'body': None}, [BACK, 'Revert "Other (#17)" (#18)'], 'names no issue'),
+])
+def test_it_pauses_after_two_reverts_for_the_same_issue(ready, pull, commits, reason):
+    ready.set_up(pull={**PULL, **pull}, commits=commits)
+    ready.box.answer(AT + 'commits/abcdef1/pulls', [{'title': 'Greet', 'body': 'Closes #30'}])
+    ready.box.answer(AT + 'issues/12', {'title': 'Greet', 'body': 'Closes #30'})
+    ready.box.answer(AT + 'issues/14', {'title': 'Greet again', 'body': 'For https://github.com/example/project/issues/30'})
+    ready.box.answer(AT + 'issues/17', {'title': 'Other', 'body': 'Closes #99, unlike other/project#30'})
+    said = ready()
+    assert said is None if reason is None else reason in said
 
 
 @pytest.mark.parametrize('conclusion', ['failure', 'cancelled', 'timed_out', 'action_required'])
@@ -135,8 +187,10 @@ def main(ready, monkeypatch, tmp_path, capsys):
     """Run the action as GitHub does, and return what it said."""
     def run(**settings):
         (tmp_path / 'event.json').write_text(json.dumps({'pull_request': PULL}))
-        for name, value in {**dict(GITHUB_EVENT_PATH=tmp_path / 'event.json', GITHUB_REPOSITORY=REPO, GITHUB_RUN_ID=RUN, MERGE_METHOD='squash',
-                                   MERGE_BY_HAND='', MERGE_HOLD_LABEL='hold', MERGE_PATIENCE='0', GITHUB_STEP_SUMMARY=tmp_path / 'summary'), **settings}.items():
+        settings = {**dict(GITHUB_EVENT_PATH=tmp_path / 'event.json', GITHUB_REPOSITORY=REPO, GITHUB_RUN_ID=RUN, MERGE_CHECKS='\n'.join(ALL),
+                           MERGE_MAX_LINES='300', MERGE_BY_HAND='', MERGE_HOLD_LABEL='hold', MERGE_PATIENCE='0',
+                           GITHUB_STEP_SUMMARY=tmp_path / 'summary'), **settings}
+        for name, value in settings.items():
             monkeypatch.setenv(name, str(value))
         mg.main()
         assert (tmp_path / 'summary').read_text().strip() == capsys.readouterr().out.splitlines()[-1]
@@ -156,3 +210,13 @@ def test_when_github_refuses_the_log_says_why_and_the_job_does_not_fail(ready, m
 def test_each_line_is_one_pattern(ready, main):
     ready.set_up(files=['docs/my plan.md'])
     assert 'docs/my plan.md, so a person' in main(MERGE_BY_HAND='secret/*\n\n  docs/my plan.md\n')
+
+
+@pytest.mark.parametrize('checks, lacking', [
+    ('', 'build, types, tests, lint, secrets, security'),
+    ('\n'.join(ALL[:-1]), 'security'),
+    ('\n'.join(ALL[:-1] + ['security:']), 'security'),
+])
+def test_nothing_merges_until_every_kind_of_check_is_named(ready, main, checks, lacking):
+    assert 'No check is named for %s,' % lacking in main(MERGE_CHECKS=checks)
+    assert not ready.merges()

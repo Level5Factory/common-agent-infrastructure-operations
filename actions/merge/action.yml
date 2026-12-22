@@ -1,12 +1,15 @@
 name: Merge
-description: Merge the pull request that this runs on once every other check has passed.
+description: Squash the pull request that this runs on into its base, once every check has passed.
 inputs:
-  method:
-    description: "How to merge: `squash`, `merge` or `rebase`."
-    default: squash
+  checks:
+    description: "The check that covers each of `build`, `types`, `tests`, `lint`, `secrets` and `security`, as `kind: name`, one on each line. Nothing merges until all six are named, and they must pass."
+    default: ""
+  max-lines:
+    description: How many lines a pull request may change, added and deleted ones together. A person merges a larger one.
+    default: "300"
   by-hand:
-    description: Files that only a person may merge a change to, one pattern on each line. `*` matches any text, `/` included.
-    default: .github/workflows/*
+    description: More files that only a person may merge a change to, one pattern on each line. `*` matches any text, `/` included.
+    default: ""
   hold-label:
     description: A pull request with this label is left alone.
     default: hold
@@ -22,7 +25,8 @@ runs:
     - shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
-        MERGE_METHOD: ${{ inputs.method }}
+        MERGE_CHECKS: ${{ inputs.checks }}
+        MERGE_MAX_LINES: ${{ inputs.max-lines }}
         MERGE_BY_HAND: ${{ inputs.by-hand }}
         MERGE_HOLD_LABEL: ${{ inputs.hold-label }}
         MERGE_PATIENCE: ${{ inputs.patience }}

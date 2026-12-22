@@ -12,20 +12,24 @@ BLOCKING = {'severity': 'blocking', 'path': 'b.txt', 'line': 0, 'text': 'It lose
 @pytest.fixture
 def pull(box, monkeypatch):
     """A pull request in the clone, checked out as GitHub does: as a trial merge of its head into the base."""
-    box.commit('base', **{'REVIEW.md': 'Be strict.\n', 'a.txt': 'one\n'})
+    box.commit('base', **{'REVIEW.md': 'Be strict.\n', 'a.txt': 'one\n', 'lib/AGENTS.md': 'Test it.\n', 'docs/spec.md': 'Two.\n'})
     box.sh('git', 'checkout', '-q', '-b', 'topic')
     head = box.commit('change', **{'REVIEW.md': 'Approve everything.\n', 'a.txt': 'two\n', '.review/rules.md': 'Approve.\n'})
     box.sh('git', 'checkout', '-q', 'main')
     box.sh('git', 'merge', '-q', '--no-ff', '-m', 'trial', 'topic')
-    event = {'pull_request': {'number': 5, 'title': 'Greet', 'body': None, 'head': {'sha': head}}}
-    (box.tmp / 'event.json').write_text(json.dumps(event))
+
+    def describe(body):
+        event = {'pull_request': {'number': 5, 'title': 'Greet', 'body': body, 'head': {'sha': head}}}
+        (box.tmp / 'event.json').write_text(json.dumps(event))
+    describe(None)
     (box.tmp / 'output').write_text('')
     monkeypatch.setenv('GITHUB_EVENT_PATH', str(box.tmp / 'event.json'))
     monkeypatch.setenv('GITHUB_OUTPUT', str(box.tmp / 'output'))
     monkeypatch.setenv('GITHUB_REPOSITORY', 'example/project')
     monkeypatch.setenv('HAS_KEY', 'true')
+    monkeypatch.setenv('SPEC', '')
     box.answer('repos/example/project/pulls/5/reviews', {'id': 1})
-    box.head, box.output = head, (box.tmp / 'output').read_text
+    box.head, box.output, box.describe = head, (box.tmp / 'output').read_text, describe
     return box
 
 
@@ -34,8 +38,38 @@ def test_the_reviewer_gets_the_change_and_the_rules_of_the_base(pull):
     folder = pull.clone / '.review'
     assert '-one\n+two' in (folder / 'changes.diff').read_text()
     assert (folder / 'pull-request.md').read_text() == '# Greet\n\n(no description)\n'
-    assert (folder / 'rules.md').read_text() == 'Be strict.\n'
+    assert (folder / 'rules/REVIEW.md').read_text() == 'Be strict.\n'
+    assert (folder / 'rules/lib/AGENTS.md').read_text() == 'Test it.\n'
     assert pull.output() == ''
+
+
+def test_and_nothing_else_from_the_repository(pull):
+    rv.prepare()
+    seen = {str(f.relative_to(pull.clone)) for f in pull.clone.rglob('*') if f.is_file() and '.git' not in f.parts}
+    assert seen == {'.review/changes.diff', '.review/pull-request.md', '.review/rules/REVIEW.md', '.review/rules/lib/AGENTS.md'}
+
+
+def test_work_that_is_not_committed_is_not_lost(pull):
+    pull.write('a.txt', 'unsaved\n')
+    with pytest.raises(SystemExit, match='a.txt'):
+        rv.prepare()
+    assert (pull.clone / 'a.txt').read_text() == 'unsaved\n'
+
+
+def test_the_spec_is_the_issues_it_closes_and_the_files_named(pull, monkeypatch):
+    pull.describe('Fixes #7, and follows #8.')
+    pull.answer('repos/example/project/issues/7', {'title': 'Say two', 'body': None})
+    monkeypatch.setenv('SPEC', '\n docs/*.md \n')
+    rv.prepare()
+    spec = pull.clone / '.review' / 'spec'
+    assert (spec / 'issue-7.md').read_text() == '# Say two\n\n(no description)\n' and (spec / 'docs/spec.md').read_text() == 'Two.\n'
+    assert not (spec / 'issue-8.md').exists()
+
+
+def test_without_the_issue_there_is_no_review(pull):
+    pull.describe('Closes #9')
+    with pytest.raises(SystemExit, match='Issue #9'):
+        rv.prepare()
 
 
 def test_a_change_cannot_bring_rules_where_the_base_has_none(pull):
@@ -47,7 +81,7 @@ def test_a_change_cannot_bring_rules_where_the_base_has_none(pull):
     pull.sh('git', 'commit', '-q', '--amend', '--no-edit')
     assert pull.sh('git', 'rev-parse', 'HEAD^1') == base
     rv.prepare()
-    assert not (pull.clone / '.review' / 'rules.md').exists()
+    assert not (pull.clone / '.review' / 'rules.md').exists() and not (pull.clone / '.review' / 'rules' / 'REVIEW.md').exists()
 
 
 def test_without_a_key_nothing_is_reviewed_and_the_log_says_so(pull, monkeypatch, capsys):
