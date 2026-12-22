@@ -20,7 +20,7 @@ def read(box, monkeypatch, capsys):
     box.sh('git', 'add', '-A')
     box.sh('git', 'commit', '-q', '-m', 'picture')
     for name, value in dict(GITHUB_REPOSITORY='example/project', GITHUB_OUTPUT=box.tmp / 'output', TASK='bugs', SKIP='dist/*', MODEL='', EFFORT='high',
-                            MAX_TOKENS='300000', SHOW_USAGE='private').items():
+                            MAX_TOKENS='300000', SHOW_USAGE='private', VENDOR='claude').items():
         monkeypatch.setenv(name, str(value))
     box.answer(ISSUES, [])
     box.answer(R, {'private': False})
@@ -28,19 +28,19 @@ def read(box, monkeypatch, capsys):
     box.answer(R + '/issues/9', {})
 
     def run(*findings, why=None, status=0):
-        def answered(body, limit, used, begun):
-            run.asked, run.limit = body, limit
-            run.all.append(body)
+        def answered(who, asked, limit, used, begun):
+            run.asked, run.limit = asked, limit
+            run.all.append(asked)
             run.order.append('asked')
             time.sleep(0.2)  # long enough for another one that does not wait
             run.order.append('begun')
             begun()
             used.update(input_tokens=1000, output_tokens=100, cost_usd=0.006)
             if why:
-                raise rd.review.NoAnswer(why)
+                raise rd.asking.NoAnswer(why, spent='credit' in why)
             return {'summary': 'So so.', 'findings': list(findings)}
         run.asked, run.all, run.order = None, [], []
-        monkeypatch.setattr(rd.review, 'answered', answered)
+        monkeypatch.setattr(rd.asking, 'answered', answered)
         assert rd.main() == status
         return capsys.readouterr().out
 
@@ -52,7 +52,7 @@ def read(box, monkeypatch, capsys):
                             {'number': 8, 'state': 'open', 'html_url': '', 'body': 'Older. ' + rd.MARK % ('b' * 40, 'd')}])
         box.answer(R + '/issues/9/comments?per_page=100&page=1', [{'author_association': who, 'body': text} for who, text in comments])
     run.box, run.wrote, run.issue = box, wrote, issue
-    run.documents = lambda: {d['title']: d['source']['data'] for d in run.asked['messages'][0]['content'] if d['type'] == 'document'}
+    run.asked, run.documents = None, lambda: dict(run.asked['files'])
     return run
 
 
@@ -78,6 +78,24 @@ def test_a_clean_repository_is_not_read_twice_either(read):
     read.box.answer(ISSUES, [{'number': 9, 'state': 'closed', 'html_url': 'https://example.com/issues/9', 'body': read.wrote(R + '/issues/9')[0]['body']}])
     read.box.answer(R + '/issues/9/comments?per_page=100&page=1', [])
     assert 'read already' in read(FAULT) and read.asked is None
+
+
+def test_another_vendor_reads_the_same_commit_again(read, monkeypatch):
+    read(FAULT)
+    read.box.answer(ISSUES, [{'number': 9, 'state': 'open', 'html_url': 'https://example.com/issues/9', 'body': read.wrote(R + '/issues/9')[0]['body']}])
+    read.box.answer(R + '/issues/9/comments?per_page=100&page=1', [])
+    claude = rd.asking.vendor('claude')
+    monkeypatch.setattr(rd.asking, 'vendor', lambda name: claude)
+    monkeypatch.setenv('VENDOR', 'acme')
+    assert 'read already' not in read(FAULT) and read.asked
+
+
+@pytest.mark.parametrize('name, said', [('nobody', 'The setting `vendor` names `nobody`'), ('', 'Name whose key')])
+def test_an_unknown_vendor_stops_it_before_anything_is_asked(read, monkeypatch, name, said):
+    monkeypatch.setenv('VENDOR', name)
+    with pytest.raises(SystemExit, match='Not read::%s.*There is a part for: claude' % said):
+        rd.main()
+    assert read.asked is None and not read.wrote()
 
 
 @pytest.mark.parametrize('private', [True, False])
@@ -133,26 +151,24 @@ def test_several_questions_share_the_files_in_the_cache(read, monkeypatch):
     said = read(FAULT)
     assert said.count('1 findings') == 2 and read.order == ['asked', 'begun', 'asked', 'begun']  # the second one waits for the first
     same = []
-    for body in read.all:
-        content = body['messages'][0]['content']
-        (end,) = [i for i, part in enumerate(content) if 'cache_control' in part]
-        assert content[end]['title'] == 'docs/a.md'
-        same.append({**body, 'messages': content[:end + 1]})
+    for asked in read.all:
+        assert asked['files'][asked['same'] - 1][0] == 'docs/a.md'
+        same.append({**asked, 'files': asked['files'][:asked['same']], 'question': ''})
     assert same[0] == same[1] and read.all[0] != read.all[1]
     assert json.loads((read.box.tmp / 'output').read_text().split('usage=')[1]) == {
-        'model': rd.review.MODEL, 'paid_by': 'api', 'output_tokens': 200, 'input_tokens': 2000, 'cost_usd': 0.012}
+        'model': rd.asking.vendor('claude').MODEL, 'paid_by': 'api', 'output_tokens': 200, 'input_tokens': 2000, 'cost_usd': 0.012}
 
 
-@pytest.mark.parametrize('why', [rd.review.NoAnswer('down (500)'), ValueError('a line of the answer is cut')])
+@pytest.mark.parametrize('why', [rd.asking.NoAnswer('down (500)'), ValueError('a line of the answer is cut')])
 def test_one_that_fails_holds_up_no_other(read, monkeypatch, why):
     monkeypatch.setenv('TASK', 'bugs\ndocs')
     read.box.answer(ISSUES.replace('bugs', 'docs'), [])
 
-    def answered(body, limit, used, begun):
-        if body['messages'][0]['content'][-1]['text'] == rd.TASKS['bugs'][1]:
+    def answered(who, asked, limit, used, begun):
+        if asked['question'] == rd.TASKS['bugs'][1]:
             raise why
         return {'summary': 'So so.', 'findings': []}
-    monkeypatch.setattr(rd.review, 'answered', answered)
+    monkeypatch.setattr(rd.asking, 'answered', answered)
     assert rd.main() == 1 and [made['title'] for made in read.wrote()] == [rd.TASKS['docs'][0]]
 
 
@@ -180,8 +196,8 @@ def test_a_question_of_your_own_comes_from_a_file(read, monkeypatch):
     label = rd.question('ask.md')[2]
     read.box.answer(ISSUES.replace('reading-bugs', label), [])
     read(FAULT)
-    assert read.asked['messages'][0]['content'][-1] == {'type': 'text', 'text': 'Is each one kind?'} and read.limit == 300000
-    assert 'cache_control' not in json.dumps(read.asked)  # nothing would read it again
+    assert read.asked['question'] == 'Is each one kind?' and read.limit == 300000
+    assert read.asked['same'] == 0  # nothing would read it again
     assert read.wrote()[0]['title'] == 'Greetings' and read.wrote()[0]['labels[]'] == label
 
 

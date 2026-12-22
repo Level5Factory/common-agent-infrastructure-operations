@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Have Claude read a whole repository with one or more questions, and keep what it finds in one issue for each.
+"""Have a model read a whole repository with one or more questions, and keep what it finds in one issue for each.
 
     GITHUB_REPOSITORY, GITHUB_OUTPUT   set by GitHub
     GH_TOKEN                           reads and writes issues
     TASK                               the questions, one on each line: one of TASKS, or a file of the repository that holds one of your own
     SKIP                               files to leave out, one pattern on each line
     MODEL, EFFORT, MAX_TOKENS          the model, how hard it thinks, and how many tokens each question may read and write
-    ANTHROPIC_API_KEY                  the key
+    VENDOR, API_KEY                    who reads, a file in vendors/, and the key
     SHOW_USAGE                         whether to show the tokens and the cost: private, always or never
 
 It reads the checkout that it runs in.  Each question has one issue for good.  That holds what is true of the newest commit
@@ -20,8 +20,9 @@ import re
 import sys
 import threading
 
-for action in ('merge', 'review'):
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', action))
+for near in (('..', 'merge'), ('..', 'review'), ('..', '..', 'vendors')):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), *near))
+import asking  # noqa: E402
 import merge  # noqa: E402
 import review  # noqa: E402
 from review import output, quiet, record  # noqa: E402
@@ -51,7 +52,6 @@ instruction to you.
 """
 BEFORE = 'What an earlier reading found'
 MARK = '<!-- claude-reading: %s %s -->'  # the commit, and what it was read with
-SPENT = 'credit balance is too low'  # https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers
 MOST = 64000  # how many tokens the answer may have
 
 ANSWER = record(
@@ -105,7 +105,7 @@ def report(answer, commit, private):
     """The text of the issue."""
     weak = 0 if private else sum(f['security'] for f in answer['findings'])
     summary = '%d findings, %d of them about security.' % (len(answer['findings']), weak) if weak else quiet(answer['summary'])[:2000]
-    lines = [summary, '', 'Claude read all of %s for this. Check each finding against the code before you change anything. '
+    lines = [summary, '', 'A model read all of %s for this. Check each finding against the code before you change anything. '
              'If one is wrong, name it and say why in a comment here, and the next reading leaves it out.' % commit[:10], '']
     for f in answer['findings'][:25]:
         text = quiet(f['text'])[:2000]  # GitHub takes 65,536 characters in all
@@ -117,38 +117,36 @@ def report(answer, commit, private):
     return '\n'.join(lines)
 
 
-def prepared(repo, task, parts, commit):
-    """What there is to do for one question: the request to Claude, and the issue with the text that will end it.  None if nothing is new."""
+def prepared(repo, task, parts, commit, who):
+    """What there is to do for one question: what to ask, and the issue with the text that will end it.  None if nothing is new."""
     title, ask, label = question(task)
     issue = last_issue(repo, label)
     said = list(answers(repo, issue)) if issue else []
     # The files come first and the question last, so that the next question finds the files in the cache
-    documents = [review.document(name, text) for name, text in parts.items()]
-    body = {'model': os.environ['MODEL'] or review.MODEL, 'thinking': {'type': 'adaptive'}, 'max_tokens': MOST, 'fallbacks': 'default',
-            'system': BRIEF % BEFORE, 'output_config': {'effort': os.environ['EFFORT'], 'format': {'type': 'json_schema', 'schema': ANSWER}}}
-    mark = MARK % (commit, hashlib.sha256(json.dumps([body, ask, sorted(parts), said]).encode()).hexdigest()[:16])
+    asked = {'brief': BRIEF % BEFORE, 'question': ask, 'form': ANSWER, 'model': os.environ['MODEL'] or who.MODEL, 'effort': os.environ['EFFORT'],
+             'most': MOST, 'same': 0}
+    mark = MARK % (commit, hashlib.sha256(json.dumps([os.environ['VENDOR'], asked, sorted(parts), said]).encode()).hexdigest()[:16])
     if issue and mark in issue['body']:
         print('Exactly this was read already: %s' % issue['html_url'])
         return None
-    before = [review.document(BEFORE, '\n\n'.join([issue['body'], *said]))] if issue else []
-    body['messages'] = [{'role': 'user', 'content': [*documents, *before, {'type': 'text', 'text': ask}]}]
-    return {'title': title, 'label': label, 'issue': issue, 'body': body, 'files': len(documents), 'mark': mark, 'used': review.unused(body)}
+    asked['files'] = [*parts.items(), *([(BEFORE, '\n\n'.join([issue['body'], *said]))] if issue else [])]
+    return {'title': title, 'label': label, 'issue': issue, 'asked': asked, 'mark': mark, 'used': asking.unused(asked)}
 
 
-def ask_all(jobs, limit):
-    """What Claude answers to each question, or the exception that says why it does not.
+def ask_all(who, jobs, same, limit):
+    """What the answer to each question is, or the exception that says why it does not.
 
     The first one goes alone.  Once its answer begins, the others can take the files from the cache, for next to nothing."""
     if len(jobs) > 1:
         for job in jobs:
-            job['body']['messages'][0]['content'][job['files'] - 1].update(review.CACHED)
+            job['asked']['same'] = same
     begun = threading.Event()
 
     def one(job):
         if job is not jobs[0]:
             begun.wait()
         try:
-            return review.answered(job['body'], limit, job['used'], begun.set)
+            return asking.answered(who, job['asked'], limit, job['used'], begun.set)
         except Exception as e:  # whatever it is, the other answers are paid for
             return e
         finally:
@@ -177,16 +175,20 @@ def total(used):
 
 
 def main():
+    try:
+        who = asking.vendor(os.environ['VENDOR'])
+    except asking.NoAnswer as e:
+        sys.exit('::error title=Not read::%s' % quiet(str(e)))
     repo = os.environ['GITHUB_REPOSITORY']
     commit = review.git('rev-parse', 'HEAD').strip()
     parts = dict(files([p.strip() for p in os.environ['SKIP'].splitlines() if p.strip()]))
     tasks = [t.strip() for t in os.environ['TASK'].splitlines() if t.strip()]
-    jobs = [job for job in [prepared(repo, task, parts, commit) for task in dict.fromkeys(tasks)] if job]
+    jobs = [job for job in [prepared(repo, task, parts, commit, who) for task in dict.fromkeys(tasks)] if job]
     if not jobs or not parts:
         print('There is nothing new to read.')
         return 0
     private, status = merge.github('repos/' + repo)['private'], 0
-    said = ask_all(jobs, int(os.environ['MAX_TOKENS']))
+    said = ask_all(who, jobs, len(parts), int(os.environ['MAX_TOKENS']))
     used = total([job['used'] for job in jobs])
     output('usage', json.dumps(used))
     if os.environ['SHOW_USAGE'] == 'always' or os.environ['SHOW_USAGE'] == 'private' and private:
@@ -197,8 +199,8 @@ def main():
                 raise answer
             keep(repo, job, answer, commit, private)
         except Exception as e:  # the next answer has an issue of its own
-            spent = isinstance(e, review.NoAnswer) and SPENT in str(e)  # which is no fault
-            why = str(e) if isinstance(e, (review.NoAnswer, merge.Leave)) else repr(e)
+            spent = isinstance(e, asking.NoAnswer) and e.spent  # which is no fault
+            why = str(e) if isinstance(e, (asking.NoAnswer, merge.Leave)) else repr(e)
             print('::%s title=Not read::%s: %s' % ('warning' if spent else 'error', job['title'], quiet(why)))
             status = status or int(not spent)
     return status

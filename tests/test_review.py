@@ -8,6 +8,7 @@ import pytest
 from conftest import load
 
 rv = load('actions/review/review.py')
+asking, claude = rv.asking, rv.asking.vendor('claude')
 FINE = {'verdict': 'approve', 'summary': 'It adds a greeting.', 'findings': [], 'not_checked': []}
 MINOR = {'severity': 'minor', 'area': 'quality', 'path': 'a.txt', 'line': 3, 'text': 'Ask @sam\nabout this.'}
 REVIEWS = 'repos/example/project/pulls/5/reviews?per_page=100&page=1'
@@ -33,6 +34,7 @@ def pull(box, monkeypatch):
     monkeypatch.setenv('GITHUB_OUTPUT', str(box.tmp / 'output'))
     monkeypatch.setenv('GITHUB_REPOSITORY', 'example/project')
     monkeypatch.setenv('HAS_KEY', 'true')
+    monkeypatch.setenv('VENDOR', 'claude')
     monkeypatch.setenv('SPEC', '')
     monkeypatch.setenv('MORE_RULES', '')
     monkeypatch.setenv('TRUSTED', '')
@@ -149,7 +151,7 @@ def test_material_that_is_left_out_differently_is_reviewed_again(pull, digest, m
 def test_a_carriage_return_does_not_forge_a_line(pull):
     change(pull, **{'odd.txt': 'one\rdiff --git a/x b/x\r+two\n'})
     rv.prepare()
-    (diff,) = [part['source']['data'] for part in rv.attached() if part['title'] == 'changes.diff']
+    diff = dict(rv.attached()[0])['changes.diff']
     assert '\n+one\rdiff --git a/x b/x\r+two\n' in diff and diff.count('\ndiff --git') == 0
 
 
@@ -290,7 +292,7 @@ def test_a_change_cannot_bring_rules_where_the_base_has_none(pull):
 
 def test_without_a_key_the_step_fails_and_says_what_to_do(pull, monkeypatch):
     monkeypatch.setenv('HAS_KEY', 'false')
-    with pytest.raises(SystemExit, match='CLAUDE_CODE_OAUTH_TOKEN.*docs/land.md'):  # so that the job does not look like one that reviewed
+    with pytest.raises(SystemExit, match='There is no key.*docs/land.md'):  # so that the job does not look like one that reviewed
         rv.prepare()
     assert pull.output() == 'verdict=none\n'
 
@@ -377,7 +379,7 @@ def test_but_an_approval_is_not_remembered_because_a_pushed_workflow_could_post_
 @pytest.mark.parametrize('change', [
     lambda pull, env: pull.describe('Another description.'),
     lambda pull, env: env.setenv('MODEL', 'claude-other'),
-    lambda pull, env: env.setattr(rv, 'MODEL', 'claude-next'),
+    lambda pull, env: env.setattr(claude, 'MODEL', 'claude-next'),
     lambda pull, env: env.setenv('EFFORT', 'low'),
 ])
 def test_other_material_or_another_reviewer_gets_a_review_of_its_own(pull, digest, monkeypatch, change):
@@ -435,10 +437,10 @@ def api(pull, monkeypatch):
 
     server = http.server.HTTPServer(('127.0.0.1', 0), Api)
     threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
-    monkeypatch.setattr(rv, 'API', 'http://127.0.0.1:%d/v1/messages' % server.server_port)
-    monkeypatch.setattr(rv.time, 'sleep', Api.waits.append)
+    monkeypatch.setattr(claude, 'API', 'http://127.0.0.1:%d/v1/messages' % server.server_port)
+    monkeypatch.setattr(asking.time, 'sleep', Api.waits.append)
     monkeypatch.setenv('no_proxy', '*')
-    monkeypatch.setenv('ANTHROPIC_API_KEY', 'key\n')
+    monkeypatch.setenv('API_KEY', 'key\n')
     monkeypatch.setenv('MODEL', '')
     monkeypatch.setenv('MAX_TOKENS', '100000')
     rv.prepare()
@@ -457,7 +459,7 @@ def test_the_api_gets_the_brief_and_every_file_apart_from_it(api, pull):
     assert ['cache_control' in f for f in files] == [False, True, False, False, False]  # up to here, the next review reads the same
     assert '-one\n+two' in files[3]['source']['data'] and last['type'] == 'text'
     assert all('- %s: ' % area in body['system'] for area in rv.AREAS) and '%' not in body['system']
-    assert body['system'].startswith('Find the reason') and body['model'] == rv.MODEL and 'tools' not in body
+    assert body['system'].startswith('Find the reason') and body['model'] == claude.MODEL and 'tools' not in body
     assert {k.lower(): v for k, v in headers.items()}['x-api-key'] == 'key'
     assert api.counted == [{k: v for k, v in body.items() if k not in ('stream', 'max_tokens', 'fallbacks')}]  # all that Claude reads
     assert pull.output() == 'review=%s\n' % json.dumps(FINE)
@@ -486,12 +488,25 @@ def test_what_the_cache_gives_and_takes_counts(api, pull, monkeypatch):
     assert rv.bill(took(pull)) == 'claude-opus-5-6 read 101,009 tokens and wrote 7, about $0.03.'
 
 
+def question(most):
+    return {'brief': '', 'files': [], 'same': 0, 'question': '?', 'form': rv.ANSWER, 'model': claude.MODEL, 'effort': 'high', 'most': most}
+
+
 def test_the_tokens_from_the_cache_count_for_the_limit(api):
     code, headers, text = stream('approve')
     api.answers.append((code, headers, text.replace('"input_tokens": 9', '"input_tokens": 9, "cache_read_input_tokens": 60000')))
-    body = {'model': rv.MODEL, 'thinking': {}, 'output_config': {}, 'system': '', 'messages': [], 'max_tokens': rv.MOST}
-    with pytest.raises(rv.NoAnswer, match='not asked again'):
-        rv.answered(body, 9 + rv.MOST + 59999, rv.unused(body))
+    asked = question(rv.MOST)
+    with pytest.raises(asking.NoAnswer, match='not asked again'):
+        asking.answered(claude, asked, 9 + rv.MOST + 59999, asking.unused(asked))
+
+
+@pytest.mark.parametrize('code, said, spent', [
+    (400, 'Your credit balance is too low to access the Anthropic API.', True), (400, 'max_tokens: too large', False), (401, 'invalid x-api-key', False)])
+def test_only_a_used_up_credit_is_called_that(api, code, said, spent):
+    api.answers.append(failure(code, said))
+    with pytest.raises(asking.NoAnswer) as stopped:
+        asking.answered(claude, question(rv.MOST), 100000, asking.unused(question(rv.MOST)))
+    assert stopped.value.spent == spent and str(stopped.value) == '%s (%d)' % (said, code) and not api.waits
 
 
 @pytest.mark.parametrize('limit, most', [(100000, 32000), (200000, 50000), (400000, 64000)])
@@ -503,12 +518,12 @@ def test_a_larger_limit_leaves_room_for_a_longer_answer(api, pull, monkeypatch, 
 
 
 def test_a_request_can_allow_a_longer_answer(api):
-    body = {'model': rv.MODEL, 'thinking': {}, 'output_config': {}, 'system': '', 'messages': [], 'max_tokens': 64000}
-    with pytest.raises(rv.NoAnswer, match='not asked'):
-        rv.answered(body, 9 + 63999, rv.unused(body))
+    asked = question(64000)
+    with pytest.raises(asking.NoAnswer, match='not asked'):
+        asking.answered(claude, asked, 9 + 63999, asking.unused(asked))
     api.answers.append(stream('no', stop='max_tokens'))
-    with pytest.raises(rv.NoAnswer, match='did not fit in 64,000 tokens'):
-        rv.answered(body, 9 + 64000, rv.unused(body))
+    with pytest.raises(asking.NoAnswer, match='did not fit in 64,000 tokens'):
+        asking.answered(claude, asked, 9 + 64000, asking.unused(asked))
     assert [body['max_tokens'] for _, body in api.requests] == [64000]
 
 
@@ -607,7 +622,7 @@ def test_otherwise_it_gives_the_reason_and_no_review(api, pull, answers, reason)
 
 
 def test_an_api_that_cannot_be_reached_is_a_reason_too(api, pull, monkeypatch):
-    monkeypatch.setattr(rv, 'API', 'http://127.0.0.1:1/')
+    monkeypatch.setattr(claude, 'API', 'http://127.0.0.1:1/')
     with pytest.raises(SystemExit):
         rv.ask()
     assert pull.output().startswith('reason=The connection to the Claude API failed') and len(api.waits) == 2
@@ -615,7 +630,7 @@ def test_an_api_that_cannot_be_reached_is_a_reason_too(api, pull, monkeypatch):
 
 @pytest.mark.parametrize('key', ['sk-one\nsk-two', 'sk-one sk-two', 'sk-\u2026two', ' \n'])
 def test_a_key_that_cannot_be_sent_is_not_shown(api, pull, monkeypatch, capsys, key):
-    monkeypatch.setenv('ANTHROPIC_API_KEY', key)
+    monkeypatch.setenv('API_KEY', key)
     with pytest.raises(SystemExit):
         rv.ask()
     assert pull.output().startswith('reason=The Claude API key is empty, or it holds') and not api.requests and not api.waits

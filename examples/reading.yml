@@ -29,7 +29,8 @@ jobs:
           persist-credentials: false
       - uses: Level5Factory/common-agent-infrastructure-operations/actions/read@COMMIT
         with:
-          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          vendor: claude # whose key the next line gives
+          api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           task: | # in one step, because the second question then finds the files in the cache
             bugs
             docs

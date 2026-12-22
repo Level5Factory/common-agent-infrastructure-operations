@@ -1,14 +1,20 @@
 name: Review
-description: Have Claude review a pull request, post what it found, and say whether the change may merge.
+description: Have a model review a pull request, post what it found, and say whether the change may merge.
 inputs:
   claude-code-oauth-token:
-    description: A token for a Claude subscription, made with `claude setup-token`. Give this or anthropic-api-key.
+    description: A token for a Claude subscription, made with `claude setup-token`. Give this, or `vendor` and `api-key`.
+    default: ""
+  vendor:
+    description: "Who reviews with `api-key`, which needs this. So far there is `claude`, for the Claude API."
+    default: ""
+  api-key:
+    description: A key for the API of that vendor. Used when there is no claude-code-oauth-token.
     default: ""
   anthropic-api-key:
-    description: A key for the Claude API. Used when there is no claude-code-oauth-token.
+    description: The older way to say `vendor` `claude` and `api-key` in one.
     default: ""
   model:
-    description: The model to review with. With a key, give its full name, as in `claude-opus-5-6`, which is also the default. With a token, empty means the default of Claude Code.
+    description: The model to review with. With a key, give its full name, as in `claude-opus-5-6`, which is the default for `claude`. With a token, empty means the default of Claude Code.
     default: ""
   effort:
     description: "How hard the model thinks, with a key: `low`, `medium`, `high`, `xhigh` or `max`. More finds more, and costs more."
@@ -29,7 +35,7 @@ inputs:
     description: "With a key: another effort for such a change."
     default: ""
   max-tokens:
-    description: How many tokens a review may read and write in all, with a key. An answer can take 32,000 of them, or a quarter of a larger limit up to 64,000, and Claude is only asked if that many are left. A change that is too large for that is not reviewed and costs nothing, and a person looks at it.
+    description: How many tokens a review may read and write in all, with a key. An answer can take 32,000 of them, or a quarter of a larger limit up to 64,000, and nobody is asked unless that many are left. A change that is too large for that is not reviewed and costs nothing, and a person looks at it.
     default: "100000"
   show-usage:
     description: "Where to show the tokens and the cost of a review: `private` shows them in private repositories only, because everybody can read the reviews and logs of a public one. `always` and `never` do what they say."
@@ -74,7 +80,8 @@ runs:
         LIGHT: ${{ inputs.light }}
         LIGHT_MODEL: ${{ inputs.light-model }}
         LIGHT_EFFORT: ${{ inputs.light-effort }}
-        HAS_KEY: ${{ inputs.claude-code-oauth-token != '' || inputs.anthropic-api-key != '' }}
+        HAS_KEY: ${{ inputs.claude-code-oauth-token != '' || inputs.api-key != '' || inputs.anthropic-api-key != '' }}
+        VENDOR: ${{ inputs.vendor || inputs.api-key == '' && 'claude' || '' }}
         SCRIPT: ${{ github.action_path }}/review.py
       run: python3 "$SCRIPT" prepare
     - id: claude
@@ -97,14 +104,15 @@ runs:
       if: steps.prepare.outputs.verdict == '' && inputs.claude-code-oauth-token == ''
       shell: bash
       env:
-        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        VENDOR: ${{ inputs.vendor || inputs.api-key == '' && 'claude' || '' }}
+        API_KEY: ${{ inputs.api-key || inputs.vendor == '' && inputs.anthropic-api-key || inputs.vendor == 'claude' && inputs.anthropic-api-key || '' }}
         MODEL: ${{ steps.prepare.outputs.model }}
         EFFORT: ${{ steps.prepare.outputs.effort }}
         MAX_TOKENS: ${{ inputs.max-tokens }}
         SCRIPT: ${{ github.action_path }}/review.py
       run: python3 "$SCRIPT" ask
     - id: publish
-      # also when Claude could not answer, to say why
+      # also when there was no answer, to say why
       if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.prepare.outputs.verdict == '' }}
       shell: bash
       env:

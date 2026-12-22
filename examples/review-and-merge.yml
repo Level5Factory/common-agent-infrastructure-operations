@@ -56,7 +56,8 @@ jobs:
         uses: Level5Factory/common-agent-infrastructure-operations/actions/review@COMMIT
         with:
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          vendor: claude # whose key the next line gives
+          api-key: ${{ secrets.ANTHROPIC_API_KEY }}
 
   merge:
     needs: review
