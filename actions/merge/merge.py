@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Squash the pull request that this runs on into its base, once every check on its commit has passed.
+"""Merge the pull request that this runs on into its base, once every check on its commit has passed.
 
     GITHUB_EVENT_PATH, GITHUB_REPOSITORY, GITHUB_RUN_ID   set by GitHub
-    GH_TOKEN                                              writes contents and pull requests, reads checks and statuses
+    GH_TOKEN                                              writes contents and pull requests, reads checks, statuses and
+                                                          workflow runs
+    MERGE_METHOD                                          squash, merge or rebase
     MERGE_CHECKS                                          the check for each of KINDS, as `kind: name`, one on each line
     MERGE_MAX_LINES                                       how many lines may change, added and deleted ones together
     MERGE_BY_HAND                                         more files that only a person merges, one pattern on each line
@@ -22,6 +24,7 @@ import time
 import urllib.parse
 
 GOOD = ('success', 'neutral', 'skipped')
+METHODS = ('squash', 'merge', 'rebase')
 KINDS = ('build', 'types', 'tests', 'lint', 'secrets', 'security')
 REVERTS, DAYS = 2, 90
 # Always for a person, at any depth: what runs the checks, what pins the dependencies, and what tells agents how to work
@@ -70,19 +73,21 @@ def for_a_person(name, patterns):
     return any(fnmatch.fnmatchcase('/'.join(parts[i:]), pattern.lower()) for i in range(len(parts)) for pattern in patterns)
 
 
-def objections(repo, number, commit, max_lines, by_hand, hold):
+def objections(repo, number, commit, base, max_lines, by_hand, hold):
     """Raise Leave if the pull request should stay open whatever its checks say, and return it otherwise."""
     pull = github('repos/%s/pulls/%d' % (repo, number))
     if pull['state'] != 'open' or pull['draft']:
         raise Leave('It is %s.' % ('a draft' if pull['state'] == 'open' else 'already closed'))
     if pull['head']['sha'] != commit:
         raise Leave('A newer commit came in, and its own run decides.')
+    if pull['base']['ref'] != base:
+        raise Leave('It was reviewed for %s and now goes into %s. Push a commit to it, so that everything runs again.' % (base, pull['base']['ref']))
     if (pull['head']['repo'] or {}).get('full_name') != repo:
         raise Leave('It comes from a fork, so a person merges it.')
     if hold in [label['name'] for label in pull['labels']]:
         raise Leave('It has the label "%s".' % hold)
     if pull['mergeable'] is False:
-        raise Leave('It conflicts with %s.' % pull['base']['ref'])
+        raise Leave('It conflicts with %s.' % base)
     if pull['additions'] + pull['deletions'] > max_lines:
         raise Leave('It changes %d lines, and more than %d are for a person.' % (pull['additions'] + pull['deletions'], max_lines))
     for f in every('repos/%s/pulls/%d/files' % (repo, number)):
@@ -150,33 +155,48 @@ def required(lines):
     return {name for _, name in pairs if name}
 
 
-def waiting_for(repo, commit, run, needed):
-    """The names of the checks that have not finished, or not appeared.  Raise Leave if one has failed."""
-    checks = every('repos/%s/commits/%s/check-runs' % (repo, commit), 'check_runs')
-    # This workflow's own jobs do not count, and neither do those of its earlier runs on the same commit
-    own = {c['name'] for c in checks if '/actions/runs/%s/' % run in (c['details_url'] or '')}
+def result(item):
+    return item['conclusion'] if item['status'] == 'completed' else 'pending'
+
+
+def waiting_for(repo, commit, workflow, needed):
+    """The names of the checks that have not finished, or not appeared.  Raise Leave if one has failed.
+
+    The jobs of `workflow`, which is the one that this runs in, do not count, and neither do those of its earlier runs.  Runs
+    for a fork that has the same commit do not count either: a stranger can start those."""
+    runs = {r['id']: r for r in every('repos/%s/actions/runs?head_sha=%s' % (repo, commit), 'workflow_runs')}
+    ignored = {i for i, r in runs.items() if r['workflow_id'] == workflow or (r['head_repository'] or {}).get('full_name') != repo}
     latest = {}
-    for c in sorted(checks, key=lambda c: c['id']):
-        if not (c['app']['slug'] == 'github-actions' and c['name'] in own):
+    for c in sorted(every('repos/%s/commits/%s/check-runs' % (repo, commit), 'check_runs'), key=lambda c: c['id']):
+        run = re.search(r'/actions/runs/(\d+)/', c['details_url'] or '') if c['app']['slug'] == 'github-actions' else None
+        source = runs.get(int(run[1]), {}).get('workflow_id') if run else None
+        if not (run and int(run[1]) in ignored):
             # Only a re-run of the same suite takes the place of a result, unless that one was cancelled for a newer run
-            for key in [k for k, old in latest.items() if k[:2] == (c['app']['slug'], c['name']) and old['conclusion'] == 'cancelled']:
+            for key in [k for k, old in latest.items() if k[:3] == (c['app']['slug'], source, c['name']) and old['conclusion'] == 'cancelled']:
                 del latest[key]
-            latest[(c['app']['slug'], c['name'], c['check_suite']['id'])] = c
-    state = [(c['name'], c['conclusion'] if c['status'] == 'completed' else 'pending') for c in latest.values()]
+            latest[(c['app']['slug'], source, c['name'], c['check_suite']['id'])] = c
+    state = [(c['name'], result(c)) for c in latest.values()]
     state = [(name, 'not run' if name in needed and s in ('neutral', 'skipped') else s) for name, s in state]
     state += [(name, 'pending') for name in needed - {name for name, _ in state}]
     state += [(s['context'], s['state']) for s in every('repos/%s/commits/%s/status' % (repo, commit), 'statuses')]
+    # A run as a whole shows that a job waits for another one before it starts, or that the workflow could not start
+    last = {r['workflow_id']: i for i, r in sorted(runs.items()) if i not in ignored}
+    state += [(r['name'] or r['path'], result(r)) for i, r in runs.items()
+              if i not in ignored and (result(r) != 'cancelled' or i == last[r['workflow_id']])]
     failed = sorted({name for name, s in state if s not in GOOD + ('pending',)})
     if failed:
         raise Leave('These checks did not pass: %s.' % ', '.join(failed))
     return sorted({name for name, s in state if s == 'pending'})
 
 
-def merge(repo, number, commit, run, checks, max_lines, by_hand, hold, patience, pause=time.sleep):
+def merge(repo, number, commit, base, run, method, checks, max_lines, by_hand, hold, patience, pause=time.sleep):
     waited, step, needed = 0, 5, required(checks)
+    if method not in METHODS:
+        raise Leave('The setting `method` is "%s", and it has to be one of %s.' % (method, ', '.join(METHODS)))
+    workflow = github('repos/%s/actions/runs/%s' % (repo, run))['workflow_id']
     while True:
-        pull = objections(repo, number, commit, max_lines, by_hand, hold)
-        waiting = waiting_for(repo, commit, run, needed)
+        pull = objections(repo, number, commit, base, max_lines, by_hand, hold)
+        waiting = waiting_for(repo, commit, workflow, needed)
         if pull['mergeable'] and not waiting:
             break
         if waited >= patience:
@@ -185,7 +205,7 @@ def merge(repo, number, commit, run, checks, max_lines, by_hand, hold, patience,
         pause(step)
         waited, step = waited + step, min(step * 2, 30)
     pause_after_reverts(repo, pull)
-    github('repos/%s/pulls/%d/merge' % (repo, number), '-X', 'PUT', '-f', 'sha=' + commit, '-f', 'merge_method=squash')
+    github('repos/%s/pulls/%d/merge' % (repo, number), '-X', 'PUT', '-f', 'sha=' + commit, '-f', 'merge_method=' + method)
 
 
 def lines(name):
@@ -196,9 +216,9 @@ def main():
     with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as f:
         pull = json.load(f)['pull_request']
     try:
-        merge(os.environ['GITHUB_REPOSITORY'], pull['number'], pull['head']['sha'], os.environ['GITHUB_RUN_ID'],
-              lines('MERGE_CHECKS'), int(os.environ['MERGE_MAX_LINES']), lines('MERGE_BY_HAND'), os.environ['MERGE_HOLD_LABEL'],
-              float(os.environ['MERGE_PATIENCE']))
+        merge(os.environ['GITHUB_REPOSITORY'], pull['number'], pull['head']['sha'], pull['base']['ref'], os.environ['GITHUB_RUN_ID'],
+              os.environ['MERGE_METHOD'], lines('MERGE_CHECKS'), int(os.environ['MERGE_MAX_LINES']), lines('MERGE_BY_HAND'),
+              os.environ['MERGE_HOLD_LABEL'], float(os.environ['MERGE_PATIENCE']))
         said = 'Merged.'
     except Leave as e:
         said = 'Left open. %s' % e

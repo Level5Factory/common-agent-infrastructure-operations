@@ -44,6 +44,7 @@ jobs:
       contents: write
       issues: write # so that the merge closes the issues that it names
       pull-requests: write
+      actions: read
       checks: read
       statuses: read
     steps:

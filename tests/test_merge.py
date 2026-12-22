@@ -18,7 +18,13 @@ def check(name, conclusion='success', run='12', id=1, app='github-actions', suit
             'details_url': 'https://github.com/%s/actions/runs/%s/job/1' % (REPO, run), 'app': {'slug': app}, 'check_suite': {'id': suite}}
 
 
-OWN = check('merge', None, run=RUN, id=50)
+def flow(id, conclusion='success', workflow=1, name='CI', event='pull_request', repo=REPO):
+    """One run of a workflow."""
+    return {'id': int(id), 'workflow_id': workflow, 'event': event, 'name': name, 'head_repository': {'full_name': repo}, 'path': '.github/workflows/a.yml',
+            'status': 'completed' if conclusion else 'in_progress', 'conclusion': conclusion}
+
+
+OWN, OWN_RUN = check('merge', None, run=RUN, id=50), flow(RUN, None, workflow=2, name='review and merge')
 ALL = ['build: all', 'types: all', 'tests: all', 'lint: all', 'secrets: scan', 'security: scan']
 PASSED = [check('all', id=60), check('scan', id=61)]
 
@@ -28,18 +34,20 @@ def ready(box):
     """A pull request with nothing in its way.  Call it to try the merge; it returns None, or why it was left open."""
     since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=90)).strftime('%Y-%m-%dT00:00:00Z')
 
-    def set_up(pull=PULL, files=('a.py',), reviews=(), checks=(OWN,), statuses=(), needed=PASSED, commits=()):
+    def set_up(pull=PULL, files=('a.py',), reviews=(), checks=(OWN,), statuses=(), needed=PASSED, commits=(), runs=(OWN_RUN, flow(12))):
         box.answer(AT + 'pulls/5', pull)
         box.answer(AT + 'pulls/5/files' + PAGE, [f if isinstance(f, dict) else {'filename': f} for f in files])
         box.answer(AT + 'pulls/5/reviews' + PAGE, list(reviews))
         box.answer(AT + 'commits/%s/check-runs' % SHA + PAGE, {'check_runs': [*checks, *needed]})
         box.answer(AT + 'commits/%s/status' % SHA + PAGE, {'statuses': list(statuses)})
         box.answer(AT + 'commits?sha=main&since=%s&per_page=100&page=1' % since, [{'commit': {'message': m}} for m in commits])
+        box.answer(AT + 'actions/runs/' + RUN, OWN_RUN)
+        box.answer(AT + 'actions/runs?head_sha=%s&per_page=100&page=1' % SHA, {'workflow_runs': list(runs)})
         box.answer(AT + 'pulls/5/merge', {'merged': True})
 
     def attempt(patience=0, pause=lambda s: None):
         try:
-            mg.merge(REPO, 5, SHA, RUN, ALL, 300, ['policy/*'], 'hold', patience, pause)
+            mg.merge(REPO, 5, SHA, 'main', RUN, 'squash', ALL, 300, ['policy/*'], 'hold', patience, pause)
         except mg.Leave as e:
             assert not merges()
             return str(e)
@@ -68,6 +76,7 @@ def test_it_merges_the_commit_that_was_reviewed(ready):
     ({'mergeable': False}, 'conflicts with main'),
     ({'mergeable': None}, 'work out if it can merge'),
     ({'additions': 201}, '301 lines'),
+    ({'base': {'ref': 'release'}}, 'reviewed for main and now goes into release'),
 ])
 def test_a_pull_request_that_is_not_ready_is_left(ready, change, reason):
     ready.set_up(pull={**PULL, **change})
@@ -155,7 +164,41 @@ def test_only_the_latest_run_of_a_check_counts(ready):
 
 
 def test_an_earlier_run_of_this_workflow_does_not_count(ready):
-    ready.set_up(checks=[OWN, check('merge', 'cancelled', run='70')])
+    ready.set_up(checks=[OWN, check('merge', 'cancelled', run='70')], runs=[OWN_RUN, flow(12), flow(70, 'cancelled', workflow=2)])
+    assert ready() is None
+
+
+def test_but_a_job_of_the_same_name_in_another_workflow_does(ready):
+    ready.set_up(checks=[OWN, check('merge', 'failure')])
+    assert 'did not pass: merge' in ready()
+
+
+def test_a_cancelled_check_is_not_replaced_by_one_of_another_workflow(ready):
+    ready.set_up(checks=[OWN, check('test', 'cancelled', id=8, suite=1), check('test', id=9, run='13', suite=2)],
+                 runs=[OWN_RUN, flow(12), flow(13, workflow=3)])
+    assert 'did not pass: test' in ready()
+
+
+@pytest.mark.parametrize('conclusion, reason', [(None, 'waiting for CI'), ('startup_failure', 'did not pass: CI')])
+def test_a_workflow_with_jobs_that_have_not_started_is_not_done(ready, conclusion, reason):
+    ready.set_up(runs=[OWN_RUN, flow(11), flow(12, conclusion)])
+    assert reason in ready()
+
+
+def test_a_newer_run_takes_the_place_of_a_cancelled_one_only(ready):
+    ready.set_up(runs=[OWN_RUN, flow(12), flow(11, 'startup_failure')])
+    assert 'did not pass: CI' in ready()
+    ready.set_up(runs=[OWN_RUN, flow(12), flow(11, None)])
+    assert 'waiting for CI' in ready()
+    ready.set_up(runs=[OWN_RUN, flow(12), flow(11, 'cancelled', event='push')])
+    assert ready() is None
+
+
+def test_a_run_for_a_fork_with_the_same_commit_does_not_count(ready):
+    theirs = flow(13, 'action_required', repo='stranger/project')
+    ready.set_up(needed=[check('all'), check('scan', run='13', suite=2)], runs=[OWN_RUN, flow(12), theirs])
+    assert 'waiting for scan' in ready()
+    ready.set_up(checks=[OWN, check('test', 'failure', run='13', suite=2)], runs=[OWN_RUN, flow(12), theirs])
     assert ready() is None
 
 
@@ -187,8 +230,8 @@ def main(ready, monkeypatch, tmp_path, capsys):
     """Run the action as GitHub does, and return what it said."""
     def run(**settings):
         (tmp_path / 'event.json').write_text(json.dumps({'pull_request': PULL}))
-        settings = {**dict(GITHUB_EVENT_PATH=tmp_path / 'event.json', GITHUB_REPOSITORY=REPO, GITHUB_RUN_ID=RUN, MERGE_CHECKS='\n'.join(ALL),
-                           MERGE_MAX_LINES='300', MERGE_BY_HAND='', MERGE_HOLD_LABEL='hold', MERGE_PATIENCE='0',
+        settings = {**dict(GITHUB_EVENT_PATH=tmp_path / 'event.json', GITHUB_REPOSITORY=REPO, GITHUB_RUN_ID=RUN, MERGE_METHOD='squash',
+                           MERGE_CHECKS='\n'.join(ALL), MERGE_MAX_LINES='300', MERGE_BY_HAND='', MERGE_HOLD_LABEL='hold', MERGE_PATIENCE='0',
                            GITHUB_STEP_SUMMARY=tmp_path / 'summary'), **settings}
         for name, value in settings.items():
             monkeypatch.setenv(name, str(value))
@@ -200,6 +243,14 @@ def main(ready, monkeypatch, tmp_path, capsys):
 
 def test_it_says_that_it_merged(main):
     assert main() == 'Merged.\n'
+
+
+def test_the_method_can_be_set(ready, main):
+    assert main(MERGE_METHOD='rebase') == 'Merged.\n' and 'merge_method=rebase' in ready.merges()[0]
+
+
+def test_a_method_that_github_does_not_know_is_reported_at_once(ready, main):
+    assert '"Squash", and it has to be one of squash, merge, rebase' in main(MERGE_METHOD='Squash')
 
 
 def test_when_github_refuses_the_log_says_why_and_the_job_does_not_fail(ready, main):
