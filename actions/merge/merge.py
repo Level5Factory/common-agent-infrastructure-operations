@@ -41,8 +41,8 @@ BY_HAND = """
     Package.resolved *requirements*.txt
     AGENTS.md AGENTS.override.md CLAUDE.md CLAUDE.local.md GEMINI.md REVIEW.md SKILL.md .mcp.json .cursorrules
     .claude/* .agents/* .codex/* .cursor/* .gemini/* .github/copilot-instructions.md .github/instructions/*
-    .github/agents/* .github/prompts/* .github/land.toml
-    pytest.ini .pytest.ini pytest.toml .pytest.toml tox.ini setup.cfg
+    .github/agents/* .github/prompts/* .github/land.toml prompteng.toml prompts/*.md
+    pytest.ini .pytest.ini pytest.toml .pytest.toml tox.ini setup.cfg cognition.toml
     ruff.toml .ruff.toml mypy.ini .mypy.ini .bandit .gitleaks.toml .gitleaksignore zizmor.y*ml .github/actionlint.y*ml
 """.split()
 

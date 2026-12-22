@@ -42,6 +42,7 @@ DEFAULTS = {
     'workflow': 'review-and-merge.yml',  # the workflow that reviews first, if the repository has one
     'level': False,             # whether the branch must hold all of the branch that it goes into
     'spec': [],                 # patterns of files that say what the software must do
+    'rules': [],                # patterns of files with rules for agents, besides every AGENTS.md, CLAUDE.md and REVIEW.md
     'trusted': [],              # repositories, as owner/name, whose default branch counts as reviewed
     'hold_label': 'hold',       # a label that keeps a pull request open
 }
@@ -180,7 +181,8 @@ def material(repo, pull, settings):
     compared = github('repos/%s/compare/%s...%s' % (repo, urllib.parse.quote(pull['base']['ref'], safe=''), commit))
     base, old = compared['base_commit']['sha'], compared['merge_base_commit']['sha']
     git('fetch', '-q', '--no-tags', 'origin', base, old, commit)
-    os.environ.update(GITHUB_REPOSITORY=repo, SPEC='\n'.join(settings['spec']), TRUSTED=' '.join(settings['trusted']))
+    os.environ.update(GITHUB_REPOSITORY=repo, SPEC='\n'.join(settings['spec']), MORE_RULES='\n'.join(settings['rules']),
+                      TRUSTED=' '.join(settings['trusted']))
     parts = review.gather(pull['number'], old, commit, base)
     return parts, hashlib.sha256(json.dumps([pull['base']['ref'], sorted(parts.items())]).encode()).hexdigest()[:16], (base, old)
 
@@ -203,7 +205,7 @@ def start(repo, pull, settings, options):
     path, answer = os.path.join(folder, 'review.md'), os.path.join(folder, 'answer.json')
     border = '======== %s ' % os.path.basename(folder)  # nobody can write it into a pull request beforehand
     care = [name for name in git('diff', '--name-only', '--no-renames', '-z', ends[1], commit).split('\0')
-            if name and merge.for_a_person(name, merge.BY_HAND + settings['person'])]
+            if name and merge.for_a_person(name, merge.BY_HAND + settings['person'] + settings['rules'])]
     with open(path, 'w', encoding='utf-8') as f:
         f.write(review.brief('in this file, below. Each part starts at a line with `%s` and its name' % border.strip()))
         f.write((CARE % json.dumps(care) if care else '') + ANSWER % (answer, json.dumps(review.ANSWER)))

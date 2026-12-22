@@ -8,5 +8,6 @@ checks = ["build", "tests", "status:scan"]  # unless set: any check
 level = false
 workflow = "review-and-merge.yml"           # the workflow that reviews first, if the repository has one
 spec = ["docs/spec/*.md"]                   # unless set: none
+rules = ["docs/agent-guide.md"]             # unless set: only AGENTS.md, CLAUDE.md and REVIEW.md
 trusted = ["your-org/shared"]               # unless set: none
 hold_label = "hold"
