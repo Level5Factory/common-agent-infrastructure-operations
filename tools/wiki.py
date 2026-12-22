@@ -1,11 +1,20 @@
 #!/usr/bin/env python3
 """Write the wiki of a repository with OpenWiki, from inside a coding agent, so that it also meets OKF and AI-XF.
 
+The first time:
+
     wiki.py begin [init|update]    start a run, or go on with one that was interrupted
     wiki.py plan <file>            hand in the pages to write
     wiki.py next                   the next page to write
     wiki.py submit <file>          hand in that page, once it is written, with the claims that it makes
     wiki.py finish                 complete the run
+
+After that:
+
+    wiki.py due [days]             whether an update is worth it, which is once in so many days (7) or after a larger change, and
+                                   all that an agent needs for it: the statements whose code changed, and how it changed
+    wiki.py update <file>          hand in the edited pages with what was decided about these statements, from `begin` to `finish`
+    wiki.py proof [commit]         what is new in the pages since that commit (HEAD), with its code, for a reader who checks it
 
 Run it at the top of the repository.  `wiki.py --level <folder> <command>` is for the wiki of a part that has its own, in
 <folder>/openwiki.  The files are YAML, or JSON if PyYAML is missing, and `-` is the standard input.  The agent that calls this
@@ -13,6 +22,8 @@ is the model: it reads and writes the pages itself, so no key is needed and noth
 Linux or macOS, Python 3.11 or later, git and Node.js 22.22 or later.  See docs/documentation.md.
 """
 import contextlib
+import datetime
+import difflib
 import fcntl
 import glob
 import hashlib
@@ -38,7 +49,31 @@ WORKFLOW = '.github/workflows/openwiki-update.yml'
 CONFIG, IGNORE = '.openwiki.json', '.openwikiignore'
 SETTINGS = re.compile(r'---([^\n]*)\n(.*?)^---([^\n]*)$', re.S | re.M)  # what a page starts with, and what else the lines around it hold
 SECTION = re.compile('<!-- OPENWIKI:START -->.*?<!-- OPENWIKI:END -->', re.S)  # what OpenWiki writes into the files for agents
-USAGE = {'begin': (0, 1), 'plan': (1, 1), 'next': (0, 0), 'submit': (1, 1), 'finish': (0, 0)}
+USAGE = {'begin': (0, 1), 'plan': (1, 1), 'next': (0, 0), 'submit': (1, 1), 'finish': (0, 0), 'due': (0, 1), 'update': (1, 1), 'proof': (0, 1)}
+MANY = 10  # so many statements with other code are a larger change
+CITED = re.compile(r'repo://(.+)#L(\d+)(?:-L(\d+))?')
+LINES = re.compile(r'repo-lines-v1:sha256:([0-9a-f]{64}):.*')  # how OpenWiki remembers the lines that a statement rests on
+TODO = """\
+What to do, on a new branch from the main branch with nothing else in it. You need no other guide for it.
+1. Edit the pages where a statement above no longer holds. Write about a new file only if a reader of the wiki needs to know it.
+   A new page starts with the same settings as the others.
+2. Write a YAML file outside of the repository. It names each statement above once:
+     confirmed: [c3d0967c]             # still true, word for word
+     retracted: [c9f3929c]             # no longer in the page
+     claims:
+       - id: c1f308ae                  # says something else now. With `evidence` too, if it rests on other lines
+         statement: An order that is not paid within a day is cancelled.
+       - page: openwiki/orders.md      # new, in a page that is there or in one that you wrote
+         statement: An order can be paid in parts.
+         evidence: [src/orders.py#L40-L58]
+3. `wiki.py update <file>` does the rest. `deletePages: [...]` in the file deletes pages.
+4. Have a fresh agent run `wiki.py proof` and do what it says. Mend what it finds, and run `update` once more.
+"""
+PROOF = """\
+Check this part of a wiki against the code. You get the text that is new in its pages, the statements that are new or whose code
+has changed, and the lines that they cite. Report each sentence that is wrong, misleading or not shown by these lines: the page,
+the sentence, what is wrong, and the lines that show it. Open a file only where the lines here are not enough. Change nothing.
+"""
 
 
 class Failed(Exception):
@@ -307,6 +342,235 @@ def finished(wiki):
         write(path, json.dumps(found, indent=2, ensure_ascii=False) + '\n')
 
 
+def files_in(wiki):
+    return [os.path.join(top, name) for top, _, names in os.walk(wiki) for name in names]
+
+
+def lines_of(text):
+    """The lines as OpenWiki counts them, which end nowhere but at a line feed."""
+    return re.findall('[^\n]*\n|[^\n]+', text or '')
+
+
+def at(commit, path):
+    """What a file held in a commit, or nothing."""
+    done = subprocess.run(['git', 'show', '--end-of-options', '%s:%s' % (commit, path)], capture_output=True)
+    return done.stdout.decode('utf-8', 'surrogateescape') if commit and done.returncode == 0 else ''
+
+
+def claims_in(wiki, commit=None):
+    """The statements of the wiki by their id, each with its page, as they are now or were in a commit."""
+    top = wiki + '/.claims/'
+    names = git('ls-tree', '-r', '-z', '--name-only', commit, '--', top).split('\0') if commit else sorted(glob.glob(glob.escape(top) + '**/*.json', recursive=True))
+    return {claim['id']: {**claim, 'page': wiki + '/' + name[len(top):-len('.json')] + '.md'} for name in names if name
+            for claim in json.loads((at(commit, name) if commit else content(name)) or '{}').get('claims', [])}
+
+
+def differences(old, new):
+    return difflib.SequenceMatcher(None, old, new, False).get_opcodes()
+
+
+def compare(old, new, first, last):
+    """Where these lines of an old file are in the new one, and how they differ.  Lines count from 0, and the last is not in."""
+    places, said = [], []
+    for what, a, b, c, d in differences(old, new):
+        start, end = max(a, first), min(b, last)
+        if start > end or start == end and not first < a == b < last:
+            continue
+        if what == 'equal':
+            places += [c + start - a, c + end - a]
+            same = [' ' + line for line in old[start:end]]
+            said += same if len(same) < 7 else [*same[:2], ' ...', *same[-2:]]
+        else:
+            places += [c, d]
+            said += ['-' + line for line in old[start:end]] + ['+' + line for line in new[c:d]]
+    return min(places, default=0), max(places, default=0), ''.join(line.rstrip('\n') + '\n' for line in said)
+
+
+class Cited:
+    """Lines of code that a statement rests on, looked up in the code as it is now."""
+
+    def __init__(self, evidence, commits=()):
+        """The commits are those in which the lines may have been where the evidence says."""
+        cited, known = CITED.fullmatch(evidence['resource']), LINES.fullmatch(evidence.get('version', ''))
+        self.path, self.before = evidence['resource'], evidence['resource']
+        self.changed, self.now, self.said = False, None, ''
+        if not cited or not known:
+            return  # a whole file, or a version of OpenWiki that remembers in another way.  `update` still asks about it
+        self.path, first, last = cited[1], int(cited[2]) - 1, int(cited[3] or cited[2])
+        self.before = '%s#L%d-L%d' % (self.path, first + 1, last)
+        lines = lines_of(content(self.path))
+
+        def same(lines, start):
+            return hashlib.sha256(''.join(lines[start:start + last - first]).encode('utf-8', 'surrogateescape')).hexdigest() == known[1]
+        found = [first] if same(lines, first) else [start for start in range(len(lines) - last + first + 1) if same(lines, start)]
+        if len(found) == 1:
+            self.now = found[0], found[0] + last - first
+            return
+        self.changed = True
+        old = next((old for commit in commits if same(old := lines_of(at(commit, self.path)), first)), None)
+        if old and lines:
+            start, end, self.said = compare(old, lines, first, last)
+            self.now = (start, end) if end > start else None
+
+    def __str__(self):
+        return '%s#L%d-L%d' % (self.path, self.now[0] + 1, self.now[1]) if self.now else self.before
+
+
+def short(claim):
+    return claim.replace('laim_', '')[:8]
+
+
+def looked_up(wiki):
+    """The statements of the wiki, and for each the lines that it cites."""
+    last, told = read(wiki + '/.last-update.json').get('gitHead'), read(wiki + '/.page-manifest.json')['pages']
+    known = claims_in(wiki)
+    return known, {name: [Cited(e, (told.get('/' + claim['page'], {}).get('gitHead'), last)) for e in claim['evidence']] for name, claim in known.items()}
+
+
+def due(wiki, days):
+    """Whether the wiki is due for an update, and what an agent has to know for it."""
+    last = read(wiki + '/.last-update.json')
+    if not git('rev-parse', '--verify', '-q', '%s^{commit}' % last.get('gitHead')):
+        raise Failed('This clone lacks the commit of the last update, %s. Fetch all of the history first: git fetch --unshallow' % last.get('gitHead'))
+    known, cited = looked_up(wiki)
+    pages, code, changed = {}, {}, {name: where for name, where in cited.items() if any(c.changed for c in where)}
+    for name, where in changed.items():
+        places = ', '.join('%s (%s)' % (c.before, 'now L%d-L%d' % (c.now[0] + 1, c.now[1]) if c.now else 'gone') if c.changed else str(c) for c in where)
+        pages.setdefault(known[name]['page'], []).append('- %s: %s\n  %s\n' % (short(name), known[name]['statement'], places))
+        for c in where:
+            if c.changed:
+                code.setdefault((c.path, c.said or 'These lines are gone, or can be in several places. Look for yourself.\n'), []).append(short(name))
+    added = [line.split('\t') for line in git(
+        'diff', '--numstat', '--no-renames', '--diff-filter=A', last['gitHead'], 'HEAD', '--', os.path.dirname(wiki) or '.').split('\n') if line]
+    hidden = git('-c', 'core.excludesFile=' + IGNORE, 'check-ignore', '--no-index', '--', *(path for _, _, path in added)).split('\n') if added else []
+    new = ['%s (%s)' % (path, count) for count, _, path in added if path not in hidden and os.path.basename(wiki) not in path.split('/')]
+    age = (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(last['updatedAt'])).days
+    said = '%d of %d statements rest on lines that have changed, and %d files are new. The last update was %d days ago.\n' % (len(changed), len(known), len(new), age)
+    if not (changed or new):
+        return 'Not due: ' + said
+    if age < days and len(changed) < MANY:
+        return 'Not due: ' + said + '`wiki.py due 0` shows them all the same.\n'
+    parts = ['Due: ' + said] + ['\n%s\n%s' % (page, ''.join(lines)) for page, lines in sorted(pages.items())]
+    parts += ['\n%s, for %s\n%s' % (path, ', '.join(dict.fromkeys(names)), text) for (path, text), names in sorted(code.items())]
+    if new:
+        parts.append('\nNew files, with their number of lines: %s\n' % ', '.join(new[:40] + ['and %d more' % (len(new) - 40)] * (len(new) > 40)))
+    return ''.join([*parts, '\n', TODO])
+
+
+def decided(wiki, given):
+    """What to hand in for each page, from what an agent has decided about the statements."""
+    if set(given) - {'confirmed', 'retracted', 'claims', 'deletePages'}:
+        raise Failed('The file holds `confirmed`, `retracted`, `claims` and `deletePages`, and nothing else: %s.' % ', '.join(sorted(given)))
+    known, cited = looked_up(wiki)
+    work, done = {}, set()
+
+    def full(name):
+        found = [i for i in known if i == name or i.replace('laim_', '').startswith(str(name))]
+        if len(found) != 1 or found[0] in done:
+            raise Failed('%s: %s' % (name, 'There is no such statement.' if not found else 'It is there twice.' if len(found) == 1 else
+                                     'This can be ' + ' or '.join(found)))
+        done.add(found[0])
+        return found[0]
+
+    def job(page):
+        return work.setdefault('/' + page.lstrip('/'), {'claims': [], 'retractedClaimIds': []})
+    for name in map(full, given.get('retracted') or []):
+        job(known[name]['page'])['retractedClaimIds'].append(name)
+    for claim in [{'id': name} for name in given.get('confirmed') or []] + (given.get('claims') or []):
+        if 'id' in claim:  # what is not said stays as it was, and lines that have moved are cited where they are now
+            name = full(claim['id'])
+            if 'evidence' not in claim and any(c.changed and not c.now for c in cited[name]):
+                raise Failed('%s rests on lines that are gone, so it needs new `evidence`, or to be retracted.' % short(name))
+            claim = {'page': known[name]['page'], 'statement': known[name]['statement'], 'evidence': list(map(str, cited[name])), **claim, 'id': name}
+        if not all(claim.get(part) for part in ('page', 'statement', 'evidence')):
+            raise Failed('A new statement needs `page`, `statement` and `evidence`: %s' % claim)
+        job(claim.pop('page'))['claims'].append({**claim, 'evidence': [{'resource': 'repo://' + e.removeprefix('repo://')} for e in claim['evidence']]})
+    away = {'/' + page.lstrip('/') for page in given.get('deletePages') or []}
+    left = ['%s: %s' % (short(name), known[name]['statement']) for name, where in cited.items()
+            if any(c.changed for c in where) and name not in done and '/' + known[name]['page'] not in away]
+    if left:
+        raise Failed('Not decided yet:\n' + '\n'.join(left))
+    told = read(wiki + '/.page-manifest.json')['pages']
+    for page in glob.glob(glob.escape(wiki) + '/**/*.md', recursive=True):  # those that somebody has edited, or written
+        if os.path.basename(page) not in ('index.md', 'INSTRUCTIONS.md') and '/' + page not in away and told.get('/' + page, {}).get('pageVersion') != version_of(page):
+            job(page)
+    for page in work:
+        if not os.path.isfile(page.lstrip('/')):
+            raise Failed('%s is not written yet.' % page.lstrip('/'))
+    return work
+
+
+def update(server, given, level):
+    """All from `begin` to `finish`, for pages that are edited and statements that are decided on.  If it fails, nothing has changed."""
+    wiki = folder(level)
+    if os.path.exists(wiki + '/.run.json'):
+        raise Failed('A run is open here. Complete it with `next`, `submit` and `finish`.')
+    work, before = decided(wiki, given), {path: content(path) for path in files_in(wiki)}
+    try:
+        answer = begin(server, 'update', level)
+        if answer['status'] == 'noop':
+            return answer
+        run_id = answer['runId']
+        server.call('submit_plan', {'runId': run_id, 'deletePages': ['/' + page.lstrip('/') for page in given.get('deletePages') or []], 'pages': [
+            {'path': page, 'title': page, 'purpose': 'Say what the code does now'} for page in sorted(work)]})
+        while 'job' in (answer := server.call('next_page', {'runId': run_id})):
+            page = answer['job']['path']
+            give_id(page.lstrip('/'), wiki)
+            server.call('submit_page', {**work.get(page, {}), 'runId': run_id, 'jobId': answer['job']['id']})
+        return finish(server, run_id, level)
+    except BaseException:
+        for path in {*before, *files_in(wiki)}:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            write(path, before.get(path))
+        raise
+
+
+def proof(wiki, commit):
+    """What a reader has to check: the new text, the statements that are new or have other code, and the lines that they cite."""
+    def text(page):
+        block = SETTINGS.match(page)
+        return re.findall('(?m)^description:.*\n', block.group(2) if block else '') + lines_of(page[block.end():] if block else page)
+
+    def words(claim):
+        return claim['statement'], [e.get('version') for e in claim['evidence']]
+    before, now, said, code = claims_in(wiki, commit), claims_in(wiki), [], {}
+    for page in sorted(glob.glob(glob.escape(wiki) + '/**/*.md', recursive=True)):
+        if os.path.basename(page) in ('index.md', 'INSTRUCTIONS.md'):
+            continue
+        old, new = text(at(commit, page)), text(content(page) or '')
+        fresh = [line for what, _, _, c, d in differences(old, new) if what != 'equal' for line in new[c:d] if line.strip()]
+        for claim in [c for name, c in now.items() if c['page'] == page and (name not in before or words(c) != words(before[name]))]:
+            where = [Cited(e) for e in claim['evidence']]
+            fresh.append('- %s [%s]\n' % (claim['statement'], ', '.join(map(str, where))))
+            for c in where:
+                if c.now:
+                    code.setdefault(c.path, set()).update(range(*c.now))
+        if fresh:
+            said += ['\n## %s\n' % page, *fresh]
+    if not said:
+        return 'Nothing in the wiki is new since %s.\n' % commit
+    for path, numbers in sorted(code.items()):
+        lines, last = lines_of(content(path)), -1
+        said.append('\n## %s\n' % path)
+        for n in sorted(numbers):
+            said += (['...\n'] if n != last + 1 else []) + ['%d %s\n' % (n + 1, lines[n].rstrip('\n'))]
+            last = n
+    return ''.join([PROOF, *said])
+
+
+def version_of(page):
+    return 'sha256:' + hashlib.sha256((content(page) or '').encode('utf-8', 'surrogateescape')).hexdigest()
+
+
+def finish(server, run_id, level):
+    with finished(folder(level)) as pages:
+        for page in pages.values():
+            if page.get('completedRunId') == run_id:
+                page['completedBy'] = AUTHOR  # goes from here into the page
+    answer = server.call('finish', {'runId': run_id})
+    return {**answer, **write_manifest(folder(level), level)}
+
+
 def begin(server, mode, level):
     """Start a run, or take up the one that the repository records."""
     wiki = folder(level)
@@ -314,13 +578,12 @@ def begin(server, mode, level):
     if os.path.isfile(state):
         mode = read(state).get('mode', mode)
     elif mode == 'init' and set(os.listdir(wiki) if os.path.isdir(wiki) else []) - {'INSTRUCTIONS.md'}:
-        raise Failed('%s/ is not empty, and init would delete what is in it. Use `begin update`, or move it away.' % wiki)
+        raise Failed('%s/ is not empty, and init would delete what is in it. Use `due` and `update`, or move it away.' % wiki)
     elif mode == 'update':
         with finished(wiki) as pages:
             # OpenWiki does not start while a page is not as it left it.  One that it knows nothing of is one to look at again
             for page in list(pages):
-                text = (content(page.lstrip('/')) or '').encode('utf-8', 'surrogateescape')
-                if pages[page].get('pageVersion') != 'sha256:' + hashlib.sha256(text).hexdigest():
+                if pages[page].get('pageVersion') != version_of(page.lstrip('/')):
                     del pages[page]
     had = os.path.exists(WORKFLOW)
     try:
@@ -339,19 +602,20 @@ def run(server, command, args, level):
         mode = args[0] if args else 'update' if os.path.isfile(os.path.join(wiki, '.last-update.json')) else 'init'
         if mode not in ('init', 'update'):
             raise Failed('A run is init or update, not %s.' % mode)
-        return begin(server, mode, level)
+        answer = begin(server, mode, level)
+        for window in answer.get('pageUpdateWindows', []):  # long lists, which `git log` can show
+            window.pop('commits', None)
+            window.pop('changedPaths', None)
+        return answer
+    if command == 'update':
+        return update(server, read(args[0]), level)
     if not os.path.isfile(os.path.join(wiki, '.run.json')):
         raise Failed('No run is open here. Start one with `begin`.')
     run_id = begin(server, 'update', level)['runId']
     if command == 'plan':
         return server.call('submit_plan', {**read(args[0]), 'runId': run_id})
     if command == 'finish':
-        with finished(wiki) as pages:
-            for page in pages.values():
-                if page.get('completedRunId') == run_id:
-                    page['completedBy'] = AUTHOR  # goes from here into the page
-        answer = server.call('finish', {'runId': run_id})
-        return {**answer, **write_manifest(wiki, level)}
+        return finish(server, run_id, level)
     answer = server.call('next_page', {'runId': run_id})
     if command == 'submit':
         if 'job' not in answer:
@@ -376,6 +640,12 @@ def main(argv, server=('npx', '-y', OPENWIKI, 'mcp', '--host', AGENT)):
             raise Failed('Run this at the top of the repository.')
         if not os.path.isdir(level) or level.startswith(('..', '/')):
             raise Failed('%s is not a folder of this repository.' % level)
+        if command in ('due', 'update', 'proof') and not os.path.isfile(folder(level) + '/.last-update.json'):
+            raise Failed('There is no wiki here yet. Start with `begin`, as docs/documentation.md says.')
+        if command == 'due':
+            return print(due(folder(level), float((args or [7])[0])), end='')
+        if command == 'proof':
+            return print(proof(folder(level), (args or ['HEAD'])[0]), end='')
         with tempfile.TemporaryDirectory() as own, scoped(level):
             wiki = OpenWiki(list(server), ignored(os.path.join(own, 'ignore')))
             try:

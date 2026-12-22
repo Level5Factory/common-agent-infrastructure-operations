@@ -79,7 +79,7 @@ def update(path=FILE):
 
 
 def attempt():
-    """A wiki of two pages, from the first step to the check.  Then a link to a new page is written into one of them by hand."""
+    """A wiki of two pages, from the first step to the check.  Then the code changes, and an update adds a page."""
     def run(*command, given=None):
         done = subprocess.run(command, input=json.dumps(given), stdout=subprocess.PIPE, text=True, cwd=box, env=env)
         if done.returncode:
@@ -89,22 +89,11 @@ def attempt():
     def wiki(*args, given=None):
         return run(sys.executable, os.path.join(HERE, 'wiki.py'), *args, given=given)
 
-    def hand_in(pages):
-        """Write these pages, each with a link to another one.  A page that is there already stays as it is, with its claims."""
-        wiki('plan', '-', given={'pages': [
-            {'path': '/openwiki/%s.md' % p, 'title': p, 'purpose': 'What it does', 'seedPaths': ['greet.py']} for p in pages]})
-        while 'job' in (answer := json.loads(wiki('next'))):
-            path = os.path.join(box, answer['job']['path'].lstrip('/'))
-            name = os.path.relpath(path, os.path.join(box, 'openwiki'))[:-len('.md')]
-            claims = {}
-            if not os.path.exists(path):
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                with open(path, 'w', encoding='utf-8') as f:
-                    f.write(PAGE % (name, 'What it does.', pages[name].replace('/', '-'), name, pages[name]))
-                claims = {'claims': [{'statement': 'greet puts Hello before a name.', 'evidence': [{'resource': 'repo://greet.py#L1-L2'}]}]}
-            wiki('submit', '-', given=claims)
-        wiki('finish')
-        run('git', 'add', '-A')
+    def write(name, other):
+        path = os.path.join(box, 'openwiki', name + '.md')
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(PAGE % (name, 'What it does.', other.replace('/', '-'), name, other))
 
     env = {**os.environ, **{'GIT_%s_%s' % (who, what): 'a@example.com' for who in ('AUTHOR', 'COMMITTER') for what in ('NAME', 'EMAIL')}}
     with tempfile.TemporaryDirectory() as box:
@@ -116,14 +105,33 @@ def attempt():
         wiki('begin')
         run('git', 'add', 'AGENTS.md')  # or this would count as a change of the code later on
         run('git', 'commit', '-qm', 'Rules')
-        hand_in({'quickstart': 'parts/greeting', 'parts/greeting': 'quickstart'})
+        pages = {'quickstart': 'parts/greeting', 'parts/greeting': 'quickstart'}
+        wiki('plan', '-', given={'pages': [
+            {'path': '/openwiki/%s.md' % p, 'title': p, 'purpose': 'What it does', 'seedPaths': ['greet.py']} for p in pages]})
+        while 'job' in (answer := json.loads(wiki('next'))):
+            name = answer['job']['path'][len('/openwiki/'):-len('.md')]
+            write(name, pages[name])
+            wiki('submit', '-', given={'claims': [
+                {'statement': 'greet puts Hello before a name.', 'evidence': [{'resource': 'repo://greet.py#L1-L2'}]}]})
+        wiki('finish')
+        run('git', 'add', '-A')
         run('git', 'commit', '-qm', 'Wiki')
+        with open(os.path.join(box, 'greet.py'), 'w', encoding='utf-8') as f:
+            f.write('"""Greetings."""\n\ndef greet(name):\n    return "Hello, " + name + "!"\n')
+        run('git', 'commit', '-qam', 'Say it aloud')
+        said = wiki('due', '0')
+        ids = re.findall(r'(?m)^- (c\w+): greet puts Hello before a name\.\n  greet\.py#L1-L2 \(now L3-L4\)$', said)
+        if len(ids) != 2 or '+    return "Hello, " + name + "!"' not in said:
+            raise Failed('It does not see which statements rest on code that has changed.\n' + said)
         with open(os.path.join(box, 'openwiki/quickstart.md'), 'a', encoding='utf-8') as f:
             f.write('\nThen comes the [farewell](parts/farewell.md).\n')
-        windows = json.loads(wiki('begin', 'update')).get('pageUpdateWindows') or []
-        if [page for window in windows if window.get('fullReview') for page in window.get('pages', [])] != ['/openwiki/quickstart.md']:
-            raise Failed('An update does not ask for a review of the page that was edited by hand, and of no other.')
-        hand_in({'quickstart': 'parts/greeting', 'parts/farewell': 'quickstart'})
+        write('parts/farewell', 'quickstart')
+        wiki('update', '-', given={'confirmed': ids[:1], 'claims': [
+            {'id': ids[1], 'statement': 'greet puts Hello before a name, and a mark behind it.'},
+            {'page': 'openwiki/parts/farewell.md', 'statement': 'There is no farewell yet.', 'evidence': ['greet.py#L1-L4']}]})
+        run('git', 'add', '-A')
+        if 'Not due: 0 of 3' not in wiki('due') or wiki('proof').count('[greet.py#L') != 3:
+            raise Failed('It does not know the wiki that it has just updated.')
         return run(sys.executable, os.path.join(HERE, '../actions/check/check.py'), 'docs')
 
 
