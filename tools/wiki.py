@@ -396,18 +396,20 @@ class Cited:
         self.before, self.changed, self.now, self.said = self.path, True, None, ''
         if not cited:
             return
-        olds = [lines_of(at(commit, self.path)) for commit in commits]
-        first, last = int(cited[2] or 1) - 1, int(cited[3] or cited[2] or 0)
-        if not last or not known:  # a whole file, or a version of OpenWiki that remembers in another way: only git knows what was there
-            olds = [old for old in olds if len(old) >= max(last, 1)][:1]
-            last = last or len(olds and olds[0])
-        if cited[2]:
-            self.before = '%s#L%d-L%d' % (self.path, first + 1, last)
-        lines = lines_of(content(self.path))
+        olds, lines = [lines_of(at(commit, self.path)) for commit in commits], lines_of(content(self.path))
+        if not cited[2]:  # a whole file, from an older OpenWiki, so what comes before or after the old text counts too
+            old = next(filter(None, olds), [])
+            self.changed, self.now = not old or old != lines, (0, len(lines)) if lines else None
+            self.said = compare(old, lines, -1, len(old) + 1)[2] if self.changed and old and lines else ''
+            return
+        first, last = int(cited[2]) - 1, int(cited[3] or cited[2])
+        self.before = '%s#L%d-L%d' % (self.path, first + 1, last)
+        if not known:  # a version of OpenWiki that remembers in another way: only git knows what was there
+            olds = [old for old in olds if len(old) >= last][:1]
 
         def print_of(lines, start):
             return hashlib.sha256(''.join(lines[start:start + last - first]).encode('utf-8', 'surrogateescape')).hexdigest()
-        wanted = known[1] if cited[2] and known else print_of(olds[0], first) if olds else None
+        wanted = known[1] if known else print_of(olds[0], first) if olds else None
         found = [first] if print_of(lines, first) == wanted else [n for n in range(len(lines) - last + first + 1) if print_of(lines, n) == wanted]
         if len(found) == 1 and lines:
             self.changed, self.now = False, (found[0], found[0] + last - first)
@@ -418,7 +420,11 @@ class Cited:
             self.now = (start, end) if end > start else None
 
     def __str__(self):
-        return '%s#L%d-L%d' % (self.path, self.now[0] + 1, self.now[1]) if self.now else self.before
+        return '%s#L%d-L%d' % (self.path, self.now[0] + 1, self.now[1]) if self.now and self.before != self.path else self.before
+
+    def where(self):
+        """Where the lines are now, in words."""
+        return 'gone' if not self.now else 'changed' if self.before == self.path else 'now L%d-L%d' % (self.now[0] + 1, self.now[1])
 
 
 def short(claim):
@@ -434,7 +440,7 @@ def looked_up(wiki):
 
 def added(level, commit):
     """The files that are new since a commit, with their number of lines, as far as the wiki of this level sees them."""
-    new = [line.split('\t') for line in git('diff', '--numstat', '-z', '--no-renames', '--diff-filter=A', commit, 'HEAD').split('\0') if line]
+    new = [line.split('\t', 2) for line in git('diff', '--numstat', '-z', '--no-renames', '--diff-filter=A', commit, 'HEAD').split('\0') if line]
     with tempfile.NamedTemporaryFile('w', encoding='utf-8') as rules:
         rules.write('\n'.join([*scope(level), content(IGNORE) or '']))
         rules.flush()
@@ -452,7 +458,7 @@ def due(level, days):
     known, cited = looked_up(wiki)
     pages, code, changed = {}, {}, {name: where for name, where in cited.items() if any(c.changed for c in where)}
     for name, where in changed.items():
-        places = ', '.join('%s (%s)' % (c.before, 'now L%d-L%d' % (c.now[0] + 1, c.now[1]) if c.now else 'gone') if c.changed else str(c) for c in where)
+        places = ', '.join('%s (%s)' % (c.before, c.where()) if c.changed else str(c) for c in where)
         pages.setdefault(known[name]['page'], []).append('- %s: %s\n  %s\n' % (short(name), known[name]['statement'], places))
         for c in where:
             if c.changed:
@@ -474,9 +480,9 @@ def due(level, days):
 def cite(evidence):
     """What an agent gives as evidence, as OpenWiki wants it: with a mark in front, and signs such as spaces in another form."""
     places = [e.get('resource') if isinstance(e, dict) else e for e in (evidence if isinstance(evidence, list) else [evidence])]
-    if not all(isinstance(e, str) for e in places):
-        raise Failed('`evidence` is a list of places such as src/orders.py#L40-L58, not %s.' % evidence)
-    parts = [(e, *re.fullmatch(r'(?s)(.*?)(#L[\dL-]+)?', e).groups('')) for e in places]
+    parts = [(e, *found.groups()) for e in places if isinstance(e, str) and (found := re.fullmatch(r'(?s)(.+)(#L\d+(?:-L\d+)?)', e))]
+    if len(parts) != len(places):  # OpenWiki took whole files once, but does not any more
+        raise Failed('`evidence` is a list of places with their lines, such as src/orders.py#L40-L58, not %s.' % evidence)
     return [{'resource': e if e.startswith('repo://') else 'repo://' + urllib.parse.quote(path, safe="/!~*'()") + lines} for e, path, lines in parts]
 
 
@@ -519,7 +525,9 @@ def decided(wiki, given):
     for page in glob.glob(glob.escape(wiki) + '/**/*.md', recursive=True):  # those that somebody has edited, or written
         if os.path.basename(page) not in ('index.md', 'INSTRUCTIONS.md') and '/' + page not in away and told.get('/' + page, {}).get('pageVersion') != version_of(page):
             job(page)
-    work = {page: found for page, found in work.items() if page not in away}
+    for page in sorted(away & set(work)):
+        if work.pop(page)['claims']:
+            raise Failed('%s is under `deletePages`, so it can hold no statements. Move them to another page, or retract them.' % page.lstrip('/'))
     for page in work:
         if not os.path.isfile(page.lstrip('/')):
             raise Failed('%s is not written yet.' % page.lstrip('/'))

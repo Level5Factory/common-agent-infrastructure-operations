@@ -131,7 +131,7 @@ To change what a page says although the code is the same, edit it and run `wiki.
 
 ## What it costs
 
-No key and no bill. The agent that writes the wiki uses its own plan, and most of what it takes is reading the code once. The wiki of this repository took one reading of about 3,000 lines of code, and has six pages. An update takes much less: after a change of 52 files with 195 KB of differences, `due` printed 23 KB, and nothing else of the old code had to be read. A check is one short job in GitHub Actions.
+No key and no bill. The agent that writes the wiki uses its own plan, and most of what it takes is reading the code once. The wiki of this repository took one reading of about 3,000 lines of code, and has six pages. An update takes much less: after a change of 52 files with 195 KB of differences, `due` printed 22 KB, and nothing else of the old code had to be read. A check is one short job in GitHub Actions.
 
 In a pull request with a wiki, two lines in three are OpenWiki's own notes, in `openwiki/.claims/` and two more files with a dot. Nobody has to read those. For the [review](review-and-merge.md), give the setting `generated` the value `"*openwiki/.claims/*"`, for this wiki and those of all levels. Or an update of several pages can be too large for it.
 

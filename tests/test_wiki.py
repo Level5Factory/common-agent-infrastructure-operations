@@ -338,7 +338,7 @@ CHANGED = ''.join(['# The shop\n', *CODE[:4], '    if order.paid:\n', '        r
 def test_an_update_waits_until_it_is_worth_it_and_then_shows_what_changed_and_no_more(wiki):
     written(wiki)
     assert wiki('due', '0').startswith('Not due: 0 of 4 statements rest on lines that have changed, and 0 files are new. The last update was 1 days ago.')
-    wiki.box.commit(**{'shop.py': CHANGED, 'new/tool.py': 'a\nb\n', 'new/secret.py': 'a\n', 'openwiki/new.md': TEXT, '.openwikiignore': 'secret.py\n',
+    wiki.box.commit(**{'shop.py': CHANGED, 'new/tool.py': 'a\nb\n', 'new/secret.py': 'a\n', 'new/a\tb.py': 'a\n', 'openwiki/new.md': TEXT, '.openwikiignore': 'secret.py\n',
                            'sub/openwiki/.last-update.json': '{}', 'sub/x.py': 'a\n', 'sub/README.md': 'a\n'})
     os.remove('old.py')
     said = wiki('due')
@@ -350,7 +350,7 @@ def test_an_update_waits_until_it_is_worth_it_and_then_shows_what_changed_and_no
         'openwiki/parts/stock.md\n- cb2b2b2b: x is one.\n  old.py#L1-L1 (gone)',
         'old.py, for cb2b2b2b\nThese lines are gone, or can be in several places. Look for yourself.',
         'shop.py, for ca2a2a2a\n def cancel(order):\n+    if order.paid:\n+        return\n     order.gone = True']
-    assert 'New files, with their number of lines: .openwikiignore (1), new/tool.py (2), sub/README.md (1)\n' in said
+    assert 'New files, with their number of lines: .openwikiignore (1), new/a\tb.py (1), new/tool.py (2), sub/README.md (1)\n' in said
 
 
 def test_a_larger_change_does_not_wait_and_an_unknown_commit_is_no_reason_to_be_silent(wiki, monkeypatch):
@@ -377,7 +377,14 @@ def test_lines_that_openwiki_remembers_in_another_way_are_compared_with_the_comm
     assert said.startswith('Due: 1 of 4') and 'cg: Elsewhere.\n  https://example.com/ (gone)' in said
     wiki.box.commit(**{'shop.py': CHANGED, 'old.py': 'x = 2\n'})
     said = wiki('due', '0')
-    assert said.startswith('Due: 3 of 4') and 'cf: The whole.\n  old.py (now L1-L1)' in said and 'ca2a2a2a: ' in said and 'ca1a1a1a: ' not in said
+    assert said.startswith('Due: 3 of 4') and 'cf: The whole.\n  old.py (changed)' in said and 'ca2a2a2a: ' in said and 'ca1a1a1a: ' not in said
+    for grown in ('x = 1\ny = 2\n', 'y = 2\nx = 1\n'):
+        wiki.box.write('old.py', grown)
+        assert 'cf: The whole.\n  old.py (changed)' in (said := wiki('due', '0')) and '+y = 2\n' in said
+    with pytest.raises(SystemExit, match=r"places with their lines.*not \['old.py'\]"):  # OpenWiki does not take that any more
+        wiki('update', '-', given={'confirmed': ['ca2', 'cf'], 'retracted': ['cg']})
+    wiki('update', '-', given={'confirmed': ['ca2'], 'retracted': ['cg'], 'claims': [{'id': 'cf', 'evidence': ['old.py#L2']}]})
+    assert handed(wiki, 'submit_page')[1]['claims'][0]['evidence'] == [{'resource': 'repo://old.py#L2'}]
     os.remove('old.py')
     assert 'cf: The whole.\n  old.py (gone)' in wiki('due', '0')
 
@@ -412,7 +419,8 @@ def test_an_update_is_handed_in_at_once_and_what_is_not_said_stays_as_it_was(wik
     ({}, 'Not decided yet:\nca2a2a2a: An order can be cancelled.\ncb2b2b2b: x is one.$'), ({'confirmed': ['cb2']}, 'cb2b2b2b rests on lines that are gone'), ({'confirmed': ['ca2a2a2a'], 'pages': []}, 'nothing else'),
     ({'confirmed': ['ca2a2a2a', 'cff']}, 'cff: There is no such'), ({'confirmed': ['ca2', 'ca2a']}, 'ca2a: It is there twice'),
     ({'confirmed': ['ca2'], 'retracted': ['cb2'], 'claims': [{'statement': 'New.', 'page': 'openwiki/no.md', 'evidence': ['shop.py#L1']}]}, 'openwiki/no.md is not written yet'),
-    ({'confirmed': ['ca2'], 'retracted': ['cb2'], 'claims': [{'statement': 'New.', 'page': STOCK, 'evidence': 3}]}, 'is a list of places'), ({'claims': ['New.']}, 'its own names'),
+    ({'confirmed': ['ca2'], 'retracted': ['cb2'], 'claims': [{'statement': 'New.', 'page': STOCK, 'evidence': 3}]}, 'is a list of places'), ({'claims': [{'id': 'ca2', 'evidence': ['shop.py']}]}, 'with their lines'), ({'claims': ['New.']}, 'its own names'),
+    ({'deletePages': [STOCK], 'claims': [{'id': 'ca2', 'page': STOCK}]}, 'stock.md is under `deletePages`'),
     ({'retracted': ['ca']}, 'ca: This can be claim_a1.* or claim_a2'), ({'confirmed': ['ca2'], 'claims': [{'statement': 'New.', 'page': STOCK}]}, 'needs `page`')])
 def test_what_is_not_decided_or_not_clear_opens_no_run(wiki, given, said):
     written(wiki)
