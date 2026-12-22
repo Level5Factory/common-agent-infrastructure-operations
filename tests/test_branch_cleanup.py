@@ -1,0 +1,123 @@
+import pytest
+from conftest import load
+
+bc = load('actions/branch-cleanup/branch_cleanup.py')
+
+
+def pull(number, branch, sha, state='closed', merged=None, base='main', repo='example/project'):
+    return {'number': number, 'state': state, 'merged_at': merged, 'closed_at': merged or '2026-01-01T00:00:00Z',
+            'head': {'ref': branch, 'sha': sha, 'repo': repo and {'full_name': repo}}, 'base': {'ref': base}}
+
+
+@pytest.fixture
+def repo(box):
+    box.commit('first', days_ago=90, readme='hello')
+    box.push('main')
+    box.pulls = []
+
+    def branch(name, days_ago=0, empty=False):
+        box.sh('git', 'checkout', '-q', '-b', name, 'main')
+        sha = box.sh('git', 'rev-parse', 'HEAD') if empty else box.commit(name, days_ago, **{name.replace('/', '-'): 'x'})
+        box.push(name)
+        box.sh('git', 'checkout', '-q', 'main')
+        return sha
+
+    def run(*args, expect=0):
+        box.answer('repos/{owner}/{repo}/pulls?state=all&per_page=100', box.pulls)
+        assert bc.main(list(args)) == expect
+        return box.remote_branches()
+
+    box.branch, box.run = branch, run
+    return box
+
+
+def test_merged_goes_and_open_stays(repo):
+    repo.pulls = [pull(1, 'done', repo.branch('done'), merged='2026-01-02T00:00:00Z'),
+                  pull(2, 'going', repo.branch('going'), state='open')]
+    assert repo.run() == {'main', 'going'}
+
+
+def test_the_base_of_an_open_pull_request_stays(repo):
+    repo.pulls = [pull(1, 'below', repo.branch('below'), merged='2026-01-02T00:00:00Z'),
+                  pull(2, 'above', repo.branch('above'), state='open', base='below')]
+    assert repo.run() == {'main', 'below', 'above'}
+
+
+def test_a_branch_used_again_after_its_merge_is_kept(repo):
+    repo.branch('more', days_ago=60)
+    repo.pulls = [pull(1, 'more', '0' * 40, merged='2026-01-02T00:00:00Z')]
+    assert repo.run() == {'main', 'more'}
+    repo.write('.github/branch-cleanup.toml', 'delete_unmerged = true')
+    assert repo.run() == {'main'}
+
+
+def test_a_fork_with_the_same_branch_name_decides_nothing(repo):
+    sha = repo.branch('patch', days_ago=60)
+    repo.pulls = [pull(1, 'patch', sha, merged='2026-01-02T00:00:00Z', repo='someone/project'),
+                  pull(2, 'patch', sha, merged='2026-01-02T00:00:00Z', repo=None)]
+    assert repo.run() == {'main', 'patch'}
+
+
+def test_closed_without_merging_waits(repo):
+    repo.pulls = [pull(1, 'fresh', repo.branch('fresh', 5)), pull(2, 'old', repo.branch('old', 40))]
+    assert repo.run() == {'main', 'fresh'}
+
+
+def test_claims_follow_their_issue(repo):
+    for n, state in ((1, 'closed'), (2, 'open')):
+        repo.branch('held/issue-%d' % n, days_ago=60)
+        repo.answer('repos/{owner}/{repo}/issues/%d' % n, {'state': state})
+    repo.branch('held/issue-3', days_ago=60)                   # GitHub does not say: kept
+    assert repo.run() == {'main', 'held/issue-2', 'held/issue-3'}
+
+
+def test_reservations_only_expire(repo):
+    repo.branch('used/migration/1', empty=True)
+    repo.branch('used/migration/2', days_ago=40)
+    repo.branch('used/migration/3', days_ago=2)
+    repo.write('.github/branch-cleanup.toml', 'delete_empty = true\nstale_days = 100')
+    assert repo.run() == {'main', 'used/migration/1', 'used/migration/2', 'used/migration/3'}
+    repo.write('.github/branch-cleanup.toml', '')
+    assert repo.run() == {'main', 'used/migration/3'}
+
+
+def test_work_without_a_pull_request_is_safe_by_default(repo):
+    repo.branch('idea', days_ago=400)
+    repo.branch('empty', empty=True)
+    assert repo.run() == {'main', 'idea', 'empty'}
+    repo.write('.github/branch-cleanup.toml', 'delete_empty = true\ndelete_unmerged = true\nkeep = ["id*"]')
+    assert repo.run() == {'main', 'idea'}
+    repo.write('.github/branch-cleanup.toml', 'delete_unmerged = true')
+    assert repo.run() == {'main'}
+
+
+def test_dry_run_deletes_nothing(repo, capsys):
+    repo.pulls = [pull(1, 'done', repo.branch('done'), merged='2026-01-02T00:00:00Z')]
+    assert repo.run('--dry-run') == {'main', 'done'}
+    assert 'delete   pull request #1 is merged' in capsys.readouterr().out
+
+
+def test_a_push_made_meanwhile_is_not_lost(repo, tmp_path):
+    repo.pulls = [pull(1, 'done', repo.branch('done'), merged='2026-01-02T00:00:00Z')]
+    other = tmp_path / 'other'
+    repo.sh('git', 'clone', '-q', '-b', 'done', str(repo.remote), str(other), cwd=tmp_path)
+    repo.sh('git', 'commit', '-q', '--allow-empty', '-m', 'one more', cwd=other)
+    repo.sh('git', 'push', '-q', 'origin', 'done', cwd=other)
+    assert repo.run(expect=1) == {'main', 'done'}
+
+
+def test_a_shallow_clone_is_refused(repo, tmp_path, monkeypatch, capsys):
+    repo.commit('second')
+    repo.push('main')
+    repo.sh('git', 'clone', '-q', '--depth', '1', 'file://%s' % repo.remote, str(tmp_path / 'shallow'), cwd=tmp_path)
+    monkeypatch.chdir(tmp_path / 'shallow')
+    repo.run(expect=1)
+    assert 'fetch-depth: 0' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('text', ['stale = 3', 'stale_days = "3"', 'stale_days = true', 'stale_days = 0', 'keep = "main"',
+                                  'keep = [1]', 'issue_branches = ["held/*"]'])
+def test_a_wrong_setting_stops_everything(repo, text):
+    repo.pulls = [pull(1, 'done', repo.branch('done'), merged='2026-01-02T00:00:00Z')]
+    repo.write('.github/branch-cleanup.toml', text)
+    assert repo.run(expect=1) == {'main', 'done'}

@@ -1,0 +1,25 @@
+name: Branch clean-up
+description: Delete branches whose pull request has merged or whose issue has closed, and say why for each branch.
+inputs:
+  config:
+    description: The settings file, from the root of the repository.
+    default: .github/branch-cleanup.toml
+  dry-run:
+    description: Set to "true" to list what would be deleted and delete nothing.
+    default: "false"
+  token:
+    description: A token that may write contents and read issues and pull requests.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        CONFIG: ${{ inputs.config }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        SCRIPT: ${{ github.action_path }}/branch_cleanup.py
+      run: |
+        args=(--config "$CONFIG")
+        if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+        python3 "$SCRIPT" "${args[@]}"

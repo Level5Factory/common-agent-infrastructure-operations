@@ -1,0 +1,22 @@
+name: Main guard
+description: Open an issue when a push rewrites the default branch or reaches it without a merged pull request.
+inputs:
+  note:
+    description: Text to add to the issue, such as a link to your rules.
+    default: ""
+  patience:
+    description: How many seconds to give GitHub to connect a commit to its pull request.
+    default: "60"
+  token:
+    description: A token that may read pull requests and write issues.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GUARD_NOTE: ${{ inputs.note }}
+        GUARD_PATIENCE: ${{ inputs.patience }}
+        SCRIPT: ${{ github.action_path }}/main_guard.py
+      run: python3 "$SCRIPT"
