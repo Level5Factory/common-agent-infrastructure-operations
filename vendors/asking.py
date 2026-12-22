@@ -21,6 +21,9 @@ asks once and returns the text of the answer.  It reads the key from API_KEY, an
 
 It can hand the files to a model as they are, or put them into a folder for an agent.  If it cannot count what there is to read, it
 takes a guess that is rather too high.  Under LACKS it names what its vendor has nothing for, out of WITHOUT below.
+
+What it gets can be private.  So its first lines say whether the vendor trains on what it gets, and where the vendor says so.  If it does, or
+that is unclear, it may only be asked about public repositories.
 """
 import functools
 import importlib.util

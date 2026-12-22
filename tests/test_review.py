@@ -500,6 +500,15 @@ def test_the_tokens_from_the_cache_count_for_the_limit(api):
         asking.answered(claude, asked, 9 + rv.MOST + 59999, asking.unused(asked))
 
 
+@pytest.mark.parametrize('code, said, spent', [
+    (400, 'Your credit balance is too low to access the Anthropic API.', True), (400, 'max_tokens: too large', False), (401, 'invalid x-api-key', False)])
+def test_only_a_used_up_credit_is_called_that(api, code, said, spent):
+    api.answers.append(failure(code, said))
+    with pytest.raises(asking.NoAnswer) as stopped:
+        asking.answered(claude, question(rv.MOST), 100000, asking.unused(question(rv.MOST)))
+    assert stopped.value.spent == spent and str(stopped.value) == '%s (%d)' % (said, code) and not api.waits
+
+
 @pytest.mark.parametrize('limit, most', [(100000, 32000), (200000, 50000), (400000, 64000)])
 def test_a_larger_limit_leaves_room_for_a_longer_answer(api, pull, monkeypatch, limit, most):
     monkeypatch.setenv('MAX_TOKENS', str(limit))

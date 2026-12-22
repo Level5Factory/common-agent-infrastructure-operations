@@ -52,7 +52,7 @@ def read(box, monkeypatch, capsys):
                             {'number': 8, 'state': 'open', 'html_url': '', 'body': 'Older. ' + rd.MARK % ('b' * 40, 'd')}])
         box.answer(R + '/issues/9/comments?per_page=100&page=1', [{'author_association': who, 'body': text} for who, text in comments])
     run.box, run.wrote, run.issue = box, wrote, issue
-    run.documents = lambda: dict(run.asked['files'])
+    run.asked, run.documents = None, lambda: dict(run.asked['files'])
     return run
 
 
@@ -78,6 +78,24 @@ def test_a_clean_repository_is_not_read_twice_either(read):
     read.box.answer(ISSUES, [{'number': 9, 'state': 'closed', 'html_url': 'https://example.com/issues/9', 'body': read.wrote(R + '/issues/9')[0]['body']}])
     read.box.answer(R + '/issues/9/comments?per_page=100&page=1', [])
     assert 'read already' in read(FAULT) and read.asked is None
+
+
+def test_another_vendor_reads_the_same_commit_again(read, monkeypatch):
+    read(FAULT)
+    read.box.answer(ISSUES, [{'number': 9, 'state': 'open', 'html_url': 'https://example.com/issues/9', 'body': read.wrote(R + '/issues/9')[0]['body']}])
+    read.box.answer(R + '/issues/9/comments?per_page=100&page=1', [])
+    claude = rd.asking.vendor('claude')
+    monkeypatch.setattr(rd.asking, 'vendor', lambda name: claude)
+    monkeypatch.setenv('VENDOR', 'acme')
+    assert 'read already' not in read(FAULT) and read.asked
+
+
+@pytest.mark.parametrize('name, said', [('nobody', 'The setting `vendor` names `nobody`'), ('', 'Name whose key')])
+def test_an_unknown_vendor_stops_it_before_anything_is_asked(read, monkeypatch, name, said):
+    monkeypatch.setenv('VENDOR', name)
+    with pytest.raises(SystemExit, match='Not read::%s.*There is a part for: claude' % said):
+        rd.main()
+    assert read.asked is None and not read.wrote()
 
 
 @pytest.mark.parametrize('private', [True, False])

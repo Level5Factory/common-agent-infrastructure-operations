@@ -86,6 +86,10 @@ Set these under `with:` in the workflow.
 | `merge` | `patience` | `1200` | How many seconds to wait for the other checks |
 | `merge` | `only-wait` | `false` | `true` to merge nothing, and to fail unless every check has passed and nothing else is in the way of a review |
 
+## Add a vendor
+
+Put a file with its name into `vendors/`, beside [`claude.py`](../vendors/claude.py). [`asking.py`](../vendors/asking.py) says what the file has to do. The vendor may be a model that is asked directly, or an agent that gets the files in a folder. It may lack a setting for the effort, a cache or a fixed form of answers. The run then says what happens instead. An answer that does not have the right form never counts, whoever gives it. Before you use one for a private repository, make sure that it does not train on what it gets. If that is not clear, it may only get what is public.
+
 ## Moving from a version before commit `b5f99cf` of 22 December 2026
 
 This is only for those who used `merge` before that commit. Three of its defaults are no longer the same, so look at your workflow when you raise its pin:
@@ -93,8 +97,6 @@ This is only for those who used `merge` before that commit. Three of its default
 - `by-hand` used to add to the usual files. Now it takes their place. If you name files of your own, put `default` on a line above them, or changes to workflows, lockfiles and rules for agents no longer wait for a person. The job says so for as long as you have neither `default` nor `none` there.
 - `max-lines` was `300`, and now there is no limit unless you set one.
 - `method` was `squash`. Now it is the only way that the repository allows, and you have to set it if that allows several.
-
-**To add a vendor,** put a file with its name into `vendors/`, beside [`claude.py`](../vendors/claude.py). [`asking.py`](../vendors/asking.py) says what the file has to do. The vendor may be a model that is asked directly, or an agent that gets the files in a folder. It may lack a setting for the effort, a cache or a fixed form of answers. The run then says what happens instead. An answer that does not have the right form never counts, whoever gives it.
 
 ## What a review costs
 

@@ -1,4 +1,8 @@
-"""Ask a model through the Claude API: https://platform.claude.com/docs/en/api/messages.  See asking.py for what a vendor's file does."""
+"""Ask a model through the Claude API: https://platform.claude.com/docs/en/api/messages.  See asking.py for what a vendor's file does.
+
+Unless you allow it, Anthropic does not train on what comes through this API: https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training
+on 2026-12-22.
+"""
 import contextlib
 import http.client
 import json
