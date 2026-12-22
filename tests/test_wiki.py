@@ -111,7 +111,8 @@ def test_a_written_wiki_is_updated_and_an_interrupted_run_goes_on_as_it_was(wiki
 
 @pytest.mark.parametrize('committed, written, kept', [
     (TEXT, TEXT.replace('type', 'id: "own"\ntype'), 'id: "own"\n'), (TEXT.replace('type', 'id: old\ntype'), TEXT, 'id: old\n'),
-    (TEXT.replace('type', 'id: old\ntype'), TEXT.replace('type', 'x: 1 ---\nid: new\ntype'), 'id: old\n')])
+    (TEXT.replace('type', 'id: old\ntype'), TEXT.replace('type', 'x: 1 ---\nid: new\ntype'), 'id: old\n'),
+    (TEXT.replace('type', 'id: old\ntype'), TEXT.replace('type', 'id: old\nid: new\ntype'), 'id: old\n')])
 def test_an_id_never_changes(wiki, committed, written, kept):
     wiki.box.commit(**{PAGE: committed})
     wiki('begin', 'update')
@@ -266,9 +267,10 @@ def test_what_goes_wrong_is_said_in_one_line(wiki, tmp_path, monkeypatch):
     wiki('begin')
     with pytest.raises(SystemExit, match='not written yet'):
         wiki('submit', '-', given={})
-    wiki.box.write(PAGE, TEXT.replace('---\n\n', '--- \n\n'))
-    with pytest.raises(SystemExit, match='does not start with settings'):
-        wiki('submit', '-', given={})
+    for text in (TEXT.replace('---\n\n', '--- \n\n') + '\n---\n', '# Engine\n'):
+        wiki.box.write(PAGE, text)
+        with pytest.raises(SystemExit, match='does not start with settings'):
+            wiki('submit', '-', given={})
     with pytest.raises(SystemExit, match='nowhere.json'):
         wiki('plan', 'nowhere.json')
     wiki.box.write('openwiki/.run.json', '{"mode": "other"}')

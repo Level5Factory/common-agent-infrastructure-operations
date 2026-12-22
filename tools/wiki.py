@@ -191,9 +191,9 @@ def slug(text):
 
 
 def settings(text):
-    """The block of settings that a page starts with, without the lines around it."""
-    block = re.match(r'---\n(.*?)^---$', text, re.S | re.M)
-    return block.group(1) if block else None
+    """The block of settings that a page starts with, without the lines around it.  None if one of these holds more than `---`."""
+    block = re.match(r'---\n(.*?)^---([^\S\n]*)$', text, re.S | re.M)
+    return block.group(1) if block and not block.group(2) else None
 
 
 def id_of(text):
@@ -213,7 +213,7 @@ def give_id(page, wiki):
              if os.path.normpath(path) != os.path.normpath(page) and id_of(content(path) or '') == name]
     if not name or taken:
         raise Failed('%s needs an `id` of its own at its top: %s.' % (page, '%s has the id %s already' % (taken[0], name) if taken else 'its name gives none'))
-    if now != name:
+    if now != name or len(re.findall('(?m)^id:', top)) > 1:
         with open(page, 'w', encoding='utf-8') as f:
             f.write('---\nid: %s\n' % name + re.sub(r'(?m)^id:.*\n', '', top) + text[len('---\n' + top):])
 
@@ -270,7 +270,7 @@ def read(path):
                 found = yaml.safe_load(text)
             except yaml.YAMLError as e:
                 raise Failed('%s: %s' % (path, e)) from e
-        found = json.loads(json.dumps(found, default=str))  # JSON has no dates and no numbers for names, so they become text
+        found = json.loads(json.dumps(found, default=str))  # JSON has no dates, so a value that is one becomes text
     except (OSError, ImportError, ValueError, TypeError) as e:
         raise Failed('%s: %s' % (path, e)) from e
     if not isinstance(found, dict):
