@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:71ece73b7c6136794bdf709e851c43670b641a654a7231c0269dbd91713108fe",
+  "pageVersion": "sha256:b03fe341313b65bb87178d1d3379836403faa20833ebccd97704c41db7d86c89",
   "claims": [
     {
       "id": "claim_ede912abe6994dec8ec381d161c05d33",
@@ -61,7 +61,7 @@
       "statement": "Merging does not ask for a check of the kind docs.",
       "evidence": [
         {
-          "resource": "repo://actions/merge/merge.py#L32-L32",
+          "resource": "repo://actions/merge/merge.py#L33-L33",
           "version": "repo-lines-v1:sha256:de9a8515bcb43aa584978f1be99d801174e6bf037bbb565fabdb53c7d7a1a01e:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGU5YTg1MTViY2I0M2FhNTg0OTc4ZjFiZTk5ZDgwMTE3NGU2YmYwMzdiYmI1NjVmYWJkYjUzYzdkN2ExYTAxZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGU5YTg1MTViY2I0M2FhNTg0OTc4ZjFiZTk5ZDgwMTE3NGU2YmYwMzdiYmI1NjVmYWJkYjUzYzdkN2ExYTAxZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDhiN2RiODY0NTExMDA1NWMxZjE0MGViYTQ2OTIwNzZmMzdmNWI2ZTlhZGRiMDhjZmJjN2MyYzA3ZTU3MDg4NCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmQ2ZDYwZmRmMjk3MzYwOWM3MzhmZjI4ZmM0YjQ4ODhiYjYyY2U3OTUwMjA2YTUzYTA3MDVlNGRjOGY4ZGM1ZiJ9"
         }
       ]
@@ -71,11 +71,11 @@
       "statement": "A page keeps the id that it had in the last commit, or else the one written in it, and otherwise gets one from its path, before it is handed in. An id that another page has is refused.",
       "evidence": [
         {
-          "resource": "repo://tools/wiki.py#L194-L216",
+          "resource": "repo://tools/wiki.py#L197-L219",
           "version": "repo-lines-v1:sha256:0fb0f7e27e5627c7f23c9c617e942e90ee69e19d18c17a06a947b26f0f73ff45:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwN2Q3MzQxNDljMmE3YTgyMGQzMDc4ZWU4NDFhN2RiYjZlMDQ0NGY5NTU5NTliZGQ3NjU2OTVmODJiNDkxYWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJmMTM1NjY2YTdkZTRkN2M4ZTZiYTRjNzAwOWFmMTljYmRjNDU3NWY3OTA5NzIwNGJhODk3MmZiZDdmYTg0ZTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhmYTA4ODExMjRjY2I0YzAzODVhNWE5ODQ0ZWQwOGQ1YmUzZTNhM2RhNzEwY2ZlZjA3MzFlYTNjNWNjNDA2ZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJkOGM2ZmZkNjUzNzY2YTQxZmVkMjM3ZTU4Y2MxYTVkMzBlM2MyMDM4OTVlYjU1OGU1MTBiYTIzZDA3NDgwOWUifQ"
         },
         {
-          "resource": "repo://tools/wiki.py#L325-L333",
+          "resource": "repo://tools/wiki.py#L354-L362",
           "version": "repo-lines-v1:sha256:aa011fb2ab0a1e785e8911681d81f9eff4cfd41774e07d2ce77f99cbbebe8550:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzRiZWQwMzZlOTkwNjhkNTFhN2JiYTE3ZWY2ZDRhMzkwNjM5ZmQ5OWUzYzc4YmNlZWUxMDUzNjUxMjhiYjU2NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTZiMzNlZGM5NDRkNGU1NTYxYmM5MGJhNWVkNmY4ZjM3ODNhOTU3ZWZkMDRkMjlmZjUzOTc1MjI0MGU0Yjk5MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDJhNzQwYzVjZjA1YjQ4ZWY3ZDNjODY2YTkyYzhmMDdiNWRiNzAwZmUyODBhNmMyMGY3MmFlNTk4ZDlkYjcxNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWQ2ZDMxMTc2YWNkODcwMDcxNjYxOGI5ZmZkMDYwOGM0N2U1NWRjMjY0M2RhYjJkYjJiNTg2MTk4YjIyMGNlYSJ9"
         }
       ]
@@ -85,7 +85,7 @@
       "statement": "OpenWiki runs with its telemetry and npm's install scripts turned off, and npm takes nothing newer than that version of OpenWiki.",
       "evidence": [
         {
-          "resource": "repo://tools/wiki.py#L48-L55",
+          "resource": "repo://tools/wiki.py#L51-L58",
           "version": "repo-lines-v1:sha256:3a5d24ef944400cbdb980b3140083156e025634330e8c016a8ff105c1f58ed9c:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjYwYjRiN2U1ZTBkY2I0MTM4MzdiNTAxOGMyNjBjNjFkMGI1NWU5MTUwNzI2N2E2MjBkYWQ1NDMwNTcyNzlkMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjU2OWNiMDkyODBlZTA3ODE5NDVlNDhkNDA0MWJkMmRmYWFlNjkxYWQyZWFiZjVkM2NiYTA4NDZjNzIxNmNhYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYmVhNmFhNDAyNGE0OTVjZDQzNTA2ZjUxMGY4ZmUwYzU4YTg3YTc5ZDJjMTllOTIzZjRhZjgwN2VlZWFiYWI5NyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2Q0NmVlMDFhNTU3MTNiMzc4ZWU0Nzc2YTNlZTJkNDRkYjg0NzFjN2E2YTk5ODFmMjRhYmIxZWE5MTRlMDI3MSJ9"
         }
       ]
@@ -95,8 +95,12 @@
       "statement": "A second init is refused, and the scheduled workflow is deleted unless it was there before.",
       "evidence": [
         {
-          "resource": "repo://tools/wiki.py#L291-L307",
-          "version": "repo-lines-v1:sha256:8ff2aae27a426b158b4f37b485dd0c14dbcbdeeb1696bb1d33081ac353c24dc6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwMDNlNzA1NWUxMzZkMzEwMzE5YTNhMmIwNjk1MDY0NWMwYWM3ZWQwNmZiMzk1N2UzM2FiMTliNmYwMWNjMDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4ODUyY2I1YmE1ZTM5NDdlZjI0YzEzYmE4NzAwZTUxM2MwNWVmMjVkYmQ0NGU5YTM3M2UxMjc0ZDA0MmU2YmQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc5MjNmYTY5MmJjYmNhY2ZjMGVkOTIyYWU4OTQ5ZGI1ZmFiYjkwZGZlNzdhMjJkYzI0YTkzZjBmYTM0MDllYTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQwNDU2NDYyZjI4MzJhZTQ5NWMyMTgxYjg5YWJjYTRmMzgwOWI1ZmVkZDE0NDg4MmZjNDY0N2Y4NjhlNGViZGIifQ"
+          "resource": "repo://tools/wiki.py#L315-L316",
+          "version": "repo-lines-v1:sha256:983728eef20256589d591b1ec1f77bb70689229b1e25ef3aff694f5a50f3defc:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGQ0NzhmNzE4OGY4MDgyYzk4MmNlMzQwY2RlNjMwYTY5ODlmZDViMWUwMzhkMGFkODU1ZGViNjliNjA4M2FmOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2Y0NTBlM2U0ODRiMTEyN2E0OTM3NTBmNjg3MWMxMDczMmJkMDk3ZjNlNTk2MGFkNThmY2M3YTZkODljMzg3MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmMxOTMyMmZjM2FiOGI5Y2IyZWJlNGQ0ZmJjZGUxMjM2YWE1NTMxZWQyNGI1NTViYmJhZTI4YTNkMTRiNjEwOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDdmMDdjODVmYTk2Njc5NmI1MzhkYTgxYjI4MDg2YzdkZTY1NzgxZTYwODJkYjRhNTY4MmE3NTZhODIzOTg5MSJ9"
+        },
+        {
+          "resource": "repo://tools/wiki.py#L324-L332",
+          "version": "repo-lines-v1:sha256:96ecf11db68daff4aa2e4c0c73be09a3fe006f45afb76d6b795aa9123c3bf4cf:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYmI2ZGZhZWI0YzIyYzEzYjMzMDBlYzRiZGE2NzFlNmRhMzM3MWI5Y2EzMzdlOTcyYTlkMmU5NzI1M2I5MTZiMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjg4NTJjYjViYTVlMzk0N2VmMjRjMTNiYTg3MDBlNTEzYzA1ZWYyNWRiZDQ0ZTlhMzczZTEyNzRkMDQyZTZiZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWZlNzgyODhjNDY5ZTEyYjlkMGVlNDNkMjIxOWRkZGQ0MzU3MzQ2ZDE0N2U4ZWM0MDJmNTM4Y2YzNmI3NWFmZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDA0NTY0NjJmMjgzMmFlNDk1YzIxODFiODlhYmNhNGYzODA5YjVmZWRkMTQ0ODgyZmM0NjQ3Zjg2OGU0ZWJkYiJ9"
         }
       ]
     },
@@ -105,7 +109,7 @@
       "statement": "For a level, the settings that OpenWiki reads are written for one command and put back afterwards, or by the next command if that one was killed.",
       "evidence": [
         {
-          "resource": "repo://tools/wiki.py#L140-L187",
+          "resource": "repo://tools/wiki.py#L143-L190",
           "version": "repo-lines-v1:sha256:767db86c545a2381b142d55a97a3d38e5a6482b97fa725ff15e84fb8e961cd27:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUzZTFkZGEzZjE4MWI0N2RmNTlmZjNjZGIyNWM3MjA0MjY5NGQwYjAxOGI5MmFlNmY1ZjFjOWExZTA3YTVhYzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMyNWJhMGRjOTZmYTQ2OWRjMWJiMjA5NTAzZmVkNjY2MmQ3ODc2ZjEzZWNmNjYxYjM2N2JkNDBkMzU2MGZjN2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI0ZmM1NTA5YzBiYTU4MTU4MzBiYzlkMDU3ZWM4ODJmNjM4NGQyY2NiMGFhMjliMDgyMjFmOGFhZmZiMGQzMDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ2MGJlZDhhNGE2NjRlOWFhNzU4NzdkYjRjNzFiZjYyNGFkZTJiNTVkNDNiMzAwY2Y0ZDQyMzBjMjQ4MzM1YzUifQ"
         }
       ]
@@ -135,18 +139,66 @@
       "statement": "The name in a new manifest is the one that GitHub gives for the repository now, or else the one in the address of the clone, without a password in it.",
       "evidence": [
         {
-          "resource": "repo://tools/wiki.py#L219-L232",
+          "resource": "repo://tools/wiki.py#L222-L235",
           "version": "repo-lines-v1:sha256:bad489fbb4c275f85a15775fd9b348ce175d8daf91625bce0b9503d45ea3d911:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVmZTliN2NmODQ4NzNmM2VmYzExMDgwM2I2M2E4MjUwNjAzNzA4ZWViNTIwMzAzZGIyYzNiYzk0OTE2ZGUzNDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM2ZGI5MmMyMDUxZTA2ZWZlMjA2NzAwZDE3MmFhOTM0MjlkNTBiY2U3NmUwNGQwZDljNzU1Y2EzOTQ3NDcyYTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU2YTVjNzIxMGE4OGE1ZGRhZTBmNDE2OTAzYWIwNWY3ZDFlZTc2MGU2YzJjNzFjYzJjZWVhNmRmODYwNWE3ZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIyMTVhNDFkOTNiYTY5Yjc2ZDI2Zjk4YWNjOWVkOTI3YjEwZTE5NGEwN2NkMDM4YWQ2MjI5ZjE4YmMzOWIyYzAifQ"
         },
         {
-          "resource": "repo://tools/wiki.py#L235-L252",
-          "version": "repo-lines-v1:sha256:502bb8ddbafa81c06497402b8ee1af651b2896fa121a2340de81abee77b21a70:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjZDc5NTRlNDEwMjJkMjYwODVkOTM4YzAyYzJmYmE4NjdkZTg5Njc4ZmFmNTM5NWZjMWU3YTU0YTY1YzVmNDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVmMjM5ODJjMzFhZDhjZDFiNTBjZGY0ZTc1ZDQ4Y2UzODAyYjM1OTgwMmQxOTMzNzRiZmE1ZjlkOTA3MTA1NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZiZjQwMTAwN2MzODA0YTBhNzQ3MzhiNTVhNGZhYzNkZjljNjk5YmZkYzBlNDMwMWJmZmVmNDdmYWY0ODE0NTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRkZTFmNTRhOGU1MDMzODg0ZGYzMTMxMzlmYzEyOGU1ZTU2ZDcyZTc3ZTkwMGE5YzgxN2NiNzI1NjcxNzE0YjgifQ"
+          "resource": "repo://tools/wiki.py#L248-L256",
+          "version": "repo-lines-v1:sha256:0de2f5a367f3bc1f57610209c7573844d21b6f2e340add378908c8e5964609bc:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjZmMTZjMTQ5YzQ1ZTc4MzRlMGQzNTVhNTAzYjE4OGVmNjEzYmE2YmJhMzBiYzEyYThkYjc0NmZmZTM2ZjdlMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZWYyMzk4MmMzMWFkOGNkMWI1MGNkZjRlNzVkNDhjZTM4MDJiMzU5ODAyZDE5MzM3NGJmYTVmOWQ5MDcxMDU1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTkzN2Y0ZWYyMmM3YThmYzQwYmVmODljYWFmNDI3ZDA5NjQxOTNhOGY0NWVmOGIwOWZiZDQxNjFhYWVhNWMwMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZGRlMWY1NGE4ZTUwMzM4ODRkZjMxMzEzOWZjMTI4ZTVlNTZkNzJlNzdlOTAwYTljODE3Y2I3MjU2NzE3MTRiOCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_7999e3f1903c49f4a4619246cb7fa7f2",
+      "statement": "The namespace of a level has two dashes before each folder, and nothing else in it can have two, so a level never has the namespace of a whole repository.",
+      "evidence": [
+        {
+          "resource": "repo://tools/wiki.py#L193-L194",
+          "version": "repo-lines-v1:sha256:e26c6115fd1e62dc57043a66738262acba985ad2f179293bd1503dc115baf94e:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGYzNzU5YWI0YzY4M2ViYTBjOTJhNzJjNzE1ZjdmZTEyOTc1Y2U5NWQyODRmMWY0NzQyMTMyMTFkNDJlMzQ5YSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTcyOGQ1NjlhYTMxNWVlZTUwNGZiMWFkYTIyYjAxOTcxYTFkYzBjMjQ5OTEyOGM5NTcxMmQxMjUzMDdjNTdlNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDY1MjM3ZjIzNWUwMjE0Y2E2NjcxMDcxMjk1MmY3NzBjNWQ4NjRkYWVmZDY1ZDY1ODkzYTY4MDgwNTk0M2VmMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOWYyOTAwMTZkMzYxNzJiMDI3OTMwNTQ4YjAxOWE1YTdhYTljMWE0MGJkYThiNmU2YWEzY2E5ZmIwNDM3MGM0MCJ9"
+        },
+        {
+          "resource": "repo://tools/wiki.py#L248-L252",
+          "version": "repo-lines-v1:sha256:e3993958feda2fa99d9d3c52b6c70f0713868f8b2a4890193f75efb9806e76c9:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjZmMTZjMTQ5YzQ1ZTc4MzRlMGQzNTVhNTAzYjE4OGVmNjEzYmE2YmJhMzBiYzEyYThkYjc0NmZmZTM2ZjdlMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODY4ZGQ3YWQxOTk4NGMxYjI3MDljYWM2YzJmMmU0OGQ3MmZjYTYxNDYxNWNjMTkxMWI2MmJkNmQyZTE5NGFlNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTkzN2Y0ZWYyMmM3YThmYzQwYmVmODljYWFmNDI3ZDA5NjQxOTNhOGY0NWVmOGIwOWZiZDQxNjFhYWVhNWMwMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDUxODllMGFmMGNiOGJjODMwNWMyZDAyZGJiNGZlYzI2Mzg4MmExZjhkMWY4NWUwY2E0ODU5MTBkYWJiZGJhMiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_e0f56be18d074c9282b47a72047b40ac",
+      "statement": "An update takes a page off OpenWiki's list before it starts if the page is not as OpenWiki left it, so an edit by hand is taken up.",
+      "evidence": [
+        {
+          "resource": "repo://tools/wiki.py#L317-L323",
+          "version": "repo-lines-v1:sha256:0b908414b5173275f8d6a8592f89cd5f078fa7e2927c7990f366721dc6b2accf:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTlkZjdkYzcyODQzYzYxYjhkOWQ3ZTljMTc4MmFmNjMzMzdhYjAwYTJjNDVhNWY5ZjFhN2JjMzMyODAxMzFiNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTJiMmJjM2Y5MDI2YjIwMTlkY2Y3NTY3ZWY5NGJjZjcwZmQ3NTYxZTUwMzFiYmM5YjU3ZDczYjUxOWUwOTY2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjg5ZDRlOTE1ZTJmMzVhMmQ1ZjkzZTJlODY0OGYxMzEwNWYyMjdiMjM2MzBkYjc3NjkwODAxNjc2N2NmNGY1YyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDVmYjEwYzJhNTA1NTNiNDQxODA4ZGIyMDc3NmUwYTYzN2E2NzI0MzFkYjM5NGFmMDZmZDUzZGRkY2Y0NDZiMiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_c080bde315eb4752b202ceb771995e18",
+      "statement": "The author of a page is the agent's name with OpenWiki's version behind it.",
+      "evidence": [
+        {
+          "resource": "repo://tools/wiki.py#L32-L33",
+          "version": "repo-lines-v1:sha256:a34c4044948252459280299c072cb16a378a361c0603ffd8de26d416703e6af4:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZWRhOTU5ZTM0ZDUzOThlZTRkYTIwZDAyN2Q2YWRhYmFhYzdiNDA5ODcwY2M5NTU1MGVlNzEyZTUxMmE0YTQ5ZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODA5Njg1MjBkYzRiYTdiZTI1YTk2YjRjZjAyYTliMDRiNWI2OTYzYzk0YWY0NGFlYTcyMDM1YTlkMmM5MzgwYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTFjOGZhMDhlYTA2OTY0MTc5OWM0MzRjYzRkYmM1MjBhOWIzYTI5YzAwOGRhYTViZTJhZDVhM2MyZmZiMzlhNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDM3Mzg0MmU5NjBkYjAzMTUyYzZmN2E0ODE4YTQ2ZDBmMTQzNjZjYjJiOGI5MTUyOWExNDUyMTM1NjY2NGRlMCJ9"
+        },
+        {
+          "resource": "repo://tools/wiki.py#L347-L351",
+          "version": "repo-lines-v1:sha256:d52bb4c8d5636a32becb5b0cebaca1d0373f13fade06e248e6a2ba1129bb63a7:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDY1ZTQ4MmNiZmM3YTg5ZWViOWY3YTgzZDM1MzdkZGVhZTk0Y2Y0MzY1OTk0OGQ2MjBhYjhiN2QzZDI4NzU4YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzk5MjAxNzYxOGEwNmVmZThiYTE4N2UzOWQ3MzYyNTAzYmMyMDEwOTVhNmM0MjZkNGEwZGE0ZjgyZWQ2ZTZiYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiN2UxMjM0YTdhZDMyOGJjMGU2MmQ0MzljMWMwYmUzMjJiNGNkMjUwYzA4NTc0MDA1M2I2N2Y3ZWUwNzE5MTJkMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTVkMjBkYjc3YmZmMzA4YWIwNzYwNjAyZjMwOGQyYThiNGQyMDcxZWIwMGU2OTkyZjg5ODU3NWRiNjUwMTI0YiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_59bcbeb9f22747ae9200eca7243ea48c",
+      "statement": "Trying new versions means writing a small wiki, editing one of its pages by hand, updating it and running the docs check.",
+      "evidence": [
+        {
+          "resource": "repo://tools/formats.py#L81-L124",
+          "version": "repo-lines-v1:sha256:f05154d9e4075976379c5e6fa34fb1b15e6f3e6f80247e78733f32cc4a14ef83:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE4OGU2ZTk2NmIwMjUwZGExNDliNGRhZDg5NDlhYzZhNTY0ZDFlNzVhMjY3ZmU1Yzg4NDM0MWI0MjE2ODE0NGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1Y2E4Yzc3MGE4ZTMxMjM4ZjA3NWJjMTQzNTdiYzBjNTAxNTBjZWMwNjE5NzhiNWU1ZjlkODcwZmMwN2ExZDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEzZDFkOGI2MDZiMDgzODEwMGIxZWZkNGU5YjQ5Y2VhMGFmMDM3NTMzZjEyZTQxNTA3NmE4OGI3MTgzYzdjZjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRlZWEzYjZlNzEyMjMxOWJlMDcxMTlmZTBhNjZlOTM5YzI1MTY0YTZhNDMzODU4ZWRlY2U3ZTUyOTIwNzM1M2EifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T13:07:37.912Z"
+    "at": "2026-12-22T13:36:27.888Z"
   }
 }
