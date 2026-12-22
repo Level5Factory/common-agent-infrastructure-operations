@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:83f3b697733420192d1c7d9fbc7e6192cc3fac5942647cb3aef3728aaf2a6998",
+  "pageVersion": "sha256:237b9c8874a8dec18ec21fe4a14d647d17ae06b492b31fb700e353cff70cc468",
   "claims": [
     {
       "id": "claim_34ff10b05f234bad99746b15a47c015b",
@@ -14,11 +14,11 @@
     },
     {
       "id": "claim_21ad5266601c4a76909887cf03bc611e",
-      "statement": "The tools use only Python's standard library, git and gh, except for one whose job is to run another program. The tests also use pytest and PyYAML, and no test may reach the network.",
+      "statement": "The tools use only Python's standard library, git and gh, except for one whose job is to run another program. A command that is handed YAML also takes JSON. The tests also use pytest and PyYAML, and no test may reach the network.",
       "evidence": [
         {
           "resource": "repo://AGENTS.md#L7-L9",
-          "version": "repo-lines-v1:sha256:bb71ea06ebddd6fccf0e437ebc08914478aa29a28fc474cdb52e5d33147e2e00:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTJhMTQyNzBhYWU2OTExYWVmOWZiMjExNjQ5ZjkxYjNkMWI2YjExZGE3NjEyYWYyMmYwOGFmM2VmY2UzNGVjOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjE1NTFmZjlkZTUyYWJhYjA3YzA1MDNhNzE4MmExNTliMWQwYmVlMzBhZWE0OWRkZGJkM2NjOGZlMzgwYWViNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODQ2NzI4MjU2OWIxZDljODU3NWFlNzAzODhiZTZjOWJlYjEwMGQ1N2ZkMGIwNmQxMDQ1MWU0ZmQxYzNmZTg3NiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzRkMzk3YmQxMTdmOTgzNDkyYmYwOTg5YTgzZDdkNDhjNjQyOTRmOTcwMjIyNDIzNDAxYTc4ODI0ZjM3NDA4MiJ9"
+          "version": "repo-lines-v1:sha256:47767981d5769d9fd6bb616b6cf20499b92a66190592c2c0d69b2c5805abc002:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZmYwNjQyYjNmNDk4MzYxNjlhMTJlZWJlMDMxYWJhMTM3NTYwZThjNWI2MzQzNGY3MTFmOTY2YmE0YzFiOGRlMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjE1NTFmZjlkZTUyYWJhYjA3YzA1MDNhNzE4MmExNTliMWQwYmVlMzBhZWE0OWRkZGJkM2NjOGZlMzgwYWViNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODQ2NzI4MjU2OWIxZDljODU3NWFlNzAzODhiZTZjOWJlYjEwMGQ1N2ZkMGIwNmQxMDQ1MWU0ZmQxYzNmZTg3NiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzRkMzk3YmQxMTdmOTgzNDkyYmYwOTg5YTgzZDdkNDhjNjQyOTRmOTcwMjIyNDIzNDAxYTc4ODI0ZjM3NDA4MiJ9"
         }
       ]
     },
@@ -35,6 +35,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T13:07:37.912Z"
+    "at": "2026-12-22T13:36:27.888Z"
   }
 }

@@ -42,7 +42,7 @@ CLOSES = re.compile(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b',
 API = 'https://api.anthropic.com/v1/messages'
 MODEL = 'claude-opus-5-6'
 TRIES = 3
-MOST, LEAST = 32000, 4000  # how many tokens an answer may have, and with how few it is not worth asking
+MOST = 32000  # how many tokens an answer may have. Without that many left Claude is not asked, because an answer that is cut short costs money for nothing
 # Dollars for a million tokens, read and written: https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-22
 PRICES = {'claude-fable-5-2': (8, 40), 'claude-opus-5-6': (4, 20), 'claude-opus-5-5': (4, 20), 'claude-opus-4-8': (5, 25),
           'claude-sonnet-5-6': (2, 10), 'claude-sonnet-5-5': (2, 10)}
@@ -210,6 +210,11 @@ def refused(number, digest):
         page += 1
 
 
+def shows(path):
+    """Whether there is anything to see at `path`. The empty folder of a submodule that was not checked out can stay behind."""
+    return os.path.lexists(path) and not (os.path.isdir(path) and not os.path.islink(path) and not os.listdir(path))
+
+
 def prepare():
     if os.environ.get('HAS_KEY') != 'true':
         print('::warning title=Not reviewed::There is no key to call Claude with, so nothing was reviewed. '
@@ -248,7 +253,7 @@ def prepare():
     output('digest', digest)
     # Take the rest out of sight, unless it has changes of its own. `git sparse-checkout disable` brings it back
     git('sparse-checkout', 'set', '--no-cone', '!/*')
-    left = [f for f in git('ls-files', '-z').split('\0') if f and os.path.lexists(f)]
+    left = [f for f in git('ls-files', '-z').split('\0') if f and shows(f)]
     if left:
         sys.exit('The reviewer would see more than the change, the spec and the rules: %s.' % ', '.join(left[:5]))
     for name, text in parts.items():
@@ -281,8 +286,11 @@ def attached():
 @contextlib.contextmanager
 def claude(path, body):
     """What the Claude API sends back for a request."""
+    key = os.environ['ANTHROPIC_API_KEY'].strip()
+    if not re.fullmatch('[!-~]+', key):  # the error about a header that cannot be sent would show what is in it
+        raise NoAnswer('The Claude API key is empty, or it holds a space, a line break or another character that a key cannot have.')
     request = urllib.request.Request(API + path, json.dumps(body).encode(), {
-        'content-type': 'application/json', 'anthropic-version': '2026-10-21', 'x-api-key': os.environ['ANTHROPIC_API_KEY'].strip(),
+        'content-type': 'application/json', 'anthropic-version': '2026-10-21', 'x-api-key': key,
         'anthropic-beta': 'server-side-fallback-2026-07-01'})
     try:
         with urllib.request.urlopen(request, timeout=180) as answer:  # nosec B310 - the address is always API, which is https
@@ -305,13 +313,13 @@ def one_answer(body, limit, used):
     Only the end of an answer says how many tokens it has.  One that breaks off counts with as many as it was allowed."""
     with claude('/count_tokens', {k: body[k] for k in ('model', 'thinking', 'output_config', 'system', 'messages')}) as counted:
         size = json.load(counted)['input_tokens']
-    if limit - size < LEAST:
+    if limit - size < MOST:
         # without the numbers, which not everybody may see: see SHOW_USAGE
-        raise NoAnswer('Too few of the tokens that `max-tokens` allows are left for an answer. The change is too large, or attempts before took them.')
-    most, text, stop = min(limit - size, MOST), None, None
+        raise NoAnswer('Claude was not asked' + (' again' if used['output_tokens'] else '') + ', because `max-tokens` leaves too little for this change and a full answer. Make the change smaller or the limit larger.')
+    text, stop = None, None
     took = {'input_tokens': 0, 'output_tokens': 0}
     try:
-        with claude('', {**body, 'stream': True, 'max_tokens': most}) as answer:
+        with claude('', {**body, 'stream': True, 'max_tokens': MOST}) as answer:
             # in pieces, while it is being written, so that a long one does not time out
             for event in (json.loads(line[5:]) for line in answer if line.startswith(b'data:')):
                 kind = event['type']
@@ -319,7 +327,7 @@ def one_answer(body, limit, used):
                     used['model'] = event['message']['model']
                     took.update({k: event['message']['usage'].get(k) or 0 for k in took})
                 elif kind == 'content_block_start':
-                    took['output_tokens'] = most
+                    took['output_tokens'] = MOST
                     if event['content_block']['type'] == 'text':
                         text = ''  # the last text is the answer
                 elif kind == 'content_block_delta' and event['delta']['type'] == 'text_delta':
@@ -338,6 +346,8 @@ def one_answer(body, limit, used):
         read, written = PRICES.get(used['model']) or (None, None)  # another model may have answered the time before
         used['cost_usd'] = None if read is None or used['cost_usd'] is None else round(
             used['cost_usd'] + (took['input_tokens'] * read + took['output_tokens'] * written) / 1e6, 6)
+    if stop == 'max_tokens':
+        raise NoAnswer('The answer did not fit in {:,} tokens, and the next one most likely would not either. Make the change smaller or the `effort` lower.'.format(MOST))
     if stop != 'end_turn':
         # an answer that did not fit the wanted form can do so the next time
         raise NoAnswer('Claude stopped early: %s.' % stop, 0 if stop == 'schema_enforcement_failed' else None)
@@ -354,6 +364,7 @@ def ask():
             'system': brief('attached'),
             'messages': [{'role': 'user', 'content': [*attached(), {'type': 'text', 'text': 'Review this pull request.'}]}]}
     used = {'model': body['model'], 'paid_by': 'api', 'input_tokens': 0, 'output_tokens': 0, 'cost_usd': 0}
+    why = []
     try:
         for left in reversed(range(TRIES)):
             try:
@@ -361,8 +372,9 @@ def ask():
                 return
             except NoAnswer as e:
                 print(e)
+                why.append(str(e))
                 if e.wait is None or not left:
-                    output('reason', quiet(str(e))[:300])
+                    output('reason', quiet(' '.join(dict.fromkeys(why)))[:500])
                     sys.exit(1)
                 time.sleep(e.wait)
     finally:

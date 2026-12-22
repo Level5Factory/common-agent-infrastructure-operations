@@ -5,7 +5,7 @@ inputs:
     description: "How to merge: `squash`, `merge` or `rebase`."
     default: squash
   checks:
-    description: "The check that covers each of `build`, `types`, `tests`, `lint`, `secrets` and `security`, as `kind: name`, one on each line. Nothing merges until all six are named, and they must pass."
+    description: "The check that covers each of `build`, `types`, `tests`, `lint`, `secrets` and `security`, as `kind: name`, one on each line, or `kind: status:name` for a commit status. Nothing merges until all six are named, and they must pass."
     default: ""
   max-lines:
     description: How many lines a pull request may change, added and deleted ones together. A person merges a larger one.

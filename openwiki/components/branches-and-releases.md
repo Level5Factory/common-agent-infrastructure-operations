@@ -6,7 +6,7 @@ description: How clean-up, main guard and release decide, and what they never do
 tags: [branches, releases]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T13:07:37.912Z
+    at: 2026-12-22T13:36:27.888Z
 sources:
   - id: openwiki-source-95ffca8c5d6d0249a5c00ee5
     resource: repo://actions/branch-cleanup/branch_cleanup.py
@@ -14,7 +14,7 @@ sources:
     resource: repo://actions/main-guard/main_guard.py
   - id: openwiki-source-6e0f641ea4ab19f219adc3d9
     resource: repo://actions/release/release.py
-generated: { by: "coding-agent", at: "2026-12-22T13:07:37.912Z" }
+generated: { by: "coding-agent/openwiki-0.11.0", at: "2026-12-22T13:36:27.888Z" }
 ---
 
 # Branches and releases
@@ -26,7 +26,7 @@ These three actions run on their own and share no code. They share a rule: when 
 `decide` in `branch_cleanup.py` takes one branch at a time, and the first rule that fits wins. The docstring at the top of the file lists the rules in order, and the [guide](../../docs/branch-cleanup.md) has the settings. Three things explain most surprises:
 
 - **A branch tied to an issue follows the issue only.** Once a name fits `issue_branches`, age and finished pull requests no longer matter. Only `keep`, protection or an open pull request still keeps it when the issue is closed. If GitHub does not say whether the issue is closed, the branch stays.
-- **"Used again" is judged by commit.** A branch counts as finished only if it still points at the commit that its pull request had. One more commit, and it is treated as open work.
+- **"Used again" is judged by commit.** A branch counts as finished only if it still points at the commit that its pull request had. One more commit, and it is treated as open work: it stays, unless `delete_unmerged` is set and that commit is older than `stale_days`.
 - **Unmerged work is counted by content.** A commit holds none if it changes no file, if the default branch has the same change, or if its files equal those of a commit there. So a branch that was rebased, or squashed from a single commit, does not look unfinished. One squashed from several commits still can. A merge commit always counts as work, because its change cannot be compared.
 
 Every branch is printed with its last commit before the first one is deleted, so any of them can be made again from the log. A shallow clone is refused, because ages and merges would be wrong.

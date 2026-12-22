@@ -15,6 +15,7 @@ Linux or macOS, Python 3.11 or later, git and Node.js 22.22 or later.  See docs/
 import contextlib
 import fcntl
 import glob
+import hashlib
 import json
 import os
 import re
@@ -28,6 +29,8 @@ import urllib.parse
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'formats.toml'), 'rb') as versions:
     FORMATS = tomllib.load(versions)
 OPENWIKI = '%(npm)s@%(version)s' % FORMATS['openwiki']
+AGENT = 'coding-agent'  # as OpenWiki wants it, without a version
+AUTHOR = '%s/%s' % (AGENT, OPENWIKI.replace('@', '-'))  # as OKF wants it
 AI_XF = '.'.join(FORMATS['ai-xf']['version'].split('.')[:2])
 FOLDER = 'openwiki'
 MANIFEST = 'manifest.ai-xf.yaml'
@@ -243,9 +246,10 @@ def write_manifest(wiki, level):
             f.write(re.sub(r'(?m)^ai-xf:.*$', 'ai-xf: "%s"' % AI_XF, text))
         return {}
     parts, sure = repository()
-    below = '' if level == '.' else '-' + level
-    name = slug((slug(parts[-1]) if parts else '') + below) or slug(os.path.basename(os.getcwd()) + below)
-    space = slug('-'.join(parts) + below) or name
+    # slug never makes two dashes, so no level of one repository gets the name of another repository.  A level always has a name
+    below = [] if level == '.' else [slug(part) or part.encode().hex() for part in level.split('/')]
+    top = (slug(parts[-1]) if parts else '') or slug(os.path.basename(os.getcwd()))
+    name, space = ('--'.join([whole, *below]) for whole in (top, slug('-'.join(parts)) or top))
     with open(path, 'w', encoding='utf-8') as f:
         f.write('ai-xf: "%s"\nname: %s\nnamespace: %s\nconformance: 2\n' % (AI_XF, name, space))
     return {'namespace': space, 'look': 'The namespace in %s must never change after the first merge. %s' % (
@@ -265,10 +269,13 @@ def read(path):
         except ValueError:
             import yaml
             try:
-                found = yaml.safe_load(text)
+                loader = yaml.SafeLoader(text)
+                loader.yaml_implicit_resolvers = {  # JSON has no dates, so one stays the text that it is
+                    first: [(tag, form) for tag, form in forms if not tag.endswith(':timestamp')] for first, forms in loader.yaml_implicit_resolvers.items()}
+                found = loader.get_single_data()
             except yaml.YAMLError as e:
                 raise Failed('%s: %s' % (path, e)) from e
-        found = json.loads(json.dumps(found, default=str))  # JSON has no dates, so a value that is one becomes text
+        found = json.loads(json.dumps(found, allow_nan=False))  # refuses what JSON does not have, and makes each name a text
     except (OSError, ImportError, ValueError, TypeError) as e:
         raise Failed('%s: %s' % (path, e)) from e
     if not isinstance(found, dict):
@@ -288,6 +295,17 @@ def ignored(path):
     return path
 
 
+@contextlib.contextmanager
+def finished(wiki):
+    """OpenWiki's own list of the pages that are written, to change something in it."""
+    path = os.path.join(wiki, '.page-manifest.json')
+    found = read(path) if os.path.exists(path) else {'pages': {}}
+    before = json.dumps(found)
+    yield found['pages']
+    if json.dumps(found) != before:
+        write(path, json.dumps(found, indent=2, ensure_ascii=False) + '\n')
+
+
 def begin(server, mode, level):
     """Start a run, or take up the one that the repository records."""
     wiki = folder(level)
@@ -296,6 +314,13 @@ def begin(server, mode, level):
         mode = read(state).get('mode', mode)
     elif mode == 'init' and set(os.listdir(wiki) if os.path.isdir(wiki) else []) - {'INSTRUCTIONS.md'}:
         raise Failed('%s/ is not empty, and init would delete what is in it. Use `begin update`, or move it away.' % wiki)
+    elif mode == 'update':
+        with finished(wiki) as pages:
+            # OpenWiki does not start while a page is not as it left it.  One that it knows nothing of is one to look at again
+            for page in list(pages):
+                text = (content(page.lstrip('/')) or '').encode('utf-8', 'surrogateescape')
+                if pages[page].get('pageVersion') != 'sha256:' + hashlib.sha256(text).hexdigest():
+                    del pages[page]
     had = os.path.exists(WORKFLOW)
     try:
         return server.call('begin', {'root': os.getcwd(), 'mode': mode})
@@ -320,6 +345,10 @@ def run(server, command, args, level):
     if command == 'plan':
         return server.call('submit_plan', {**read(args[0]), 'runId': run_id})
     if command == 'finish':
+        with finished(wiki) as pages:
+            for page in pages.values():
+                if page.get('completedRunId') == run_id:
+                    page['completedBy'] = AUTHOR  # goes from here into the page
         answer = server.call('finish', {'runId': run_id})
         return {**answer, **write_manifest(wiki, level)}
     answer = server.call('next_page', {'runId': run_id})
@@ -334,7 +363,7 @@ def run(server, command, args, level):
     return answer
 
 
-def main(argv, server=('npx', '-y', OPENWIKI, 'mcp', '--host', 'coding-agent')):
+def main(argv, server=('npx', '-y', OPENWIKI, 'mcp', '--host', AGENT)):
     level = '.'
     if argv[:1] == ['--level'] and len(argv) > 1:
         level, argv = os.path.normpath(argv[1]).replace(os.sep, '/'), argv[2:]

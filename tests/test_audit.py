@@ -16,7 +16,7 @@ HEALTHY = {
                                   'secret_scanning_push_protection': {'status': 'enabled'}},
     },
     BASE + '/branches/main': {'name': 'main', 'protected': False},
-    BASE + '/git/trees/main': {'tree': [{'path': p} for p in ('README.md', 'LICENSE-MIT', 'LICENSE-APACHE')]},
+    BASE + '/git/trees/main': {'tree': [{'path': p, 'type': 'blob'} for p in ('README.md', 'LICENSE')]},
     BASE + '/rules/branches/main': [{'type': 'deletion'}, {'type': 'non_fast_forward'}],
     BASE + '/private-vulnerability-reporting': {'enabled': True},
     BASE + '/actions/runs?branch=main&status=completed&per_page=100': {'workflow_runs': [
@@ -49,7 +49,16 @@ def test_another_default_branch_is_named_and_main_is_still_the_one_checked(world
 def test_without_the_wanted_branch_the_default_one_is_checked(world):
     world[BASE]['default_branch'] = 'trunk'
     world[BASE + '/branches/trunk'] = {**world.pop(BASE + '/branches/main'), 'name': 'trunk'}
-    assert kinds(world) == ['default-branch', 'file', 'file', 'file']
+    assert kinds(world) == ['default-branch', 'file', 'file']
+
+
+def test_a_branch_whose_name_has_signs_of_an_address(world):
+    settings = {**audit.DEFAULTS, 'default_branch': 'fix/#1&2'}
+    world[BASE]['default_branch'] = 'fix/#1&2'
+    for path in [p for p in world if 'main' in p]:
+        world[path.replace('main', 'fix/%231%262')] = world.pop(path)
+    world[BASE + '/branches/fix/%231%262']['name'] = 'fix/#1&2'
+    assert audit.audit('acme/widgets', settings, world.get, NOW) == []
 
 
 def test_a_missing_licence_and_description(world):
@@ -58,10 +67,37 @@ def test_a_missing_licence_and_description(world):
     assert kinds(world) == ['description', 'file']
 
 
-def test_a_private_repository_needs_its_notice_and_no_public_settings(world):
+def files(*names, kind='blob'):
+    return {'tree': [{'path': n, 'type': kind} for n in names]}
+
+
+@pytest.mark.parametrize('name', ['LICENSE', 'LICENSE-MIT', 'license.md', 'LICENCE.txt', 'COPYING', 'UNLICENSE'])
+def test_any_licence_file_will_do(world, name):
+    world[BASE + '/git/trees/main'] = files('README.md', name)
+    assert kinds(world) == []
+
+
+@pytest.mark.parametrize('tree', [files('NOTICE'), files('LICENSE', kind='tree'), files('MY-LICENSE')])
+def test_what_is_no_licence_file(world, tree):
+    world[BASE + '/git/trees/main']['tree'] = files('README.md')['tree'] + tree['tree']
+    assert kinds(world) == ['file']
+
+
+def test_a_private_repository_needs_no_licence_and_no_public_settings(world):
     world[BASE].update(private=True, security_and_analysis=None)
     world[BASE + '/private-vulnerability-reporting'] = None
+    world[BASE + '/git/trees/main'] = files('README.md')
+    assert kinds(world) == []
+    world[BASE + '/git/trees/main'] = files('LICENSE')
     assert kinds(world) == ['file']
+
+
+@pytest.mark.parametrize('private, lacks', [(False, ['LICENSE-MIT', 'LICENSE-APACHE']), (True, ['NOTICE'])])
+def test_an_organization_can_name_its_own_files(world, private, lacks):
+    settings = {**audit.DEFAULTS, 'public_files': ['LICENSE-MIT', 'LICENSE-APACHE'], 'private_files': ['NOTICE']}
+    world[BASE]['private'] = private
+    found = audit.audit('acme/widgets', settings, world.get, NOW)
+    assert found == [('file', 'has no %s on main' % name) for name in lacks]
 
 
 @pytest.mark.parametrize('rules, older, findings', [
@@ -107,11 +143,17 @@ def test_a_repository_that_cannot_be_read_is_not_called_healthy(tmp_path, capsys
     assert 'NOT READ acme/widgets' in capsys.readouterr().out
 
 
-@pytest.mark.parametrize('text', ['repositories = ["acme/widgets"]\nstale_day = 3', 'stale_days = 3', 'repositories = ', None])
+REPOSITORIES = 'repositories = ["acme/widgets"]\n'
+
+
+@pytest.mark.parametrize('text', [
+    REPOSITORIES + 'stale_day = 3', 'stale_days = 3', 'repositories = ', None, 'repositories = "acme/widgets"', 'repositories = [1]',
+    REPOSITORIES + 'stale_days = "14"', REPOSITORIES + 'stale_days = true', REPOSITORIES + 'public_files = "README.md"',
+    REPOSITORIES + 'default_branch = 1', REPOSITORIES + '# \udcff'])
 def test_settings_that_cannot_be_used_are_no_finding(tmp_path, text, capsys):
     config = tmp_path / 'c.toml'
     if text:
-        config.write_text(text)
+        config.write_bytes(text.encode('utf-8', 'surrogateescape'))
     assert audit.main([str(config)], get=None) == audit.main([], get=None) == 2
     assert capsys.readouterr().err
 
@@ -130,3 +172,11 @@ def test_it_reads_through_gh_and_only_reads(box, tmp_path, capsys):
     assert {tuple(c[:1]) + tuple(c[2:]) for c in box.log('calls.jsonl')} == {('api',)}
     box.answer(BASE + '/rules/branches/main', 'down')  # no answer is not the same as nothing there
     assert audit.main([str(config)]) == 2
+
+
+def test_without_gh_nothing_is_called_healthy(tmp_path, monkeypatch, capsys):
+    config = tmp_path / 'c.toml'
+    config.write_text(REPOSITORIES)
+    monkeypatch.setenv('PATH', str(tmp_path))
+    assert audit.main([str(config)]) == 2
+    assert 'NOT READ acme/widgets: gh does not start' in capsys.readouterr().out

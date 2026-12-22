@@ -66,6 +66,29 @@ def test_work_that_is_not_committed_is_not_lost(pull):
     assert (pull.clone / 'a.txt').read_text() == 'unsaved\n'
 
 
+@pytest.mark.parametrize('inside', [None, 'secret.md'])
+def test_the_empty_folder_of_a_submodule_is_not_in_the_way(pull, inside):
+    pull.sh('git', 'checkout', '-q', '--detach', 'HEAD^2')
+    pull.sh('git', 'update-index', '--add', '--cacheinfo', '160000,%s,tools' % ('a' * 40))
+    pull.sh('git', 'commit', '-q', '-m', 'add a submodule')
+    head = pull.sh('git', 'rev-parse', 'HEAD').strip()
+    pull.sh('git', 'checkout', '-q', 'main')
+    pull.sh('git', 'reset', '-q', '--hard', 'HEAD^1')
+    pull.sh('git', 'merge', '-q', '--no-ff', '-m', 'trial', head)
+    event = json.loads((pull.tmp / 'event.json').read_text())
+    event['pull_request']['head']['sha'] = head
+    (pull.tmp / 'event.json').write_text(json.dumps(event))
+    pull.sh('git', 'update-index', '--skip-worktree', 'tools')  # one way to have git leave the folder where it is
+    assert (pull.clone / 'tools').is_dir()
+    if inside:
+        (pull.clone / 'tools' / inside).write_text('')
+        with pytest.raises(SystemExit, match='tools'):
+            rv.prepare()
+    else:
+        rv.prepare()
+        assert (pull.clone / 'tools').is_dir() and (pull.clone / '.review/changes.diff').exists()
+
+
 def test_the_spec_is_the_issues_it_closes_and_the_files_named(pull, monkeypatch):
     pull.describe('Fixes #7, and follows #8.')
     pull.answer('repos/example/project/issues/7', {'title': 'Say two', 'body': None})
@@ -318,11 +341,20 @@ def took(pull):
 
 
 def test_a_review_stays_within_its_tokens(api, pull, monkeypatch):
-    monkeypatch.setenv('MAX_TOKENS', '9000')
+    monkeypatch.setenv('MAX_TOKENS', str(9 + 7 + 9 + rv.MOST))
     api.answers += [stream('no', stop='schema_enforcement_failed'), stream(json.dumps(FINE))]
     rv.ask()
-    assert [body['max_tokens'] for _, body in api.requests] == [9000 - 9, 9000 - 9 - 7 - 9]
+    assert [body['max_tokens'] for _, body in api.requests] == [rv.MOST, rv.MOST]
     assert took(pull) == {'model': 'claude-opus-5-6', 'paid_by': 'api', 'input_tokens': 18, 'output_tokens': 14, 'cost_usd': 0.000352}
+
+
+def test_without_room_for_another_full_answer_it_does_not_ask_again(api, pull, monkeypatch):
+    monkeypatch.setenv('MAX_TOKENS', str(9 + 7 + 9 + rv.MOST - 1))
+    api.answers.append(stream('no', stop='schema_enforcement_failed'))
+    with pytest.raises(SystemExit):
+        rv.ask()
+    assert len(api.requests) == 1 and took(pull)['output_tokens'] == 7
+    assert 'reason=Claude stopped early: schema_enforcement_failed. Claude was not asked again, because `max-tokens`' in pull.output()
 
 
 def test_an_answer_that_breaks_off_counts_with_all_that_it_could_have_taken(api, pull):
@@ -347,10 +379,10 @@ def test_each_attempt_has_the_price_of_the_model_that_answered(api, pull, model,
 
 
 def test_what_is_too_large_is_not_sent(api, pull):
-    api.size[0] = 97000
+    api.size[0] = 100000 - rv.MOST + 1
     with pytest.raises(SystemExit):
         rv.ask()
-    assert not api.requests and '`max-tokens`' in pull.output() and '97000' not in pull.output() and took(pull)['input_tokens'] == 0
+    assert not api.requests and 'was not asked, because `max-tokens`' in pull.output() and '68001' not in pull.output() and took(pull)['input_tokens'] == 0
 
 
 def test_another_model_can_be_named_and_an_empty_file_is_left_out(api, pull, monkeypatch):
@@ -387,7 +419,7 @@ def test_it_asks_again_when_that_can_help(api, pull, first, waits):
     ([(400, {}, '<html>')], 'Bad Request (400)'),
     ([(400, {'content_length': '99'}, '{"error"')], 'Bad Request (400)'),
     ([stream(json.dumps(FINE), stop='refusal')], 'Claude stopped early: refusal.'),
-    ([stream(json.dumps(FINE), stop='max_tokens')], 'Claude stopped early: max_tokens.'),
+    ([stream(json.dumps(FINE), stop='max_tokens')], 'The answer did not fit in 32,000 tokens, and the next one most likely would not either. Make the change smaller or the `effort` lower.'),
     ([failure(529, 'Overloaded')] * 3, 'Overloaded (529)'),
 ])
 def test_otherwise_it_gives_the_reason_and_no_review(api, pull, answers, reason):
@@ -402,6 +434,15 @@ def test_an_api_that_cannot_be_reached_is_a_reason_too(api, pull, monkeypatch):
     with pytest.raises(SystemExit):
         rv.ask()
     assert pull.output().startswith('reason=The connection to the Claude API failed') and len(api.waits) == 2
+
+
+@pytest.mark.parametrize('key', ['sk-one\nsk-two', 'sk-one sk-two', 'sk-\u2026two', ' \n'])
+def test_a_key_that_cannot_be_sent_is_not_shown(api, pull, monkeypatch, capsys, key):
+    monkeypatch.setenv('ANTHROPIC_API_KEY', key)
+    with pytest.raises(SystemExit):
+        rv.ask()
+    assert pull.output().startswith('reason=The Claude API key is empty, or it holds') and not api.requests and not api.waits
+    assert 'sk-' not in pull.output() + ''.join(capsys.readouterr())
 
 
 def publish(pull, monkeypatch, answer):

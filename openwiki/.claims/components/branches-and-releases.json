@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:da3862062c77d961765773e48c0b98a671463efb518af78f11a6d19bd51c693e",
+  "pageVersion": "sha256:f576de7fcf5ecf0c46ab4e3b108398d90060dd0066a7943046c452c9224889a9",
   "claims": [
     {
       "id": "claim_83f5c2b4d6614ac89d0f24303d8d9895",
@@ -109,10 +109,24 @@
           "version": "repo-lines-v1:sha256:4c94b4473af7449ec022467125aecc181ed0bf91b70d2d0527861bc40b62a492:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZmFjN2NlNDBiZDI2OGIwNWY5ZTdiMDRlMzg3ZjdkNTljZDUzZmRmMDUzNzBiZTkxOWU2YWRkZDY2YmVlNzBkNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDIyYzlkMzQ5ZWFjMTM4MmEwYzc4NjBmODhiZmQ1YWVkYzRmNzI2ZjcxYWE1N2RlYzcwMjlmZWY1NWUwY2NjNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTZhN2RjNTE2OGZhNzJiYjlkZTcyMTM4YjNjNWZlYzJhMWZhMTdiNGE1MTBhMmNhMGM3ZjYzNmY3MTZjMDQzNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNGQ3ODMzYzQ2ZWNhOGFlMWNhYWJiNjNmMDkyZjVmMDIwYzY3M2RkZTNmZmZhZDg1ZWY5Y2ExMzg4OTI1NTQ1YiJ9"
         }
       ]
+    },
+    {
+      "id": "claim_ec8c9a1ecba54747a0de1dcb8133c292",
+      "statement": "A branch that was used again after its pull request ended is deleted only if delete_unmerged is set and its last commit is older than stale_days.",
+      "evidence": [
+        {
+          "resource": "repo://actions/branch-cleanup/branch_cleanup.py#L188-L189",
+          "version": "repo-lines-v1:sha256:a564cf8cde6d56a04acd789aafe14dd18f5746be06d80ed64cc45e4db60eeadc:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjdjMjBmNDE1MWMwMDQ0OTNkNDM5NDE5NTEwODVjNmYyOTBiM2Q0M2M5MTgxN2YxODRiYjQ3ZjA4ZjMzYzVjYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDQ1NjEzOGIzNmM5NmExNjNkOGNjZGI4Njc5MDhmYjEyMzllOWY5MjYxYWQzOTU1ZDFmOThkYTk2MjhmZThkYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzk4YjFhNjFkYTY0NzcxY2IwMzQ1NDM2Njg4MGRkOWMxNzliYzk2YjY1MWYwZmViMDQ0ZDEyM2JhODk5MjI1MCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmVjZDJkOTQzMjM3NDFlYzJjMTE4YzkwOTMwNjFiOGY3YjY1MzE5ODY3ODNkZTZmNGQ2ZjQwMWM4OTg0Njc4YyJ9"
+        },
+        {
+          "resource": "repo://actions/branch-cleanup/branch_cleanup.py#L194-L205",
+          "version": "repo-lines-v1:sha256:9c6778e4824ea23c6f6dc7e67dcc41581c8fb9c185311c18491df80df5f6daec:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjZDk4ZmViZjM0YTY2OTE2ODE0NmQ0OGVkZmI1NWMwOWQ1NzkyYzIzYTI0NjNjOWMwM2JlZmUyY2VjM2IyNzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxYjNjZWNiODczZjk3MWQxOTYyODU2OGQyMDI4ZTY4NGRkMTMzNmYwOGRjYzA3OGQ0NmY5Zjg0OTBhYzI5MzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY3ZDYxOTU5MTI1YzJjY2FhNTRkN2YyZWViNzkzN2Q2ODVmZjRiZjBjOTY2YjVjN2UzNjI2MGY4NzQ4OTBiZTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJiNTc0ZDI0NmY1ZGVlOGFjZDA5MWRjZDcyOWFiMjIzNWM3MzFjYzExNTZlMzYyMzNmZmViZGMyYTRjMzhiZDMifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T13:07:37.912Z"
+    "at": "2026-12-22T13:36:27.888Z"
   }
 }

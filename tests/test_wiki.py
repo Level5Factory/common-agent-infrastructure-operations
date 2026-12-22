@@ -1,8 +1,10 @@
 """The tool that writes a wiki, against a stand-in for OpenWiki that keeps the same files."""
 import fcntl
+import hashlib
 import io
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -152,6 +154,45 @@ def test_the_manifest_names_the_repository_once_and_for_all(wiki, remote, name, 
     assert manifest.read_text() == 'name: mine\nai-xf: "%s"\n' % wk.AI_XF
 
 
+def test_no_level_of_a_repository_has_the_name_of_another_repository(wiki):
+    wiki.box.sh('git', 'remote', 'set-url', 'origin', 'https://github.com/acme/shop')
+    wiki.box.commit(**{'%s/README.md' % level: '' for level in ('shop-2', 'shop/2', 'Big__Data', '日本')})
+    names = {}
+    for level in ('.', 'shop-2', 'shop/2', 'Big__Data', '日本'):
+        wiki('--level', level, 'begin')
+        names[level] = wiki('--level', level, 'finish')['namespace']
+    assert names == {'.': 'acme-shop', 'shop-2': 'acme-shop--shop-2', 'shop/2': 'acme-shop--shop--2', 'Big__Data': 'acme-shop--big-data',
+                     '日本': 'acme-shop--e697a5e69cac'}
+    assert 'name: shop--shop--2\n' in (wiki.box.clone / 'shop/2/openwiki' / wk.MANIFEST).read_text()
+
+
+def pages(wiki, *versions):
+    listed = {'schemaVersion': 1, 'pages': {'/openwiki/%d é.md' % n: {'pageVersion': v, 'completedRunId': 'r' if n else 'x', 'completedBy': 'coding-agent'}
+                                            for n, v in enumerate(versions)}}
+    wiki.box.write('openwiki/.page-manifest.json', json.dumps(listed))
+    return lambda: json.loads((wiki.box.clone / 'openwiki/.page-manifest.json').read_text())['pages']
+
+
+def test_a_page_that_somebody_edited_is_one_to_look_at_again(wiki):
+    version = 'sha256:' + hashlib.sha256('Größe\n'.encode()).hexdigest()
+    now = pages(wiki, version, version, version)
+    for name, text in (('0', 'Größe\n'), ('1', 'Size\n')):  # and the third is gone
+        wiki.box.write('openwiki/%s é.md' % name, text)
+    wiki('begin', 'update')
+    assert list(now()) == ['/openwiki/0 é.md']
+    wiki.box.write('openwiki/0 é.md', 'Size\n')  # during a run OpenWiki sees to that itself
+    wiki('begin')
+    assert list(now()) == ['/openwiki/0 é.md']
+
+
+def test_the_pages_of_a_run_say_who_wrote_them_with_a_version(wiki):
+    wiki('begin')
+    now = pages(wiki, 'a', 'b')
+    wiki('finish')
+    assert [page['completedBy'] for page in now().values()] == ['coding-agent', 'coding-agent/' + wk.OPENWIKI.replace('@', '-')]
+    assert re.fullmatch(r'[^\s/:]+/\S+', wk.AUTHOR)  # what OKF's validator accepts
+
+
 def test_a_repository_without_an_address_goes_by_its_folder(wiki):
     wiki.box.sh('git', 'remote', 'remove', 'origin')
     wiki('begin')
@@ -182,7 +223,7 @@ def test_a_level_is_written_on_its_own_and_leaves_the_rest_as_it_was(wiki, own, 
     wiki.box.write(page, TEXT)
     wiki('--level', 'a/b', 'submit', '-', given={})
     wiki('--level', 'a/b', 'finish')
-    assert 'name: clone-a-b\n' in (wiki.box.clone / 'a/b' / name / wk.MANIFEST).read_text().replace('remote', 'clone')
+    assert 'name: clone--a--b\n' in (wiki.box.clone / 'a/b' / name / wk.MANIFEST).read_text().replace('remote', 'clone')
     assert 'id: parts-big-engine\n' in (wiki.box.clone / page).read_text()
     assert wiki.box.sh('git', 'status', '--short') == '?? a/b/%s/' % name
 
@@ -248,12 +289,12 @@ def test_what_is_handed_in_may_be_yaml(wiki, monkeypatch):
     wiki('begin')
     wiki.box.write('../plan.yaml', 'pages:\n  - path: a\n')
     assert wiki('plan', '../plan.yaml') == {'pages': [{'path': 'a'}], 'tool': 'submit_plan'}
-    for text in (b'pages: [', b'pages: \xff', b'- path: a', b''):
+    for text in (b'pages: [', b'pages: \xff', b'- path: a', b'', b'pages: !!set {a}', b'pages: !!binary YQ==', b'pages: .nan', b'{"pages": Infinity}'):
         (wiki.box.tmp / 'plan.yaml').write_bytes(text)
         with pytest.raises(SystemExit, match='plan.yaml'):
             wiki('plan', '../plan.yaml')
-    wiki.box.write('../plan.yaml', 'pages: [{title: 2030-01-01, 1: true}]\nrunId: mine\nself: 1\n')
-    assert wiki('plan', '../plan.yaml') == {'pages': [{'title': '2030-01-01', '1': True}], 'self': 1, 'tool': 'submit_plan'}
+    wiki.box.write('../plan.yaml', 'pages: [{title: 2030-01-01, 2030-01-02: 2030-01-01T10:00:00Z, at: 2030-01-01 10:00:00, 1: true}]\nrunId: mine\nself: 1\n')
+    assert wiki('plan', '../plan.yaml') == {'pages': [{'title': '2030-01-01', '2030-01-02': '2030-01-01T10:00:00Z', 'at': '2030-01-01 10:00:00', '1': True}], 'self': 1, 'tool': 'submit_plan'}
     wiki.box.write('../plan.yaml', 'pages: []')
     monkeypatch.setitem(sys.modules, 'yaml', None)
     with pytest.raises(SystemExit, match='yaml'):
