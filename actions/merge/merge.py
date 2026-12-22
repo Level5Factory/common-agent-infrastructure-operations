@@ -266,7 +266,10 @@ def merge(repo, number, commit, base, run, method, checks, max_lines, by_hand, h
     pull = wait(repo, commit, run, needed, lambda: objections(repo, number, commit, base, max_lines, patterns(by_hand), hold), patience, pause)
     if reverts:
         pause_after_reverts(repo, pull, reverts, days)
-    github('repos/%s/pulls/%d/merge' % (repo, number), '-X', 'PUT', '-f', 'sha=' + commit, '-f', 'merge_method=' + method)
+    try:
+        github('repos/%s/pulls/%d/merge' % (repo, number), '-X', 'PUT', '-f', 'sha=' + commit, '-f', 'merge_method=' + method)
+    except Leave as e:
+        raise Leave('%s An agent\'s session can merge it with: land.py finish %d' % (e, number))
 
 
 def lines(name):

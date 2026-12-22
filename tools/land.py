@@ -3,7 +3,7 @@
 
     land.py start 12               once the checks have passed: write what a reviewer needs, and nothing else, into one file
     land.py finish 12 ANSWER       post the review, and merge if it approves and nothing else is in the way
-    land.py finish 12              only merge, after a review that this posted already
+    land.py finish 12              only merge, after a review that this or the workflow posted already
 
 Between the two, an agent that knows nothing of the work reads that file, and writes its answer where the file says.  Where
 a workflow reviews first, this only does what that one left undone.  Run it in a clone of the repository.  It needs Python
@@ -81,7 +81,7 @@ def read_settings(path, about, base):
     settings = {**DEFAULTS, **found, **own}
     if 'person' in own:
         usual = found.get('person', DEFAULTS['person'])
-        settings['person'] = [p for one in own['person'] for p in (usual if one == 'organization' else [one])]
+        settings['person'] = [p for one in own['person'] for p in (usual if one.lower() == 'organization' else [one])]
     settings['method'] = merge.way(about, settings['method'])
     settings['person'] = merge.patterns(settings['person'])
     return settings
@@ -103,16 +103,16 @@ def stands(name, refused, parts, commit):
 
 
 def left_undone(repo, pull, workflow, parts):
-    """Raise Leave if the workflow reviews this commit or has approved it, or has refused this change under any commit.
+    """Raise Leave if the workflow reviews this commit now, or has refused this change under any commit.
 
-    Return its last run for this commit, or None if it did not run."""
+    Return its last run for this commit, and the address of the review if that run approved.  Each is None if there is none."""
     commit = pull['head']['sha']
     runs = [r for r in merge.every('repos/%s/actions/runs?head_sha=%s' % (repo, commit), 'workflow_runs')
             if workflow and r['path'].split('@')[0].endswith('/' + workflow) and (r['head_repository'] or {}).get('full_name') == repo]
     for run in runs:
         if not run['conclusion']:
             raise Leave('A workflow reviews this now: %s. Come back only if it ends without a review.' % run['html_url'])
-    last = max(runs, key=lambda r: r['run_started_at'], default=None)
+    last, approved = max(runs, key=lambda r: r['run_started_at'], default=None), None
     for words, posted in marked(repo, pull['number'], THEIRS):
         if (posted['user'] or {}).get('login') != review.BOT or len(words) < 2:
             continue
@@ -120,21 +120,41 @@ def left_undone(repo, pull, workflow, parts):
         if verdict == 'changes' and stands(name[0] if name else '', posted['commit_id'], parts, commit):
             raise Leave('A workflow has refused exactly this: %s. Mend what it found, or say in the description why that is wrong or what is different now.' % posted['html_url'])
         if verdict == 'approve' and last and posted['commit_id'] == commit and posted['submitted_at'] >= last['run_started_at']:
-            raise Leave('A workflow has approved this: %s. It merges this too, or says why not: %s' % (posted['html_url'], last['html_url']))
-    return last and last['id']
+            if name in ([], [review.name_of(parts)]):  # another description needs another review.  An older version of the action gives no name
+                approved = approved or posted['html_url']
+    return last and last['id'], approved
 
 
 def standing(repo, pull, settings, parts, ends):
-    """Raise Leave if the workflow or the state of the branch is in the way.  Return the last run of the workflow."""
+    """Raise Leave if the workflow or the state of the branch is in the way.  Return what `left_undone` does."""
     if settings['level'] and ends[0] != ends[1]:
         raise Leave('The branch does not hold all of %s. Bring it up to date first.' % pull['base']['ref'])
     return left_undone(repo, pull, settings['workflow'], parts)
 
 
-def ready(repo, pull, settings, options, parts, ends):
+def counts(repo, pull, parts, digest, approved):
+    """Raise Leave unless this very commit was approved, by the workflow at `approved` or here, and no review here refused the change."""
+    commit = pull['head']['sha']
+    for verdict, _, name, reviewed, where in ours(repo, pull['number']):
+        if verdict == 'changes' and stands(name, reviewed, parts, commit):
+            raise Leave('The review asked for changes: %s' % where)
+    if approved:
+        return
+    verdict, read, reviewed, _ = last_review(repo, pull['number']) or (None,) * 4
+    if reviewed != commit:
+        raise Leave('No review of %s is posted.' % commit[:10])
+    if read != digest or verdict != 'approve':
+        raise Leave(CHANGED)
+
+
+def ready(repo, pull, settings, options, parts, digest, ends):
     """Raise Leave unless the checks have passed on this commit and nothing else is in the way."""
     number, commit, base = pull['number'], pull['head']['sha'], pull['base']['ref']
-    run = standing(repo, pull, settings, parts, ends)
+    run, approved = standing(repo, pull, settings, parts, ends)
+    if options.step == 'finish':
+        counts(repo, pull, parts, digest, approved)
+    elif approved:
+        raise Leave('A workflow has approved this: %s. If it leaves it open, merge it with: land.py finish %d' % (approved, number))
     merge.wait(repo, commit, run, {'*', *settings['checks']},
                lambda: merge.in_the_way(repo, number, commit, base, settings['hold_label']), options.wait)
     why = []
@@ -200,7 +220,7 @@ def not_yet(repo, pull, digest, parts):
 
 def start(repo, pull, settings, options):
     parts, digest, ends = material(repo, pull, settings)
-    ready(repo, pull, settings, options, parts, ends)
+    ready(repo, pull, settings, options, parts, digest, ends)
     not_yet(repo, pull, digest, parts)
     number, commit = pull['number'], pull['head']['sha']
     folder = tempfile.mkdtemp(prefix='land-%d-' % number)
@@ -247,18 +267,11 @@ def finish(repo, pull, settings, options):
     parts, digest, ends = material(repo, pull, settings)
     if options.answer:
         post(repo, pull, options.answer, digest, parts)
-    verdict, read, reviewed, where = last_review(repo, number) or (None,) * 4
-    if reviewed != commit:
-        raise Leave('No review of %s is posted.' % commit[:10])
-    if read != digest:
-        raise Leave(CHANGED)
-    if verdict != 'approve':
-        raise Leave('The review asked for changes: %s' % where)
-    ready(repo, pull, settings, options, parts, ends)
+    ready(repo, pull, settings, options, parts, digest, ends)
     parts, again, ends = material(repo, pull, settings)  # because that may have waited
     if again != digest:
         raise Leave(CHANGED)
-    standing(repo, pull, settings, parts, ends)
+    counts(repo, pull, parts, digest, standing(repo, pull, settings, parts, ends)[1])
     message = []
     if options.message:
         with open(options.message, encoding='utf-8') as f:

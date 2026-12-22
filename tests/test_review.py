@@ -122,6 +122,9 @@ def test_rules_in_a_file_of_another_name_are_read_as_they_were_before_the_change
     rules = pull.clone / '.review' / 'rules'
     assert (rules / 'docs/guide.md').read_text() == 'Be brief.\n' and (rules / 'lib/AGENTS.md').exists()
     assert not (rules / 'docs/spec.md').exists()
+    monkeypatch.setenv('SPEC', '*')
+    parts = rv.gather(5, 'HEAD^1', 'HEAD', 'HEAD^1')
+    assert {'spec/docs/guide.md', 'spec/docs/spec.md'} < set(parts) and 'spec/' not in parts
     assert (pull.clone / '.review/care.md').read_text().endswith(':\n- "docs/guide.md"\n')  # a change to them gets care
 
 

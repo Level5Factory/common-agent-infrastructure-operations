@@ -311,7 +311,7 @@ def test_the_size_and_the_reverts_count_as_they_are_set(ready, main, setting, sa
     assert said in main(**setting)
 
 
-@pytest.mark.parametrize('setting, merges', [('', False), ('default', False), ('policy/*', True), ('none', True), ('default\npolicy/*', False)])
+@pytest.mark.parametrize('setting, merges', [('', False), ('default', False), ('policy/*', True), ('none', True), ('default\npolicy/*', False), ('NONE', True), ('Default\npolicy/*', False)])
 def test_the_files_for_a_person_are_the_usual_ones_unless_others_are_named(ready, main, setting, merges):
     ready.set_up(files=['.github/workflows/ci.yml'])
     assert ('Merged.' in main(MERGE_BY_HAND=setting)) == merges
@@ -334,7 +334,8 @@ def test_a_method_that_github_does_not_know_is_reported_at_once(ready, main):
 
 def test_when_github_refuses_the_log_says_why_and_the_job_does_not_fail(ready, main):
     ready.box.answer(AT + 'pulls/5/merge', 'down')
-    assert 'Left open. GitHub did not answer' in main() and main.status == 0
+    said = main()
+    assert 'Left open. GitHub did not answer' in said and said.endswith('can merge it with: land.py finish 5\n') and main.status == 0
 
 
 def test_each_line_is_one_pattern(ready, main):

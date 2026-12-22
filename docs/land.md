@@ -25,7 +25,7 @@ Where a repository has the workflow of [Review and merge](review-and-merge.md), 
 | The workflow, for this commit | What `start` does |
 | --- | --- |
 | still runs | It says so. Come back only if it ends without a review |
-| has approved | It says so. The workflow merges too, or says why not |
+| has approved | It says so. The workflow merges too. If it says that it left the pull request open, `finish` without an answer merges it: when a person has said yes to its reasons, or when GitHub did not let the workflow do it, as with a change to a file in `.github/workflows/` |
 | has refused this change, also under an earlier commit | It names that review. Only another change or another description gets a new one |
 | ended without a review, for example because the API credit is used up, or because the repository is private | It goes on, and does not count the workflow as a failed check |
 | did not run | It goes on |
@@ -39,7 +39,7 @@ So every commit is reviewed once, and nothing has to be switched when a credit e
 | A check failed or still runs, or none has passed | Mend it. Nothing overrides this |
 | There is no review of this very commit, its answer cannot be used, or it has a blocking finding | A new review after the mend. Nothing overrides this |
 | It is a draft, conflicts, comes from a fork, has the hold label, or a person asked for changes | What the message says |
-| It is larger than `max_lines`, changes a file under `person`, or follows too many reverts | A person's yes to all the reasons that it gives, and then `--agreed` with the code that it shows. If a reason changes, it asks again. `start` says so before the review costs anything |
+| It is larger than `max_lines`, changes a file under `person`, or follows too many reverts | A person's yes to all the reasons that it gives, and then `--agreed` with the code that it shows. If a reason changes, it asks again, but not for a later version of the same files. `start` says so before the review costs anything |
 
 ## Settings
 

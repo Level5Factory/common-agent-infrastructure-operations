@@ -220,12 +220,34 @@ def by_workflow(repo, verdict, at='2030-01-02T10:03:00Z', login='github-actions[
 @pytest.mark.parametrize('ended, posted, said', [
     ('running', None, 'A workflow reviews this now'),
     ('failure', 'changes', 'refused exactly this: https://example.com/2. Mend'),
-    ('success', 'approve', 'It merges this too, or says why not: https://example.com/run')])
+    ('success', 'approve', 'If it leaves it open, merge it with: land.py finish 5')])
 def test_nothing_is_reviewed_twice_where_a_workflow_reviews(repo, ended, posted, said):
     repo.push([('a.txt', 'three\n')], workflow=ended)
     if posted:
         by_workflow(repo, posted)
     assert said in repo('start', fails=True) and not repo.posts()
+
+
+@pytest.mark.parametrize('name', [None, ''])
+def test_a_session_merges_what_the_workflow_approved_and_left_open(repo, name):
+    repo.push([('uv.lock', 'x\n')], workflow='success')
+    by_workflow(repo, 'approve', name=name)
+    first = repo('finish', fails=True)
+    assert 'It changes uv.lock' in first and not repo.merges()
+    assert 'Merged' in repo('finish', '--agreed', code(first)) and not repo.posts()
+
+
+@pytest.mark.parametrize('what, said', [('description', 'No review of'), ('commit', 'No review of'), ('refusal', 'The review asked for changes')])
+def test_an_approval_by_the_workflow_counts_only_for_what_it_read(repo, what, said):
+    repo.push([('a.txt', 'three\n')], workflow='failure' if what == 'refusal' else 'success')
+    if what == 'refusal':
+        assert 'asked for changes' in repo('finish', repo.review({**FINE, 'verdict': 'changes'}), fails=True)
+    by_workflow(repo, 'approve')
+    if what == 'description':
+        repo.box.answer(R + '/issues/5', {'title': 'Greet twice', 'body': 'Closes #7'})
+    if what == 'commit':
+        repo.push([('a.txt', 'four\n')], workflow='success')
+    assert said in repo('finish', fails=True) and not repo.merges()
 
 
 def test_an_earlier_run_that_still_reviews_counts_too(repo):
@@ -398,7 +420,7 @@ def test_a_yes_counts_only_for_the_reasons_that_were_given(repo, monkeypatch):
 
 @pytest.mark.parametrize('organization, own, held', [
     ('person = ["b.txt"]', '["organization", "a.txt"]', ['a.txt', 'b.txt']), ('person = []', '["organization", "a.txt"]', ['a.txt']),
-    ('person = ["b.txt"]', '["a.txt"]', ['a.txt']), ('', '["organization", "a.txt"]', ['AGENTS.md', 'a.txt'])])
+    ('person = ["b.txt"]', '["a.txt"]', ['a.txt']), ('', '["Organization", "a.txt"]', ['AGENTS.md', 'a.txt'])])
 def test_a_repository_adds_to_the_list_of_its_organization(repo, organization, own, held):
     repo.push([('.github/land.toml', 'person = %s\n' % own)])
     repo.box.sh('git', 'push', '-q', '-f', 'origin', 'topic:main')
