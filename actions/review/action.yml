@@ -10,6 +10,15 @@ inputs:
   model:
     description: The model to review with. With a key, give its full name, as in `claude-opus-5-6`, which is also the default. With a token, empty means the default of Claude Code.
     default: ""
+  effort:
+    description: "How hard the model thinks, with a key: `low`, `medium`, `high`, `xhigh` or `max`. More finds more, and costs more."
+    default: high
+  max-tokens:
+    description: How many tokens a review may read and write in all, with a key. A change that needs more is not reviewed, so a person looks at it.
+    default: "100000"
+  show-usage:
+    description: "Where to show the tokens and the cost of a review: `private` shows them in private repositories only, because everybody can read the reviews and logs of a public one. `always` and `never` do what they say."
+    default: private
   spec:
     description: Files that say what the software must do, for the reviewer to read, one pattern on each line. `*` matches any text, `/` included.
     default: ""
@@ -20,6 +29,9 @@ outputs:
   verdict:
     description: "`approve`, `changes`, or `none` when no key was given and so nothing was reviewed."
     value: ${{ steps.publish.outputs.verdict || steps.prepare.outputs.verdict }}
+  usage:
+    description: The model, the tokens and the cost of the review, as JSON. Empty when nothing was asked. A step that gets it through `env` shows it in the log.
+    value: ${{ steps.publish.outputs.usage }}
 runs:
   using: composite
   steps:
@@ -28,11 +40,13 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.token }}
         SPEC: ${{ inputs.spec }}
+        MODEL: ${{ inputs.model }}
+        EFFORT: ${{ inputs.effort }}
         HAS_KEY: ${{ inputs.claude-code-oauth-token != '' || inputs.anthropic-api-key != '' }}
         SCRIPT: ${{ github.action_path }}/review.py
       run: python3 "$SCRIPT" prepare
     - id: claude
-      if: steps.prepare.outputs.verdict != 'none' && inputs.claude-code-oauth-token != ''
+      if: steps.prepare.outputs.verdict == '' && inputs.claude-code-oauth-token != ''
       uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
       with:
         github_token: ${{ inputs.token }}
@@ -48,21 +62,25 @@ runs:
           ${{ inputs.model != '' && format('--model {0}', inputs.model) || '' }}
     - id: ask
       # not through Claude Code, which the API credit of a Claude plan does not pay for
-      if: steps.prepare.outputs.verdict != 'none' && inputs.claude-code-oauth-token == ''
+      if: steps.prepare.outputs.verdict == '' && inputs.claude-code-oauth-token == ''
       shell: bash
       env:
         ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
         MODEL: ${{ inputs.model }}
+        EFFORT: ${{ inputs.effort }}
+        MAX_TOKENS: ${{ inputs.max-tokens }}
         SCRIPT: ${{ github.action_path }}/review.py
       run: python3 "$SCRIPT" ask
     - id: publish
       # also when Claude could not answer, to say why
-      if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.prepare.outputs.verdict != 'none' }}
+      if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.prepare.outputs.verdict == '' }}
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
         REVIEW: ${{ steps.claude.outputs.structured_output || steps.ask.outputs.review }}
         REASON: ${{ steps.ask.outputs.reason }}
+        DIGEST: ${{ steps.prepare.outputs.digest }}
+        SHOW_USAGE: ${{ inputs.show-usage }}
         LOG: ${{ steps.claude.outputs.execution_file }}
         SCRIPT: ${{ github.action_path }}/review.py
       run: python3 "$SCRIPT" publish

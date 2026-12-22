@@ -8,16 +8,20 @@
     GITHUB_EVENT_PATH, GITHUB_REPOSITORY, GITHUB_OUTPUT   set by GitHub
     SPEC                                                  patterns of files that belong to the spec, one on each line (prepare)
     HAS_KEY                                               `true` when there is a key to call Claude with (prepare)
-    ANTHROPIC_API_KEY, MODEL                              the key, and the model if it is not the usual one (ask)
-    REVIEW                                                the answer, as JSON (publish)
+    MODEL, EFFORT                                         the model, if it is not the usual one, and how hard it thinks (prepare, ask)
+    ANTHROPIC_API_KEY, MAX_TOKENS                         the key, and how many tokens a review may read and write (ask)
+    REVIEW, DIGEST                                        the answer, as JSON, and what `prepare` calls this material (publish)
     REASON                                                why there is no answer (publish)
+    SHOW_USAGE                                            whether to show the tokens and the cost: private, always or never (publish)
     LOG                                                   the file in which Claude Code kept what happened (publish)
-    GH_TOKEN                                              reads issues (prepare), writes to the pull request (publish)
+    GH_TOKEN                                              reads issues and earlier reviews (prepare), writes a review (publish)
 
 The output `verdict` is `none` when there is no key, and otherwise `approve` or `changes`.  An answer that is missing or that
-contradicts itself never counts as an approval.
+contradicts itself never counts as an approval.  Once a review has asked for changes, the same material is not reviewed again.
 """
+import contextlib
 import fnmatch
+import hashlib
 import http.client
 import json
 import os
@@ -34,6 +38,12 @@ CLOSES = re.compile(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b',
 API = 'https://api.anthropic.com/v1/messages'
 MODEL = 'claude-opus-5-6'
 TRIES = 3
+MOST, LEAST = 32000, 4000  # how many tokens an answer may have, and with how few it is not worth asking
+# Dollars for a million tokens, read and written: https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-22
+PRICES = {'claude-fable-5-2': (8, 40), 'claude-opus-5-6': (4, 20), 'claude-opus-5-5': (4, 20), 'claude-opus-4-8': (5, 25),
+          'claude-sonnet-5-6': (2, 10), 'claude-sonnet-5-5': (2, 10)}
+BOT = 'github-actions[bot]'  # who a review posted with GitHub's own token is from
+USAGE = os.path.join(FOLDER, 'usage.json')
 
 BRIEF = """\
 Find the reason why this pull request must not merge. If you approve it, it merges without anybody else looking.
@@ -96,9 +106,28 @@ def git(*args):
 def issue(number):
     done = subprocess.run(['gh', 'api', 'repos/%s/issues/%s' % (os.environ['GITHUB_REPOSITORY'], number)], capture_output=True, text=True)
     if done.returncode:
-        sys.exit('Issue #%s, which says what the change is for, could not be read: %s' % (number, done.stderr.strip()[:300]))
+        sys.exit('#%s, which says what the change is for, could not be read: %s' % (number, done.stderr.strip()[:300]))
     found = json.loads(done.stdout)
     return '# %s\n\n%s\n' % (found['title'], found['body'] or '(no description)')
+
+
+def refused(number, digest):
+    """The address of the last review that asked for changes in exactly this material, or None.
+
+    An approval is never taken from there: whoever can push a workflow to the repository can post one under the name of BOT."""
+    found, page = None, 1
+    while True:
+        done = subprocess.run(['gh', 'api', 'repos/%s/pulls/%d/reviews?per_page=100&page=%d' % (os.environ['GITHUB_REPOSITORY'], number, page)],
+                              capture_output=True, text=True)
+        reviews = json.loads(done.stdout) if done.returncode == 0 else []
+        for review in reviews:
+            # its last line, because what comes before it may repeat words of the pull request
+            last = (review['body'] or '').rstrip().rsplit('\n', 1)[-1]
+            if last == '<!-- claude-review: changes %s -->' % digest and (review['user'] or {}).get('login') == BOT:
+                found = review['html_url']
+        if len(reviews) < 100:
+            return found
+        page += 1
 
 
 def prepare():
@@ -112,11 +141,13 @@ def prepare():
     if (git('rev-parse', '-q', '--verify', 'HEAD^2') or '').strip() != pull['head']['sha']:
         sys.exit('The checkout is not the trial merge of %s. Use actions/checkout with `fetch-depth: 2` and no `ref`. If it '
                  'does, a newer commit came in, and its own run reviews it.' % pull['head']['sha'])
-    parts = {'pull-request.md': '# %s\n\n%s\n' % (pull['title'], pull['body'] or '(no description)'),
+    # as it is now: the event still has the old description when a run is repeated. For GitHub a pull request is an issue too
+    description = issue(pull['number'])
+    parts = {'pull-request.md': description,
              'changes.diff': git('diff', '--no-ext-diff', '--no-color', '--unified=20', 'HEAD^1', 'HEAD')}
     if not parts['changes.diff']:
         sys.exit('The pull request changes nothing, or its changes could not be read.')
-    for number in CLOSES.findall(pull['body'] or ''):
+    for number in CLOSES.findall(description):
         parts['spec/issue-%s.md' % number] = issue(number)
     # from the base, so that a change cannot loosen its own review
     for path in (git('ls-tree', '-r', '-z', '--name-only', 'HEAD^1') or '').split('\0'):
@@ -124,6 +155,14 @@ def prepare():
                                ('spec', any(fnmatch.fnmatchcase(path, p.strip()) for p in os.environ['SPEC'].splitlines() if p.strip()))):
             if wanted:
                 parts['%s/%s' % (folder, path)] = git('show', 'HEAD^1:' + path) or ''
+    material = [BRIEF, os.environ.get('MODEL') or '', os.environ['EFFORT'], sorted(parts.items())]
+    digest = hashlib.sha256(json.dumps(material).encode()).hexdigest()
+    known = refused(pull['number'], digest)
+    if known:
+        output('verdict', 'changes')
+        sys.exit('::error title=Reviewed before::Claude has asked for changes in exactly this already: %s. Push a commit, or change the '
+                 'description and run the job again, to have it reviewed again.' % known)
+    output('digest', digest)
     # Take the rest out of sight, unless it has changes of its own. `git sparse-checkout disable` brings it back
     git('sparse-checkout', 'set', '--no-cone', '!/*')
     left = [f for f in git('ls-files', '-z').split('\0') if f and os.path.lexists(f)]
@@ -156,16 +195,15 @@ def attached():
                    'source': {'type': 'text', 'media_type': 'text/plain', 'data': text}}
 
 
-def events(body):
-    """The events of the Claude API's answer.  They come while it is being written, so a long one does not time out."""
-    request = urllib.request.Request(API, json.dumps(body).encode(), {
+@contextlib.contextmanager
+def claude(path, body):
+    """What the Claude API sends back for a request."""
+    request = urllib.request.Request(API + path, json.dumps(body).encode(), {
         'content-type': 'application/json', 'anthropic-version': '2026-10-21', 'x-api-key': os.environ['ANTHROPIC_API_KEY'].strip(),
         'anthropic-beta': 'server-side-fallback-2026-07-01'})
     try:
         with urllib.request.urlopen(request, timeout=180) as answer:  # nosec B310 - the address is always API, which is https
-            for line in answer:
-                if line.startswith(b'data:'):
-                    yield json.loads(line[5:])
+            yield answer
     except urllib.error.HTTPError as e:
         try:
             said = json.loads(e.read())['error']['message']
@@ -178,25 +216,45 @@ def events(body):
         raise NoAnswer('The connection to the Claude API failed: %s' % e, 20)
 
 
-def one_answer(body):
-    text = stop = None
-    for event in events(body):
-        kind = event['type']
-        if kind == 'message_start':
-            print('%s reads %s tokens.' % (event['message']['model'], event['message']['usage']['input_tokens']))
-        elif kind == 'content_block_start' and event['content_block']['type'] == 'text':
-            text = ''  # the last text is the answer
-        elif kind == 'content_block_delta' and event['delta']['type'] == 'text_delta':
-            text += event['delta']['text']
-        elif kind == 'message_delta':
-            stop = event['delta']['stop_reason']
-            print('It wrote %s tokens.' % event['usage']['output_tokens'])
-        elif kind == 'error':
-            raise NoAnswer(event['error']['message'], 20)
-        elif kind == 'message_stop':
-            break
-    else:
-        raise NoAnswer('The Claude API broke off its answer.', 20)
+def one_answer(body, limit, used):
+    """Ask once, with at most `limit` tokens to read and write.  Add what it took to `used`, also when nothing comes of it.
+
+    Only the end of an answer says how many tokens it has.  One that breaks off counts with as many as it was allowed."""
+    with claude('/count_tokens', {k: body[k] for k in ('model', 'system', 'messages')}) as counted:
+        size = json.load(counted)['input_tokens']
+    if limit - size < LEAST:
+        # without the numbers, which not everybody may see: see SHOW_USAGE
+        raise NoAnswer('Too few of the tokens that `max-tokens` allows are left for an answer. The change is too large, or attempts before took them.')
+    most, text, stop = min(limit - size, MOST), None, None
+    took = {'input_tokens': 0, 'output_tokens': 0}
+    try:
+        with claude('', {**body, 'stream': True, 'max_tokens': most}) as answer:
+            # in pieces, while it is being written, so that a long one does not time out
+            for event in (json.loads(line[5:]) for line in answer if line.startswith(b'data:')):
+                kind = event['type']
+                if kind == 'message_start':
+                    used['model'] = event['message']['model']
+                    took.update({k: event['message']['usage'].get(k) or 0 for k in took})
+                elif kind == 'content_block_start':
+                    took['output_tokens'] = most
+                    if event['content_block']['type'] == 'text':
+                        text = ''  # the last text is the answer
+                elif kind == 'content_block_delta' and event['delta']['type'] == 'text_delta':
+                    text += event['delta']['text']
+                elif kind == 'message_delta':
+                    stop = event['delta']['stop_reason']
+                    took.update({k: event['usage'].get(k) or took[k] for k in took})
+                elif kind == 'error':
+                    raise NoAnswer(event['error']['message'], 20)
+                elif kind == 'message_stop':
+                    break
+            else:
+                raise NoAnswer('The Claude API broke off its answer.', 20)
+    finally:
+        used.update({k: used[k] + took[k] for k in took})
+        read, written = PRICES.get(used['model']) or (None, None)  # another model may have answered the time before
+        used['cost_usd'] = None if read is None or used['cost_usd'] is None else round(
+            used['cost_usd'] + (took['input_tokens'] * read + took['output_tokens'] * written) / 1e6, 6)
     if stop != 'end_turn':
         # an answer that did not fit the wanted form can do so the next time
         raise NoAnswer('Claude stopped early: %s.' % stop, 0 if stop == 'schema_enforcement_failed' else None)
@@ -207,26 +265,31 @@ def one_answer(body):
 
 
 def ask():
-    body = {'model': os.environ.get('MODEL') or MODEL, 'max_tokens': 64000, 'stream': True,
-            'thinking': {'type': 'adaptive'}, 'output_config': {'effort': 'high', 'format': {'type': 'json_schema', 'schema': ANSWER}},
+    body = {'model': os.environ.get('MODEL') or MODEL, 'thinking': {'type': 'adaptive'},
+            'output_config': {'effort': os.environ['EFFORT'], 'format': {'type': 'json_schema', 'schema': ANSWER}},
             'fallbacks': 'default',  # a safety filter can stop a review of harmless security work: then another model may do it
             'system': BRIEF % 'attached',
             'messages': [{'role': 'user', 'content': [*attached(), {'type': 'text', 'text': 'Review this pull request.'}]}]}
-    for left in reversed(range(TRIES)):
-        try:
-            output('review', json.dumps(one_answer(body)))
-            return
-        except NoAnswer as e:
-            print(e)
-            if e.wait is None or not left:
-                output('reason', quiet(str(e))[:300])
-                sys.exit(1)
-            time.sleep(e.wait)
+    used = {'model': body['model'], 'paid_by': 'api', 'input_tokens': 0, 'output_tokens': 0, 'cost_usd': 0}
+    try:
+        for left in reversed(range(TRIES)):
+            try:
+                output('review', json.dumps(one_answer(body, int(os.environ['MAX_TOKENS']) - used['input_tokens'] - used['output_tokens'], used)))
+                return
+            except NoAnswer as e:
+                print(e)
+                if e.wait is None or not left:
+                    output('reason', quiet(str(e))[:300])
+                    sys.exit(1)
+                time.sleep(e.wait)
+    finally:
+        with open(USAGE, 'w', encoding='utf-8') as f:
+            json.dump(used, f)
 
 
 def quiet(text):
-    """Text on one line that notifies nobody: a zero-width space keeps GitHub from reading `@name` as a mention."""
-    return ' '.join(text.split()).replace('@', '@\u200b')
+    """Text on one line that notifies nobody and hides nothing: a zero-width space keeps GitHub from reading `@name` as a mention."""
+    return ' '.join(text.split()).replace('@', '@\u200b').replace('<!--', '<\u200b!--')
 
 
 def comment(verdict, review):
@@ -240,20 +303,57 @@ def comment(verdict, review):
     return '\n'.join(lines)
 
 
-def refusal():
-    """Why there is no answer, such as a key that is not valid, if that is known."""
-    if os.environ.get('REASON'):
-        return os.environ['REASON']
+def last_words():
+    """The last message in the log of Claude Code, which says how it ended and what it took."""
     try:
         with open(os.environ.get('LOG') or os.devnull, encoding='utf-8') as f:
-            last = [m for m in json.load(f) if m['type'] == 'result'][-1]
-        return quiet(last['result'])[:300] if last['is_error'] else None
-    except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
-        return None
+            return [m for m in json.load(f) if m['type'] == 'result'][-1]
+    except (OSError, ValueError, TypeError, KeyError, IndexError):
+        return {}
+
+
+def usage():
+    """What the review took, or None if that is not known."""
+    end = last_words()
+    if isinstance(end.get('usage'), dict):
+        took = {k: end['usage'].get(k) or 0 for k in ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens')}
+        return {'model': ', '.join(end.get('modelUsage') or ['Claude Code']), 'paid_by': 'subscription',
+                **{k: n for k, n in took.items() if n or not k.startswith('cache')}, 'cost_usd': end.get('total_cost_usd')}
+    if os.path.exists(USAGE):
+        with open(USAGE, encoding='utf-8') as f:
+            return json.load(f)
+    return None
+
+
+def bill(took):
+    """The same for people, on one line."""
+    said = '%s read %s tokens and wrote %s' % (took['model'], format(sum(n for k, n in took.items() if k.endswith('input_tokens')), ','),
+                                               format(took['output_tokens'], ','))
+    if took.get('cost_usd') is not None:
+        said += ', about $%.2f' % took['cost_usd'] + (' at the prices of the API, paid by a subscription' if took['paid_by'] == 'subscription' else '')
+    return said + '.'
+
+
+def report():
+    """Say what the review took, where the settings allow it, and return the lines that go into the posted review."""
+    took, show = usage(), os.environ['SHOW_USAGE']
+    if took is None:
+        return []
+    output('usage', json.dumps(took))
+    with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as f:
+        private = json.load(f)['repository']['private']
+    if show != 'always' and not (show == 'private' and private):
+        return []
+    print(bill(took))
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+            f.write(bill(took) + '\n')
+    return ['', bill(took), '', '<!-- claude-usage: %s -->' % json.dumps(took)]
 
 
 def publish():
     pull = pull_request()
+    costs = report()
     try:
         review = json.loads(os.environ.get('REVIEW') or 'null')
         approved = review['verdict'] == 'approve' and not [f for f in review['findings'] if f['severity'] == 'blocking']
@@ -261,9 +361,12 @@ def publish():
         text = comment(verdict, review)
     except (ValueError, TypeError, KeyError):
         output('verdict', 'changes')
+        end = last_words()
+        failed = quiet(str(end.get('result') or ''))[:300] if end.get('is_error') is True else None
         sys.exit('::error title=Not reviewed::The review gave no answer that can be used, so this does not count as approved. '
-                 'Run the job again once that is solved. The reason: %s' % (refusal() or 'see the log of the step before.'))
+                 'Run the job again once that is solved. The reason: %s' % (os.environ.get('REASON') or failed or 'see the log of the step before.'))
     print(text)
+    text = '\n'.join([text, *costs, '', '<!-- claude-review: %s %s -->' % (verdict, os.environ['DIGEST'])])
     output('verdict', verdict)
     done = subprocess.run(['gh', 'api', 'repos/%s/pulls/%d/reviews' % (os.environ['GITHUB_REPOSITORY'], pull['number']),
                            '-f', 'event=COMMENT', '-f', 'commit_id=' + pull['head']['sha'], '-f', 'body=' + text],

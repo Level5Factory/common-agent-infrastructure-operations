@@ -19,6 +19,9 @@ inputs:
   patience:
     description: How many seconds to wait for the other checks.
     default: "1200"
+  only-wait:
+    description: "`true` to merge nothing, and only to wait for the checks. The step then fails unless all of them pass and nothing else is in the way, so that no review follows."
+    default: "false"
   token:
     description: A token that may write contents and pull requests, and read checks, statuses and workflow runs.
     default: ${{ github.token }}
@@ -34,5 +37,6 @@ runs:
         MERGE_BY_HAND: ${{ inputs.by-hand }}
         MERGE_HOLD_LABEL: ${{ inputs.hold-label }}
         MERGE_PATIENCE: ${{ inputs.patience }}
+        MERGE_ONLY_WAIT: ${{ inputs.only-wait }}
         SCRIPT: ${{ github.action_path }}/merge.py
       run: python3 "$SCRIPT"

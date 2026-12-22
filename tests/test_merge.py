@@ -218,6 +218,13 @@ def test_it_waits_for_a_check_that_is_running(ready):
     assert ready(patience=600, pause=pause) is None and pauses == [5, 10, 20]
 
 
+def test_a_check_with_a_result_has_ended_even_if_github_calls_it_running(ready):
+    ready.set_up(checks=[OWN, {**check('test', 'failure'), 'status': 'in_progress'}])
+    assert 'did not pass: test' in ready()
+    ready.set_up(checks=[OWN, {**check('test'), 'status': 'in_progress'}])
+    assert ready() is None
+
+
 def test_but_not_for_ever(ready):
     ready.set_up(checks=[OWN, check('test', None)])
     pauses = []
@@ -232,10 +239,10 @@ def main(ready, monkeypatch, tmp_path, capsys):
         (tmp_path / 'event.json').write_text(json.dumps({'pull_request': PULL}))
         settings = {**dict(GITHUB_EVENT_PATH=tmp_path / 'event.json', GITHUB_REPOSITORY=REPO, GITHUB_RUN_ID=RUN, MERGE_METHOD='squash',
                            MERGE_CHECKS='\n'.join(ALL), MERGE_MAX_LINES='300', MERGE_BY_HAND='', MERGE_HOLD_LABEL='hold', MERGE_PATIENCE='0',
-                           GITHUB_STEP_SUMMARY=tmp_path / 'summary'), **settings}
+                           MERGE_ONLY_WAIT='false', GITHUB_STEP_SUMMARY=tmp_path / 'summary'), **settings}
         for name, value in settings.items():
             monkeypatch.setenv(name, str(value))
-        mg.main()
+        run.status = mg.main()
         assert (tmp_path / 'summary').read_text().strip() == capsys.readouterr().out.splitlines()[-1]
         return (tmp_path / 'summary').read_text()
     return run
@@ -243,6 +250,20 @@ def main(ready, monkeypatch, tmp_path, capsys):
 
 def test_it_says_that_it_merged(main):
     assert main() == 'Merged.\n'
+
+
+@pytest.mark.parametrize('state, said, status', [
+    ({}, 'Every check has passed.', 0),
+    ({'files': ['AGENTS.md'], 'pull': {**PULL, 'additions': 999}}, 'Every check has passed.', 0),  # a person merges it, and reads the review
+    ({'checks': [OWN, check('test', 'failure')]}, 'Not reviewed. These checks did not pass: test.', 1),
+    ({'needed': [check('all')]}, 'Not reviewed. Still waiting for scan', 1),
+    ({'pull': {**PULL, 'mergeable': False}}, 'Not reviewed. It conflicts with main.', 1),
+    ({'reviews': [review('CHANGES_REQUESTED')]}, 'Not reviewed. A reviewer asked for changes.', 1),
+])
+def test_it_can_wait_for_the_checks_alone_so_that_no_review_is_wasted(ready, main, state, said, status):
+    ready.set_up(**state)
+    assert said in main(MERGE_ONLY_WAIT='true', MERGE_CHECKS='\n'.join(ALL[3:]))  # not every kind has to be named for a review
+    assert main.status == status and not ready.merges()
 
 
 def test_the_method_can_be_set(ready, main):
@@ -255,7 +276,7 @@ def test_a_method_that_github_does_not_know_is_reported_at_once(ready, main):
 
 def test_when_github_refuses_the_log_says_why_and_the_job_does_not_fail(ready, main):
     ready.box.answer(AT + 'pulls/5/merge', 'down')
-    assert 'Left open. GitHub did not answer' in main()
+    assert 'Left open. GitHub did not answer' in main() and main.status == 0
 
 
 def test_each_line_is_one_pattern(ready, main):

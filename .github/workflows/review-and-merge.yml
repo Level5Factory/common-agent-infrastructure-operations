@@ -14,25 +14,42 @@ concurrency:
   group: review-and-merge-${{ github.event.pull_request.number }}${{ github.event.pull_request.draft && '-draft' || '' }}
   cancel-in-progress: true
 
+env:
+  CHECKS: |
+    build: build
+    types: types
+    tests: test
+    lint: lint
+    secrets: secrets
+    security: security
+
 jobs:
   review:
     # a pull request from a fork gets no secrets, so a person reviews it
     if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45 # 20 of them may go by before all checks have finished
     permissions:
       contents: read
       issues: read
       pull-requests: write
+      actions: read
+      checks: read
+      statuses: read
     outputs:
       verdict: ${{ steps.review.outputs.verdict }}
     steps:
+      # no review where a check has failed
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@e31c62e0d4f2bfa7c254693bb1c0e9fec08e871e
+        with:
+          only-wait: true
+          checks: ${{ env.CHECKS }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
       - id: review
-        uses: Level5Factory/common-agent-infrastructure-operations/actions/review@3874ae4d3f1da81dea1be10cdfbccf4146e05b01
+        uses: Level5Factory/common-agent-infrastructure-operations/actions/review@e31c62e0d4f2bfa7c254693bb1c0e9fec08e871e
         with:
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -50,13 +67,7 @@ jobs:
       checks: read
       statuses: read
     steps:
-      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@bcddcf61215f1fa354015de0abdb3b86039ad04e
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@e31c62e0d4f2bfa7c254693bb1c0e9fec08e871e
         with:
-          checks: |
-            build: build
-            types: types
-            tests: test
-            lint: lint
-            secrets: secrets
-            security: security
+          checks: ${{ env.CHECKS }}
           by-hand: actions/* # other repositories run them
