@@ -38,7 +38,7 @@ The answer is one line, always in the same order:
 ## How it decides
 
 1. It starts from the two levels of the step. Issues change them only at the steps under `[issues_at]`.
-2. One conversation works at the higher of the two. At a step under `replace`, the lead gets two conversations if thinking is harder than doing, unless both would have the same model and effort.
+2. One conversation works at the higher of the two. At a step under `replace`, the lead gets two conversations if thinking is harder than doing, unless the lead also decides there or both would have the same model and effort.
 3. Whoever decides something gets at least `decide_at_least`: the roles under `decide`, and a role that comes to a step only because something went wrong.
 4. After a failure with `raise`, the part that failed goes to the next level that has another model or effort. Whoever only judges the work is not raised.
 
@@ -57,14 +57,14 @@ It says which model does the work, and not whether the work may go on.
 | `[issues]` | none | Where the levels of issues are, if a file has them |
 | `[issues_at]` | none | Steps at which issues count. `replace`: the step does the issue itself, so the issue's levels take the place of its own. `raise`: a harder issue makes the thinking harder. `raise_by_both`: so does one that is hard to do, because it is hard to judge too |
 | `[after]` | none | What can go wrong. `raise = true` takes the next model, and `otherwise` says what to do if there is none. `decide` names roles that then decide. `{}` changes nothing. A name that isn't here is passed over, and the answer says so |
-| `[notes]` | none | Changes to these rules that you keep in words. A program can't apply them, so the answer only shows those for this step, for a part of it or for what it belongs to, such as `2` and `2.3` for the step `2.3.1`. It always shows those for a name under `every` |
+| `[notes]` | none | Changes to these rules that you keep in words, in a file that `from` and `keys` name. A program can't apply them, so the answer only shows those for this step, for a part of it or for what it belongs to, such as `2` and `2.3` for the step `2.3.1`. It always shows those for a name under `every` |
 | `[agents.VENDOR]` | none | The files that agents start from, see below |
 
-**Your rules can stay where they are.** Any table can take its content from another file, YAML, JSON or TOML: `from = "FILE#KEY.KEY"` is the part below these keys. For `steps`, `issues` and `notes`, `keys` says what that file calls the `id` and the rest, and each entry with that id counts, however deep it lies. What you write beside `from` is added to it or takes its place. Paths start at the top of your repository.
+**Your rules can stay where they are.** Any table can take its content from another file, YAML, JSON or TOML: `from = "FILE#KEY.KEY"` is the part below these keys. For `steps`, `issues` and `notes`, `keys` says what that file calls the `id` and the rest, and each entry with that id counts, however deep it lies. If one in a list lacks it, that is an error. What you write beside `from` is added to it or takes its place. Paths start at the top of your repository.
 
 ## Files for agents
 
-Some programs start an agent from a file that names its model. `models.py --agents` writes one for each level that has a model, from a template of yours, and `--agents --check` ends with 1 and names those that are out of date, for example in CI. It overwrites only files that it wrote itself.
+Some programs start an agent from a file that names its model. `models.py --agents` writes one for each level that has a model, from a template of yours, for one vendor or for all under `[agents]`. With `--check` it only names those that are out of date and ends with 1, for example in CI. It overwrites only files that it wrote itself.
 
 In the template, `{level}`, `{model}`, `{effort}`, `{vendor}`, `{agent}` (the name of the file) and `{mark}` are filled in. `{mark}` has to be there, because the tool knows its own files by it. A line with `{effort}` is left out if the level has none. The template can have any format, such as TOML for [Codex](https://developers.openai.com/codex/subagents). For [Claude Code](https://code.claude.com/docs/en/sub-agents), for example, with `files = ".claude/agents/level-{level}.md"`:
 

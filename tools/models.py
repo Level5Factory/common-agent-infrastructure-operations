@@ -21,10 +21,17 @@ import re
 import sys
 import tomllib
 
-KNOWN = {'parts', 'levels', 'models', 'steps', 'issues', 'issues_at', 'decide_at_least', 'without_model', 'after', 'notes', 'agents'}
 COUNT = ('replace', 'raise_by_both', 'raise')
-INSIDE = {'steps': {'levels', 'roles', 'decide'}, 'after': {'raise', 'otherwise', 'decide'}}
-MARK = 'Written by models.py. Change its settings or the template instead.'
+KNOWN = {  # all settings, `*` for a name of your own, and None where anything may stand
+    'parts': None, 'levels': None, 'decide_at_least': None, 'without_model': None,
+    'models': {'*': {'*': dict.fromkeys(('model', 'effort', 'vendor', 'above'))}},
+    'steps': {'*': dict.fromkeys(('levels', 'roles', 'decide'))},
+    'issues': {'*': {'levels': None}},
+    'issues_at': dict.fromkeys(COUNT),
+    'after': {'*': dict.fromkeys(('raise', 'otherwise', 'decide'))},
+    'notes': {'every': None, 'keys': {'id': None, 'text': None}},
+    'agents': {'*': dict.fromkeys(('files', 'template'))}}
+MARK = 'Written by models.py for the models of %s. Change its settings or the template instead.'
 
 
 class Wrong(Exception):
@@ -45,13 +52,24 @@ def read(path):
         try:
             import yaml
         except ImportError:
-            return json.loads(text)
+            try:
+                return json.loads(text)
+            except ValueError as e:
+                raise ValueError('without PyYAML it has to be JSON, and it is not: %s' % e) from e
         try:
             return yaml.load(text, getattr(yaml, 'CSafeLoader', yaml.SafeLoader))  # nosec B506 - both are safe, and the one in C is faster
         except yaml.YAMLError as e:
             raise ValueError(e) from e
     except ValueError as e:
         raise Wrong('%s: %s' % (path, e)) from e
+
+
+def unknown(value, known):
+    """The settings here that have no meaning.  What comes from other files may have more than we read."""
+    if known is None or not isinstance(value, dict):
+        return []
+    inner = {'from': None, 'keys': {'id': None, **known.get('*', known)}, **known}
+    return [name for key, one in value.items() for name in (unknown(one, inner.get(key, inner.get('*'))) if key in inner or '*' in inner else [key])]
 
 
 def fetched(place):
@@ -65,20 +83,23 @@ def fetched(place):
     return found
 
 
-def below(found, key):
-    """Each entry that has this key, however deep it lies."""
-    if isinstance(found, dict) and key in found:
-        return [found]
-    return [one for part in (found.values() if isinstance(found, dict) else found if isinstance(found, list) else ()) for one in below(part, key)]
+def below(found, key, place):
+    """Each entry that has this key, however deep it lies, also inside another one."""
+    parts = list(found.values()) if isinstance(found, dict) else found if isinstance(found, list) else []
+    each = [below(part, key, place) for part in parts]
+    if parts is found and any(isinstance(part, dict) and key in part for part in parts) and not all(each):
+        raise Wrong('%s: here `%s` is missing, and what stands beside it has one: %s' % (place, key, json.dumps(parts[each.index([])], default=str)[:80]))
+    return ([found] if isinstance(found, dict) and key in found else []) + sum(each, [])
 
 
 def listed(table):
     """The name of each entry in another file, and the entry with its keys as they are called here."""
-    found, keys = fetched(table['from']), {'id': 'id', **table['keys']}
+    place, keys = table['from'], {'id': 'id', **table['keys']}
+    found = fetched(place)
     for part in found if isinstance(found, list) else [found] if found else []:
-        if not below(part, keys['id']):
-            raise Wrong('%s holds something without `%s`' % (table['from'], keys['id']))
-    return [(str(one[keys['id']]), {**one, **{ours: one.get(theirs) for ours, theirs in keys.items()}}) for one in below(found, keys['id'])]
+        if not below(part, keys['id'], place):
+            raise Wrong('%s holds something without `%s`' % (place, keys['id']))
+    return [(str(one[keys['id']]), {**one, **{ours: one.get(theirs) for ours, theirs in keys.items()}}) for one in below(found, keys['id'], place)]
 
 
 def merged(one, other):
@@ -109,16 +130,16 @@ class Work:
 
     def __init__(self, path, vendor):
         self.path, self.raw = path, read(path)
+        for name in [*(name for name in self.raw if name not in KNOWN), *unknown(self.raw, KNOWN)]:
+            raise Wrong('%s: there is no setting `%s`' % (path, name))
         self.at = {how: names(steps) for how, steps in self.get('issues_at', {}).items()}
-        for unknown in [*set(self.raw) - KNOWN, *set(self.at) - set(COUNT), *(
-                key for table, known in INSIDE.items() for name, one in self.raw.get(table, {}).items() if name not in ('from', 'keys') for key in set(one) - known)]:
-            raise Wrong('%s: there is no setting `%s`' % (path, unknown))
         self.parts, self.after = self.get('parts', ['think', 'do']), self.get('after', {})
-        maps = self.get('models', {})
+        maps, files = self.get('models', {}), self.get('agents', {})
         self.vendor = vendor or next(iter(maps), None)
-        if self.vendor not in maps:
-            raise Wrong('%s has no models of %s. Put a model for each level under [models.VENDOR]' % (path, self.vendor or 'any vendor'))
-        self.models, self.files = maps[self.vendor], self.get('agents', {}).get(self.vendor)
+        for name in [self.vendor, *files]:
+            if name not in maps:
+                raise Wrong('%s has no models of %s. Put a model for each level under [models.VENDOR]' % (path, name or 'any vendor'))
+        self.models, self.files, self.filed = maps[self.vendor], files.get(self.vendor), list(files)
         base = list(self.get('levels'))
         added = [name for name in self.models if name not in base]
         self.levels = [name for level in base for name in [level, *(one for one in added if self.models[one].get('above') == level)]]
@@ -225,6 +246,8 @@ class Work:
     def notes(self, step):
         """What the project decided in words, where that can touch this step.  A program cannot apply it, so it is only shown."""
         table = self.raw.get('notes')
+        if table and not {'from', 'keys'} <= set(table):
+            raise Wrong('%s: [notes] needs both `from` and `keys`' % self.path)
         for about, one in listed(table) if table else ():
             if any((a + '.').startswith(b + '.') for a, b in [(step, about), (about, step), *((about, every) for every in names(table.get('every')))]):
                 yield 'not taken into account, %s: %s' % (about, one.get('text'))
@@ -242,9 +265,9 @@ class Work:
             template = f.read()
         if '{mark}' not in template:
             raise Wrong('%s has no {mark}, by which the files are known again' % self.files['template'])
-        wanted, held = {}, {}
+        wanted, held, mark = {}, {}, MARK % self.vendor
         for level in filter(self.models.get, self.levels):
-            has = {**self.does(level), 'level': level, 'mark': MARK}
+            has = {**self.does(level), 'level': level, 'mark': mark}
             path = self.agent(level)[0]
             if path in wanted:
                 raise Wrong('Two levels have the file %s' % path)
@@ -255,11 +278,11 @@ class Work:
             if os.path.exists(path):
                 with open(path, encoding='utf-8', errors='replace') as f:
                     held[path] = f.read()
-        foreign = [path for path in wanted if MARK not in held.get(path, MARK)]
+        foreign = [path for path in wanted if mark not in held.get(path, mark)]
         if foreign:
             raise Wrong('Somebody else wrote %s. Move it first' % ', '.join(foreign))
         old = [path for path in wanted if held.get(path) != wanted[path]]
-        left = [path for path in held if path not in wanted and MARK in held[path]]
+        left = [path for path in held if path not in wanted and mark in held[path]]
         for path in [] if check else old:
             os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
             with open(path, 'w', encoding='utf-8', newline='\n') as f:
@@ -277,7 +300,7 @@ def main(argv=None):
     parser.add_argument('--after', default='', help='what went wrong before, by its name under [after]')
     parser.add_argument('--failed', default='', help='which part of the work that was')
     parser.add_argument('--decides', action='store_true', help='the role decides something here that the settings do not say')
-    parser.add_argument('--vendor', help='whose models; unless set, the first one under [models]')
+    parser.add_argument('--vendor', help='whose models; unless set, the first one under [models], and with --agents all under [agents]')
     parser.add_argument('--agents', action='store_true')
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--settings', default='models.toml')
@@ -287,7 +310,7 @@ def main(argv=None):
     try:
         work = Work(args.settings, args.vendor)
         if args.agents:
-            return work.agents(args.check)
+            return max(Work(args.settings, one).agents(args.check) for one in ([args.vendor] if args.vendor else work.filed or [None]))
         if args.failed not in ('', *work.parts):
             raise Wrong('--failed is %s or %s' % tuple(work.parts))
         try:
