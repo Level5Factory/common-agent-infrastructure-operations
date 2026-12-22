@@ -5,7 +5,8 @@ import os
 import tomllib
 
 import pytest
-from conftest import load
+import yaml
+from conftest import ROOT, load
 
 fm = load('tools/formats.py')
 OLD = '''# A comment
@@ -69,6 +70,15 @@ def test_the_file_here_names_what_the_tools_need():
     assert list(entries) == ['openwiki', 'okf', 'ai-xf'] and entries['openwiki']['before']
     for entry in entries.values():
         assert fm.number(entry) and ('validator' not in entry or len(entry['sha256']) == 64 and len(entry['validator'].split('/')[2]) == 40)
+
+
+def test_the_weekly_workflow_proposes_only_from_the_default_branch_and_only_what_was_tried():
+    with open(ROOT + '/.github/workflows/formats.yml', encoding='utf-8') as f:
+        jobs = yaml.safe_load(f)['jobs']
+    assert jobs['propose']['if'] == ("needs.try.outputs.news != '' && "
+                                     "(github.event_name == 'schedule' || github.ref_name == github.event.repository.default_branch)")
+    script = jobs['propose']['steps'][-1]['run']
+    assert script.index('"$TRIED" ]') < script.index('git push') and 'permissions' not in jobs['try']
 
 
 def test_an_address_that_does_not_answer_is_named(monkeypatch):

@@ -78,7 +78,7 @@ class OpenWiki:
                 return answer['result']
         raise Failed('OpenWiki ended without an answer. It needs Node.js 22.22 or later.')
 
-    def call(self, tool, **arguments):
+    def call(self, tool, arguments):
         result = self.ask('tools/call', {'name': 'openwiki_' + tool, 'arguments': arguments})
         text = '\n'.join(part.get('text', '') for part in result.get('content', []))
         if result.get('isError'):
@@ -137,17 +137,23 @@ def write(path, text):
 
 
 def put_back(note):
-    """Give the files that a level changed what they held before.  One that is neither as it was nor as the level left it stays:
-    somebody has changed it since, or a write was cut off.  What it held is then kept beside the note."""
+    """Give the files that a level changed what they held before.
+
+    One of OpenWiki's settings that is neither as it was nor as the level left it stays: somebody has changed it since, or a write
+    was cut off.  What it held before is then kept beside the note.  A file for agents that somebody has changed since just stays."""
     for path, (before, ours) in json.loads(content(note) or '{}').items():
         now = content(path)
         if now is not None and (now == ours or path not in (CONFIG, IGNORE) and
                                 SECTION.sub('', now).strip() == SECTION.sub('', before or '').strip()):
             write(path, before)
         elif now != before and ours is not None:
-            kept = '%s.%s' % (note, path.lstrip('.'))
-            write(kept, before or '')
-            print('wiki.py: %s was not put back, because it has changed since. What it held before is in %s.' % (path, kept), file=sys.stderr)
+            said = 'There was no such file before.'
+            if before is not None:
+                handle, kept = tempfile.mkstemp('-' + path.lstrip('.'), 'wiki-kept-', os.path.dirname(note))  # a new name each time
+                os.close(handle)
+                write(kept, before)
+                said = 'What it held before is in %s.' % kept
+            print('wiki.py: %s was not put back, because it has changed since. %s' % (path, said), file=sys.stderr)
     write(note, None)
 
 
@@ -201,7 +207,7 @@ def give_id(page, wiki):
         text = f.read()
     top, now = settings(text), id_of(text)
     if top is None:
-        return
+        raise Failed('%s does not start with settings between two lines that hold only `---`.' % page)
     name = id_of(git('show', 'HEAD:' + page)) or now or slug(os.path.relpath(page, wiki)[:-len('.md')])
     taken = [path for path in glob.glob(glob.escape(wiki) + '/**/*.md', recursive=True)
              if os.path.normpath(path) != os.path.normpath(page) and id_of(content(path) or '') == name]
@@ -264,7 +270,7 @@ def read(path):
                 found = yaml.safe_load(text)
             except yaml.YAMLError as e:
                 raise Failed('%s: %s' % (path, e)) from e
-        found = json.loads(json.dumps(found, default=str))  # YAML knows dates and names that are numbers, and OpenWiki only text
+        found = json.loads(json.dumps(found, default=str))  # JSON has no dates and no numbers for names, so they become text
     except (OSError, ImportError, ValueError, TypeError) as e:
         raise Failed('%s: %s' % (path, e)) from e
     if not isinstance(found, dict):
@@ -294,7 +300,7 @@ def begin(server, mode, level):
         raise Failed('%s/ is not empty, and init would delete what is in it. Use `begin update`, or move it away.' % wiki)
     had = os.path.exists(WORKFLOW)
     try:
-        return server.call('begin', root=os.getcwd(), mode=mode)
+        return server.call('begin', {'root': os.getcwd(), 'mode': mode})
     finally:
         if not had and os.path.exists(WORKFLOW):  # it would run a model on a schedule, with a key of its own
             os.remove(WORKFLOW)
@@ -314,11 +320,11 @@ def run(server, command, args, level):
         raise Failed('No run is open here. Start one with `begin`.')
     run_id = begin(server, 'update', level)['runId']
     if command == 'plan':
-        return server.call('submit_plan', **{**read(args[0]), 'runId': run_id})
+        return server.call('submit_plan', {**read(args[0]), 'runId': run_id})
     if command == 'finish':
-        answer = server.call('finish', runId=run_id)
+        answer = server.call('finish', {'runId': run_id})
         return {**answer, **write_manifest(wiki, level)}
-    answer = server.call('next_page', runId=run_id)
+    answer = server.call('next_page', {'runId': run_id})
     if command == 'submit':
         if 'job' not in answer:
             raise Failed('Every page is handed in. Complete the run with `finish`.')
@@ -326,7 +332,7 @@ def run(server, command, args, level):
         if not os.path.isfile(page):
             raise Failed('%s is not written yet.' % page)
         give_id(page, wiki)
-        answer = server.call('submit_page', **{**read(args[0]), 'runId': run_id, 'jobId': answer['job']['id']})
+        answer = server.call('submit_page', {**read(args[0]), 'runId': run_id, 'jobId': answer['job']['id']})
     return answer
 
 

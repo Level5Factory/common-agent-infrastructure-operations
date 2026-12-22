@@ -74,7 +74,7 @@ def test_a_run_from_its_start_to_its_end(wiki):
     assert wiki('plan', '-', given={'pages': [1]}) == {'pages': [1], 'tool': 'submit_plan'}
     assert wiki('next')['job']['path'] == '/' + PAGE
     wiki.box.write(PAGE, TEXT)
-    assert wiki('submit', '-', given={'claims': [2]}) == {'jobId': 'j', 'claims': [2], 'tool': 'submit_page'}
+    assert wiki('submit', '-', given={'claims': [2], 'jobId': 'mine'}) == {'jobId': 'j', 'claims': [2], 'tool': 'submit_page'}
     assert (wiki.box.clone / PAGE).read_text() == TEXT.replace('type', 'id: parts-big-engine\ntype', 1)
     with pytest.raises(SystemExit, match='finish'):
         wiki('submit', '-', given={})
@@ -222,14 +222,16 @@ def test_what_a_level_changed_is_put_back_even_if_the_command_was_killed(wiki, h
 
 def test_what_somebody_wrote_after_the_command_was_killed_stays(wiki, capsys):
     wiki.box.commit(**OWN)
-    note = {'.openwiki.json': ('before', 'ours'), 'AGENTS.md': ('Rules.\n', None), 'CLAUDE.md': ('Gone.\n', None)}
-    wiki.box.write('.git/wiki-level.json', json.dumps(note))
     wiki.box.write('AGENTS.md', 'Rules.\nMore.\n')
-    with pytest.raises(SystemExit, match='No run is open'):
-        wiki('next')
+    for before in ('first', 'second', None):
+        note = {'.openwiki.json': (before, 'ours'), 'AGENTS.md': ('Rules.\n', None), 'CLAUDE.md': ('Gone.\n', None)}
+        wiki.box.write('.git/wiki-level.json', json.dumps(note))
+        with pytest.raises(SystemExit, match='No run is open'):
+            wiki('next')
     assert wiki.box.sh('git', 'status', '--short') == 'M AGENTS.md' and not os.path.exists('.git/wiki-level.json')
-    assert '.openwiki.json was not put back' in capsys.readouterr().err
-    assert (wiki.box.clone / '.git/wiki-level.json.openwiki.json').read_text() == 'before'
+    said = capsys.readouterr().err
+    assert said.count('.openwiki.json was not put back') == 3 and said.count('There was no such file') == 1
+    assert sorted(kept.read_text() for kept in (wiki.box.clone / '.git').glob('wiki-kept-*-openwiki.json')) == ['first', 'second']
 
 
 def test_two_commands_never_work_at_once(wiki):
@@ -248,8 +250,8 @@ def test_what_is_handed_in_may_be_yaml(wiki, monkeypatch):
         (wiki.box.tmp / 'plan.yaml').write_bytes(text)
         with pytest.raises(SystemExit, match='plan.yaml'):
             wiki('plan', '../plan.yaml')
-    wiki.box.write('../plan.yaml', 'pages: [{title: 2030-01-01, 1: true}]\nrunId: mine\n')
-    assert wiki('plan', '../plan.yaml') == {'pages': [{'title': '2030-01-01', '1': True}], 'tool': 'submit_plan'}
+    wiki.box.write('../plan.yaml', 'pages: [{title: 2030-01-01, 1: true}]\nrunId: mine\nself: 1\n')
+    assert wiki('plan', '../plan.yaml') == {'pages': [{'title': '2030-01-01', '1': True}], 'self': 1, 'tool': 'submit_plan'}
     wiki.box.write('../plan.yaml', 'pages: []')
     monkeypatch.setitem(sys.modules, 'yaml', None)
     with pytest.raises(SystemExit, match='yaml'):
@@ -263,6 +265,9 @@ def test_what_goes_wrong_is_said_in_one_line(wiki, tmp_path, monkeypatch):
             wiki(*args)
     wiki('begin')
     with pytest.raises(SystemExit, match='not written yet'):
+        wiki('submit', '-', given={})
+    wiki.box.write(PAGE, TEXT.replace('---\n\n', '--- \n\n'))
+    with pytest.raises(SystemExit, match='does not start with settings'):
         wiki('submit', '-', given={})
     with pytest.raises(SystemExit, match='nowhere.json'):
         wiki('plan', 'nowhere.json')
