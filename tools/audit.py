@@ -7,6 +7,7 @@ Reads each repository through gh and changes nothing.  Exits with 1 when there a
 repository or the settings could not be read.  Python 3.11 or later and gh.  See docs/audit.md.
 """
 import datetime as dt
+import fnmatch
 import json
 import subprocess
 import sys
@@ -16,8 +17,8 @@ import urllib.parse
 DEFAULTS = {
     'default_branch': 'main',
     'stale_days': 14,
-    'public_files': ['README.md', 'LICENSE-MIT', 'LICENSE-APACHE'],
-    'private_files': ['README.md', 'LICENSE'],
+    'public_files': ['README.md', 'LICENSE* or LICENCE* or COPYING* or UNLICENSE*'],
+    'private_files': ['README.md'],
 }
 
 
@@ -48,6 +49,11 @@ def age(stamp, now):
     return (now - dt.datetime.fromisoformat(stamp.replace('Z', '+00:00'))).days
 
 
+def has(names, wanted):
+    """Whether one of the files is what a setting such as `LICENSE* or COPYING*` asks for."""
+    return any(fnmatch.fnmatchcase(name.lower(), one.strip().lower()) for one in wanted.split(' or ') for name in names)
+
+
 def audit(full_name, settings, get=gh, now=None):
     """The findings for one repository, as (kind, text) pairs."""
     now = now or dt.datetime.now(dt.timezone.utc)
@@ -67,10 +73,10 @@ def audit(full_name, settings, get=gh, now=None):
         out.append(('default-branch', 'has %s as its default branch, not %s' % (default, wanted)))
 
     ref, at = branch['name'], quoted(branch['name'])
-    names = {f['path'] for f in (get('%s/git/trees/%s' % (base, at)) or {}).get('tree', [])}
+    names = {f['path'] for f in (get('%s/git/trees/%s' % (base, at)) or {}).get('tree', []) if f['type'] == 'blob'}
     private = repo.get('private', True)
     for name in settings['private_files' if private else 'public_files']:
-        if name not in names:
+        if not has(names, name):
             out.append(('file', 'has no %s on %s' % (name, ref)))
 
     rules = get('%s/rules/branches/%s' % (base, at))

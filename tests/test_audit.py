@@ -16,7 +16,7 @@ HEALTHY = {
                                   'secret_scanning_push_protection': {'status': 'enabled'}},
     },
     BASE + '/branches/main': {'name': 'main', 'protected': False},
-    BASE + '/git/trees/main': {'tree': [{'path': p} for p in ('README.md', 'LICENSE-MIT', 'LICENSE-APACHE')]},
+    BASE + '/git/trees/main': {'tree': [{'path': p, 'type': 'blob'} for p in ('README.md', 'LICENSE')]},
     BASE + '/rules/branches/main': [{'type': 'deletion'}, {'type': 'non_fast_forward'}],
     BASE + '/private-vulnerability-reporting': {'enabled': True},
     BASE + '/actions/runs?branch=main&status=completed&per_page=100': {'workflow_runs': [
@@ -49,7 +49,7 @@ def test_another_default_branch_is_named_and_main_is_still_the_one_checked(world
 def test_without_the_wanted_branch_the_default_one_is_checked(world):
     world[BASE]['default_branch'] = 'trunk'
     world[BASE + '/branches/trunk'] = {**world.pop(BASE + '/branches/main'), 'name': 'trunk'}
-    assert kinds(world) == ['default-branch', 'file', 'file', 'file']
+    assert kinds(world) == ['default-branch', 'file', 'file']
 
 
 def test_a_branch_whose_name_has_signs_of_an_address(world):
@@ -67,10 +67,37 @@ def test_a_missing_licence_and_description(world):
     assert kinds(world) == ['description', 'file']
 
 
-def test_a_private_repository_needs_its_notice_and_no_public_settings(world):
+def files(*names, kind='blob'):
+    return {'tree': [{'path': n, 'type': kind} for n in names]}
+
+
+@pytest.mark.parametrize('name', ['LICENSE', 'LICENSE-MIT', 'license.md', 'LICENCE.txt', 'COPYING', 'UNLICENSE'])
+def test_any_licence_file_will_do(world, name):
+    world[BASE + '/git/trees/main'] = files('README.md', name)
+    assert kinds(world) == []
+
+
+@pytest.mark.parametrize('tree', [files('NOTICE'), files('LICENSE', kind='tree'), files('MY-LICENSE')])
+def test_what_is_no_licence_file(world, tree):
+    world[BASE + '/git/trees/main']['tree'] = files('README.md')['tree'] + tree['tree']
+    assert kinds(world) == ['file']
+
+
+def test_a_private_repository_needs_no_licence_and_no_public_settings(world):
     world[BASE].update(private=True, security_and_analysis=None)
     world[BASE + '/private-vulnerability-reporting'] = None
+    world[BASE + '/git/trees/main'] = files('README.md')
+    assert kinds(world) == []
+    world[BASE + '/git/trees/main'] = files('LICENSE')
     assert kinds(world) == ['file']
+
+
+@pytest.mark.parametrize('private, lacks', [(False, ['LICENSE-MIT', 'LICENSE-APACHE']), (True, ['NOTICE'])])
+def test_an_organization_can_name_its_own_files(world, private, lacks):
+    settings = {**audit.DEFAULTS, 'public_files': ['LICENSE-MIT', 'LICENSE-APACHE'], 'private_files': ['NOTICE']}
+    world[BASE]['private'] = private
+    found = audit.audit('acme/widgets', settings, world.get, NOW)
+    assert found == [('file', 'has no %s on main' % name) for name in lacks]
 
 
 @pytest.mark.parametrize('rules, older, findings', [
