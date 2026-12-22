@@ -122,7 +122,7 @@ def test_the_form_for_a_tool_and_the_guide_to_it_fit_together():
 
 
 def test_no_file_names_another_repository_of_the_same_owner():
-    files = subprocess.run(['git', '-C', ROOT, 'ls-files', '-z'], capture_output=True, check=True, text=True).stdout.split('\0')
+    files = subprocess.run(['git', '-C', ROOT, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], capture_output=True, check=True, text=True).stdout.split('\0')
     named = set()
     for file in files:  # of any kind, but not the tests, which hold invented names
         if os.path.isfile(os.path.join(ROOT, file)) and not file.startswith('tests/'):

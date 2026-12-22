@@ -57,7 +57,7 @@ prepare = "npm ci && npm pack"
 assets = ["*.tgz"]
 ```
 
-`[hooks]` adds your own steps. `check` runs after the checks of a pull request, with `RELEASE_BASE` set. `publish` runs on the default branch before the releases. The releases themselves are made with `gh`, so the example leaves no credentials for git behind. If your `publish` hook runs `git push`, take `persist-credentials: false` out of the `publish` job.
+`[hooks]` adds your own steps. `check` runs after the checks of a pull request, with `RELEASE_BASE` set to the branch that it goes into, such as `origin/main`. `publish` runs on the default branch before the releases. The releases themselves are made with `gh`, so the example leaves no credentials for git behind. If your `publish` hook runs `git push`, take `persist-credentials: false` out of the `publish` job.
 
 ## What a pull request is refused for
 

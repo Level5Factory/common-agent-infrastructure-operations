@@ -46,7 +46,7 @@ Each review starts afresh, and its brief is to find the reason why the change mu
 
 - **The change**, with 20 lines around each part of it.
 - **The spec:** the title and description, the issues that the description closes (`Closes #12`), and the files that you name under `spec`.
-- **The rules:** every `AGENTS.md`, `CLAUDE.md` and `REVIEW.md`. Put what only a review needs in `REVIEW.md`, such as "Every change to the parser needs a test". If you keep rules in another file, name it under `rules`. That goes for a guide that a tool cuts into prompts too. Name only the guide, or the reviewer reads everything twice. The reviewer is told to take care with a change to a file that you name there. If only a person may merge such a change, name the file under `by-hand` too.
+- **The rules:** every `AGENTS.md`, `CLAUDE.md` and `REVIEW.md`. Put what only a review needs in `REVIEW.md`, such as "Every change to the parser needs a test". If you keep rules in another file, name it under `rules`. If a tool makes other files for agents out of a guide, name only the guide, or the reviewer reads the same text twice. The reviewer is told to take care with a change to a file that you name there. If only a person may merge such a change, name the file under `by-hand` too.
 
 A change that moves a submodule, an action or a reusable workflow to another commit shows only the number of that commit, so the reviewer refuses it. Name the repository under `trusted` if its default branch is reviewed already. The reviewer is then told when the commit is on that branch, and what lies between the old and the new one. It also accepts a call that follows that branch. Do not name a private repository there in a public one, because the titles of its commits can show up in the review.
 
@@ -82,7 +82,7 @@ Set these under `with:` in the workflow.
 
 ## Moving from a version before commit `b5f99cf` of 22 December 2026
 
-Three defaults of `merge` are no longer the same, so look at your workflow when you raise its pin:
+This is only for those who used `merge` before that commit. Three of its defaults are no longer the same, so look at your workflow when you raise its pin:
 
 - `by-hand` used to add to the usual files. Now it takes their place. If you name files of your own, put `default` on a line above them, or changes to workflows, lockfiles and rules for agents no longer wait for a person. The job says so for as long as you have neither `default` nor `none` there.
 - `max-lines` was `300`, and now there is no limit unless you set one.
