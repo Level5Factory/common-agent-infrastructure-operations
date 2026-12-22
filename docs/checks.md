@@ -36,3 +36,9 @@ Each tool also reads its own settings from your repository. ruff uses its standa
 A workflow has to name every action and workflow of somebody else by commit. One that belongs to the same owner as your repository may be named by branch, so that your repositories can follow [your organization's layer](organization-layer.md). A `zizmor.yml` of your own replaces this rule.
 
 Only Python code gets types, tests and a security scan so far. For another language, add jobs of your own.
+
+## GitHub's own code scanning
+
+In a public repository, also turn on GitHub's [code scanning](https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning). It is free there and needs no file. It follows data through the code, so it finds faults that `security` cannot see, and it knows more languages. Somebody who administers the repository does it once, in its settings: **Advanced Security**, **CodeQL analysis**, **Set up**, **Default** ([GitHub's guide](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configure-code-scanning)).
+
+From then on it scans every pull request into the default branch. Its check [fails](https://docs.github.com/en/code-security/how-tos/manage-security-alerts/manage-code-scanning-alerts/triage-alerts-in-pull-requests) if the change brings a finding of the severity error, critical or high, and like every check that fails, that stops [the merge](review-and-merge.md). You need not name it under `checks`. Milder findings are shown on the pull request and stop nothing. If a finding is wrong, somebody who may write to the repository dismisses it there and says why.
