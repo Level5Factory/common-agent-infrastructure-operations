@@ -114,11 +114,23 @@ def secrets(files):
             [tool, 'git', '--no-banner', '--redact', '.'], [tool, 'dir', '--no-banner', '--redact', '.']]
 
 
+def own_branches():
+    """Settings for zizmor under which a workflow may call another repository of the same owner by branch or tag, and must name
+    everybody else's by commit.  Nothing where the repository has settings of its own."""
+    owner = os.environ.get('GITHUB_REPOSITORY_OWNER')
+    if not owner or any(os.path.isfile(folder + name) for folder in ('', '.github/') for name in ('zizmor.yml', 'zizmor.yaml')):
+        return []
+    path = os.path.join(tempfile.mkdtemp(), 'zizmor.yml')
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump({'rules': {'unpinned-uses': {'config': {'policies': {owner + '/*': 'ref-pin', '*': 'hash-pin'}}}}}, f)
+    return ['--config', path]
+
+
 def security(files):
     python = ending(files, '.py')
     flows = workflows(files) + [f for f in files if os.path.basename(f) in ('action.yml', 'action.yaml')]
     return ([[*PYTHON, 'bandit', '-q', '-ll', *python]] if python else []) + (
-        [['zizmor', '--offline', '--min-severity', 'medium', *flows]] if flows else [])
+        [['zizmor', '--offline', '--min-severity', 'medium', *own_branches(), *flows]] if flows else [])
 
 
 KINDS = {f.__name__: f for f in (build, types, tests, lint, secrets, security)}
