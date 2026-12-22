@@ -37,7 +37,10 @@ def events(answer):
     """The parts of an answer that comes while it is being written, so that a long one does not time out."""
     for line in answer:
         if line.startswith(b'data:') and line[5:].strip() != b'[DONE]':
-            yield json.loads(line[5:])
+            try:
+                yield json.loads(line[5:])
+            except ValueError:
+                raise NoAnswer('The answer broke off in the middle of a line.', 20)
 
 
 def cost(used, read, written, cached=None):

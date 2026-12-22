@@ -44,10 +44,17 @@ def cases(path, only):
     return found
 
 
+def before(commit, main):
+    """Where the work on the commit began.  If a merge has brought the commit itself into `main`, that is before this merge."""
+    later = set((review.git('rev-list', '--ancestry-path', '%s..%s' % (commit, main)) or '').split())
+    line = [one for one in (review.git('rev-list', '--first-parent', '%s..%s' % (commit, main)) or '').split() if one in later]
+    return (review.git('merge-base', line[-1] + '^1' if line else main, commit) or '').strip()
+
+
 def reviewed(who, case, branch):
     """What the model answers about a change as it was then, and what that took."""
     review.git('fetch', '-q', '--no-tags', 'origin', case['commit'])
-    base = (review.git('merge-base', 'origin/' + branch, case['commit']) or '').strip()
+    base = before(case['commit'], 'origin/' + branch)
     if not base:
         raise asking.NoAnswer('The commit %s is not there any more, or has nothing to do with `%s`.' % (case['commit'], branch))
     limit = int(os.environ['MAX_TOKENS'])
@@ -84,8 +91,8 @@ def main():
         try:
             answer, used = reviewed(who, case, repo['default_branch'])
             answers += 1
-        except (asking.NoAnswer, hosting.Failed, SystemExit) as e:  # the last one if the change is empty
-            answer = e
+        except (Exception, SystemExit) as e:  # whatever it is, the others still get their turn.  An empty change gives a SystemExit
+            answer = e if str(e) else type(e).__name__
         print('\n'.join(shown(case, answer, used, time.monotonic() - begun, not repo['private'])), flush=True)
     print('\n%d of %d changes got an answer.' % (answers, len(wanted)))
     return 0 if answers else 1

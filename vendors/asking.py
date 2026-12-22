@@ -20,7 +20,8 @@ asks once and returns the text of the answer.  It reads the key from API_KEY, an
 - calls `begun` when the answer begins: from then on, another question finds in a cache what this one put there.
 
 It can hand the files to a model as they are, or put them into a folder for an agent.  If it cannot count what there is to read, it
-takes a guess that is rather too high.  Under LACKS it names what its vendor has nothing for, out of WITHOUT below.
+takes a guess that is rather too high.  Under LACKS it names what its vendor has nothing for, out of WITHOUT below, and
+under EFFORTS the levels that it knows, if not all of those below.
 
 What it gets can be private.  So its first lines say whether the vendor trains on what it gets, or lets people read it, and where the vendor says
 so.  Only if it surely does neither, the file has PRIVATE = True.  All others are only asked about public repositories.  What several vendors have
@@ -39,6 +40,7 @@ WITHOUT = {  # what a vendor may lack, and what happens then. Nothing here may w
     'form': 'It is told in words how to answer, and the answer is checked here as always.',
     'effort': 'It thinks as hard as it usually does.',
     'same': 'It reads all files anew for each question.'}
+EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 KINDS = {'object': dict, 'array': list, 'string': str, 'integer': int, 'boolean': bool}
 
 
@@ -98,6 +100,12 @@ def fitting(who, asked):
         print('This vendor has nothing for `%s`. %s' % (name, WITHOUT[name]))
     if 'form' in lacks:
         asked = {**asked, 'brief': '%s\n\nAnswer with nothing but JSON of this form, a JSON Schema:\n%s' % (asked['brief'], json.dumps(asked['form']))}
+    levels = getattr(who, 'EFFORTS', None)
+    if levels and asked['effort'] in EFFORTS:
+        fits = [level for level in EFFORTS[:EFFORTS.index(asked['effort']) + 1] if level in levels] or levels
+        if fits[-1] != asked['effort']:
+            print('This vendor has no effort `%s`, so it gets `%s`.' % (asked['effort'], fits[-1]))
+        asked = {**asked, 'effort': fits[-1]}
     return {name: one for name, one in asked.items() if name not in lacks}
 
 

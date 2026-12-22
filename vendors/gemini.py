@@ -10,6 +10,7 @@ from shared import chat
 NAME = 'the Gemini API'
 API = 'https://generativelanguage.googleapis.com/v1beta/openai'
 MODEL = 'gemini-4-hydrogen'
+EFFORTS = ('low', 'medium', 'high')
 # Dollars for a million tokens, read, written and read from the cache, at the paid tier: https://ai.google.dev/gemini-api/docs/pricing on 2026-12-22
 PRICES = {'gemini-4-hydrogen': (1.5, 7.5, .075), 'gemini-helium': (1.5, 7.5, .075)}
 

@@ -74,6 +74,11 @@ def for_a_person(name, patterns):
     return any(fnmatch.fnmatchcase('/'.join(parts[i:]), pattern.lower()) for i in range(len(parts)) for pattern in patterns)
 
 
+def held(files, patterns):
+    """The names in a change that these patterns match, those from before a move too."""
+    return {name for f in files for name in (f['filename'], f.get('previous_filename')) if name and for_a_person(name, patterns)}
+
+
 def in_the_way(repo, number, commit, base, hold):
     """Raise Leave if the pull request can go no further as it is, not even to a person, and return it otherwise."""
     pull = ask('repos/%s/pulls/%d' % (repo, number))
@@ -107,7 +112,7 @@ def objections(repo, number, commit, base, max_lines, by_hand, hold):
     files = every('repos/%s/pulls/%d/files' % (repo, number))
     if by_hand and len(files) >= 3000:
         why.append('It changes so many files that not all are listed, so a person merges it.')
-    names = {name for f in files for name in (f['filename'], f.get('previous_filename')) if name and for_a_person(name, by_hand)}
+    names = held(files, by_hand)
     if names:
         why.append('It changes %s, so a person merges it.' % ', '.join(sorted(names)))
     if why:
@@ -254,7 +259,7 @@ def merge(repo, number, commit, base, run, method, checks, max_lines, by_hand, h
 
 def tell(repo, number):
     """Say on the pull request which of the usual files did not wait for a person.  Whoever wrote the setting may not know."""
-    names = sorted({f['filename'] for f in every('repos/%s/pulls/%d/files' % (repo, number)) if for_a_person(f['filename'], BY_HAND)})
+    names = sorted(held(every('repos/%s/pulls/%d/files' % (repo, number)), BY_HAND))
     if names:
         ask('repos/%s/issues/%d/comments' % (repo, number), 'POST', body=(
             'This merged without a person, although it changes %s%s. The setting `by-hand` names only files of your own, and it takes the place of the '

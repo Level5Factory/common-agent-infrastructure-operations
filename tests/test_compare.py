@@ -56,6 +56,16 @@ def test_a_finished_change_is_reviewed_as_it_was_and_nothing_is_posted(finished,
     assert all('POST' not in call and 'PATCH' not in call for call in finished.log('calls'))
 
 
+def test_a_change_whose_own_commits_are_in_the_main_branch_is_the_same_one(finished, capsys):
+    """As after an ordinary merge, and with work before and after that."""
+    finished.sh('git', 'merge', '-q', '--no-ff', '-X', 'ours', '-m', 'merge', 'topic')
+    finished.commit('later', **{'a.txt': 'three\n'})
+    finished.push('main')
+    assert compare.main() == 0 and '2 of 2 changes' in capsys.readouterr().out
+    files = dict(finished.asked[0]['files'])
+    assert '-one\n+two\n' in files['changes.diff'] and files['rules/AGENTS.md'] == 'Test it.\n'
+
+
 @pytest.mark.parametrize('private, show, there', [(False, 'private', False), (True, 'private', True), (False, 'always', True), (True, 'never', False)])
 def test_the_cost_is_shown_where_the_settings_want_it(finished, monkeypatch, capsys, private, show, there):
     finished.answer('repos/example/project', {'private': private, 'default_branch': 'main'})
@@ -87,6 +97,8 @@ def test_a_change_without_an_answer_counts_and_does_not_stop_the_others(finished
     assert compare.main() == 0
     said = capsys.readouterr().out
     assert 'seconds: Too busy.' in said and '1 of 2 changes got an answer.' in said
+    finished.found = [KeyError(), FOUND]
+    assert compare.main() == 0 and 'seconds: KeyError' in capsys.readouterr().out
     finished.found = [asking.NoAnswer('Too busy.')] * 2
     assert compare.main() == 1 and '0 of 2 changes' in capsys.readouterr().out
 

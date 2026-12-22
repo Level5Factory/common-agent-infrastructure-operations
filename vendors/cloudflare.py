@@ -15,6 +15,7 @@ NAME = 'Cloudflare Workers AI'
 API = 'https://api.cloudflare.com/client/v4/accounts/%s/ai/v1'
 MODEL = '@cf/openai/gpt-oss-120b'
 LACKS = ('form', 'same')
+EFFORTS = ('low', 'medium', 'high')
 PRIVATE = True
 # Dollars for a million tokens, read and written: https://developers.cloudflare.com/workers-ai/models/gpt-oss-120b/ on 2026-12-22
 PRICES = {'@cf/openai/gpt-oss-120b': (.35, .75)}

@@ -76,7 +76,7 @@ Set these under `with:` in the workflow.
 | --- | --- | --- | --- |
 | `review` | `vendor` | none | Who reviews with `api-key`, which needs this: one of [these vendors](#choose-a-vendor) |
 | `review` | `api-key` | none | The key for that vendor's API, from a secret. `anthropic-api-key` is the older way to say `vendor: claude` and this in one |
-| `review` | `model` | `claude-opus-5-6` with a key, Claude Code's own with a token | The model that reviews. With a key, give its full name |
+| `review` | `model` | With a key, the one that the vendor's file names: `claude-opus-5-6` for `claude`. With a token, Claude Code's own | The model that reviews. With a key, give its full name |
 | `review` | `effort` | `high` | With a key: how hard the model thinks, from `low` to `max`. More finds more, and costs more |
 | `review` | `careful-model`, `careful-effort` | the same as above | With a key: another model or effort for a change to a file that decides what runs, is trusted or tells agents how to work |
 | `review` | `light` | none | Files that are easy to review, one pattern on each line, such as `*.md` |
@@ -104,8 +104,8 @@ With a key, `vendor` says who reviews. Each one is a file in [`vendors/`](../ven
 | `vendor` | Asks | `api-key` | For private repositories | What it lacks |
 | --- | --- | --- | --- | --- |
 | `claude` | The Claude API | An API key | Yes | |
-| `gemini` | The Gemini API | An API key | No, because Google may use what a key without billing sends | |
-| `cloudflare` | Cloudflare Workers AI | The number of the account and an API token, with a colon between them | Yes | A fixed form of answers |
+| `gemini` | The Gemini API | An API key | No, because Google may use what a key without billing sends | Efforts above `high`, which count as that |
+| `cloudflare` | Cloudflare Workers AI | The number of the account and an API token, with a colon between them | Yes | A fixed form of answers, and efforts above `high`, which count as that |
 | `kilo` | A free model that the gateway of Kilo Code picks, so far only to [compare](compare.md) | None, and its limit holds for each internet address | No, because what it gets may be used for training | A fixed form of answers, and a setting for the effort |
 
 In a private repository, the run refuses a vendor that is not for one. Another vendor may find less than the one you have, so [compare](compare.md) them on finished changes before it decides on new ones.

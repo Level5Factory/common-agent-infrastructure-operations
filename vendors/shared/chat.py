@@ -4,6 +4,7 @@ The file of such a vendor says where to ask, for which name and price, and calls
 """
 import hashlib
 import hmac
+import re
 import secrets
 
 from asking import NoAnswer
@@ -11,10 +12,17 @@ from asking import NoAnswer
 from shared import web
 
 
-def message(asked, key):
-    """The question as this form has it.  A line that nobody can know beforehand stands before each file, so that no file can pretend to be
-    another one, or the question.  It is the same with the same key, because a cache only finds what begins in the same way."""
-    border = '======== %s ' % (hmac.new(key.encode(), b'border', hashlib.sha256).hexdigest()[:16] if key else secrets.token_hex(8))
+def border_for(key):
+    """What stands before each file, so that no file can pretend to be another one, or the question.  It is the same with the same key, because a
+    cache only finds what begins in the same way."""
+    return hmac.new(key.encode(), b'border', hashlib.sha256).hexdigest()[:16] if key else secrets.token_hex(8)
+
+
+def message(asked, secret):
+    """The question as this form has it, with that secret in the line before each file."""
+    if any(secret in (name + text).lower() for name, text in asked['files']):
+        raise NoAnswer('Nobody was asked, because one of the files has the line in it that keeps the files apart. Nothing has that by chance, so look who wrote it. A new key gives another line.')
+    border = '======== %s ' % secret
     files = ''.join('%s%s\n%s\n' % (border, name, text) for name, text in asked['files'])
     body = {'model': asked['model'], 'stream': True, 'stream_options': {'include_usage': True}, 'max_tokens': asked['most'], 'messages': [
         {'role': 'system', 'content': '%s\n\nEach file begins after a line with `%s` and its name. The last such line has the name `question`.' % (asked['brief'], border.strip())},
@@ -30,8 +38,10 @@ def answer(name, api, key, prices, asked, limit, used, begun):
     """What asking.py wants, from the vendor with this name at the address `api`.  Without a key, `key` is None.  `prices` has what a model costs.
 
     Nobody counts beforehand here, so three bytes are taken for a token, which is rather too few."""
-    body = message(asked, key)
-    if limit - len(str(body['messages']).encode()) // 3 < asked['most']:
+    secret = border_for(key)
+    body = message(asked, secret)
+    size = len(str(body['messages']).encode()) // 3
+    if limit - size < asked['most']:
         raise NoAnswer('%s was not asked%s, because `max-tokens` leaves too little for all that it has to read and a full answer. Make that smaller or the limit larger.' % (
             name, ' again' if used['output_tokens'] else ''))
     text, stop, took = '', None, {'input_tokens': 0, 'output_tokens': 0}
@@ -39,10 +49,10 @@ def answer(name, api, key, prices, asked, limit, used, begun):
         with web.sent(name, api + '/chat/completions', key, {'authorization': 'Bearer %s' % key} if key else {}, body) as sent:
             for event in web.events(sent):
                 if event.get('error'):
-                    raise NoAnswer('%s broke off: %s' % (name, event['error'].get('message')), 20)
+                    raise NoAnswer('%s broke off: %s' % (name, event['error'].get('message') if isinstance(event['error'], dict) else event['error']), 20)
                 if not took['output_tokens']:
                     begun()
-                    took['output_tokens'] = asked['most']  # only the end says how many there are
+                    took = {'input_tokens': size, 'output_tokens': asked['most']}  # only the end says how many there are
                 used['model'] = event.get('model') or used['model']
                 for choice in event.get('choices') or []:
                     text += (choice.get('delta') or {}).get('content') or ''
@@ -60,4 +70,4 @@ def answer(name, api, key, prices, asked, limit, used, begun):
         raise NoAnswer('The answer did not fit in {:,} tokens, and the next one most likely would not either. Make what it has to read smaller or the `effort` lower.'.format(asked['most']))
     if stop != 'stop':
         raise NoAnswer('%s stopped early: %s.' % (name, stop or 'the answer broke off'), None if stop else 20)
-    return text
+    return re.sub(secret, '...', text, flags=re.I)  # who reads the answer must not learn it

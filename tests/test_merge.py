@@ -325,6 +325,7 @@ def test_it_says_so_when_other_files_take_the_place_of_the_usual_ones(ready, mai
 
 @pytest.mark.parametrize('setting, files, said', [
     ('policy/*', ['a.py', 'web/uv.lock', 'AGENTS.md'], 'changes `AGENTS.md`, `web/uv.lock`. The'), ('policy/*', ['a.py'], None), ('none', ['AGENTS.md'], None),
+    ('policy/*', [{'filename': 'old/ci.yml', 'previous_filename': '.github/workflows/ci.yml'}], 'changes `.github/workflows/ci.yml`. The'),
     ('policy/*', ['.claude/`%d\n@x' % n for n in range(5)], "`.claude/'0 @x`, `.claude/'1 @x`, `.claude/'2 @x` and 2 more. The")])
 def test_a_change_to_a_usual_file_that_no_longer_waits_says_so(ready, main, setting, files, said):
     ready.set_up(files=files)
