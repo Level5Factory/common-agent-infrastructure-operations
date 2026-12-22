@@ -1,0 +1,33 @@
+# Checks
+
+One action that runs the six kinds of check that [review and merge](review-and-merge.md) asks for. It looks at what is in the repository and runs what fits.
+
+| Kind | What it does |
+| --- | --- |
+| `build` | Reads every Python, JSON, TOML and YAML file, and builds the package if `pyproject.toml` describes one |
+| `types` | [mypy](https://mypy.readthedocs.io) on the Python files |
+| `tests` | [pytest](https://docs.pytest.org). Code without any test fails |
+| `lint` | [ruff](https://docs.astral.sh/ruff/) on the Python files, [actionlint](https://github.com/rhysd/actionlint) on the workflows |
+| `secrets` | [gitleaks](https://github.com/gitleaks/gitleaks) on every commit up to this one, and on the files |
+| `security` | [bandit](https://bandit.readthedocs.io) on the Python files, [zizmor](https://docs.zizmor.sh) on the workflows and actions, from medium severity |
+
+A kind that finds none of its files passes and says so. So a repository that holds only text passes `types` today, and the check starts to count with the first line of code.
+
+## Set it up
+
+1. Copy [`examples/checks.yml`](../examples/checks.yml) to `.github/workflows/`, and put a commit of this repository in place of `COMMIT`.
+2. In the workflow that merges, name the jobs under `checks`, as the [example](../examples/review-and-merge.yml) does.
+
+If the repository has a job of its own for a kind, such as tests on several versions, take that kind out of the list and name your job instead.
+
+## Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `kind` | | The kind of check to run |
+| `skip` | none | Files to leave out of every kind but `secrets`, one pattern on each line |
+| `install` | none | What `types` and `tests` need besides their own tool, as pip takes it, one on each line, such as `.[test]` |
+
+Each tool also reads its own settings from your repository. ruff uses its standard rules unless you select some. A change to those settings can switch a check off, so a person merges it. Add `pyproject.toml` to `by-hand` if it holds any.
+
+Only Python code gets types, tests and a security scan so far. For another language, add jobs of your own.

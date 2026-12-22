@@ -1,0 +1,22 @@
+name: Check
+description: Run one kind of check on a repository, whatever is in it, with tools at fixed versions.
+inputs:
+  kind:
+    description: "`build`, `types`, `tests`, `lint`, `secrets` or `security`."
+    required: true
+  skip:
+    description: Files to leave out of every kind but `secrets`, one pattern on each line. `*` matches any text, `/` included.
+    default: ""
+  install:
+    description: What `types` and `tests` need besides their own tool, as pip takes it, one on each line.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CHECK_KIND: ${{ inputs.kind }}
+        CHECK_SKIP: ${{ inputs.skip }}
+        CHECK_INSTALL: ${{ inputs.install }}
+        SCRIPT: ${{ github.action_path }}/check.py
+      run: python3 "$SCRIPT" "$CHECK_KIND"

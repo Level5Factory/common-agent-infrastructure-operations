@@ -54,7 +54,7 @@ jobs:
           checks: |
             build: build
             types: types
-            tests: test
+            tests: tests
             lint: lint
             secrets: secrets
             security: security

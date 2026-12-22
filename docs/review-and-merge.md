@@ -8,7 +8,7 @@ Claude reviews each pull request. If the review approves it, and the build, the 
 2. Add one secret for GitHub Actions. For an organisation, add it once in the organisation's settings. On GitHub's free plan, private repositories cannot read those, so each private repository needs its own.
    - `CLAUDE_CODE_OAUTH_TOKEN` uses a Claude subscription. Run `claude setup-token` to make one.
    - `ANTHROPIC_API_KEY` uses the Claude API, and is billed there.
-3. Under `checks`, name the job that covers each of `build`, `types`, `tests`, `lint`, `secrets` and `security`. One job may cover several. Until all six are named, pull requests are reviewed but none merges by itself.
+3. Under `checks`, name the job that covers each of `build`, `types`, `tests`, `lint`, `secrets` and `security`. One job may cover several, and the [check action](checks.md) can run all six. Until all six are named, pull requests are reviewed but none merges by itself.
 
 Without a secret nothing is reviewed and nothing merges. The run shows a warning that says so.
 
@@ -25,7 +25,7 @@ Without a secret nothing is reviewed and nothing merges. The run shows a warning
 | A person asked for changes and has not approved since | It stays open |
 | It has the label `hold` | It is reviewed but stays open |
 | It changes more than 300 lines | It is reviewed, and a person merges it |
-| It changes a workflow, a lockfile, or a file that tells agents how to work, such as `AGENTS.md` or `.claude/` | It is reviewed, and a person merges it. The full list is `BY_HAND` in [`merge.py`](../actions/merge/merge.py) |
+| It changes a workflow, a lockfile, the settings of a linter or scanner, or a file that tells agents how to work, such as `AGENTS.md` or `.claude/` | It is reviewed, and a person merges it. The full list is `BY_HAND` in [`merge.py`](../actions/merge/merge.py) |
 | Two changes for the same issue were reverted in the last 90 days | It is reviewed, and a person merges it. If it names no issue, any two reverts count |
 | It comes from a fork | A person reviews and merges it. GitHub gives such runs no secrets |
 | A bot opened it | The review refuses to run, so a person reviews and merges it |
@@ -61,7 +61,7 @@ Set these under `with:` in the workflow.
 
 - **Keep the two jobs in a workflow file of their own.** The other jobs in that file do not count as checks, because the job that merges cannot wait for itself. Every other workflow that runs on the commit is waited for to its end.
 - **A check belongs to a commit, not to a pull request.** If the same commit was checked for another branch, that result counts here too. To move a pull request to another branch, push a commit afterwards.
-- **A review can miss things.** Anybody who can push a branch can get a change merged if the reviewer sees nothing wrong with it. Keep real tests beside it, and list in `by-hand` whatever must never merge unseen, such as the settings of your linter and scanners.
+- **A review can miss things.** Anybody who can push a branch can get a change merged if the reviewer sees nothing wrong with it. Keep real tests beside it, and list in `by-hand` whatever must never merge unseen, such as `pyproject.toml` if it holds settings of your checks.
 - **The reviewer can only read.** It has no shell and no web access, and the job that merges runs without it.
 - **A revert counts if git or GitHub wrote its title**, as in `Revert "Add a greeting"`. A change taken back in other words is not seen. With `rebase` or `merge`, each commit that is taken back counts as one.
 - **A merge made this way starts no other workflow.** GitHub does this for everything done with its built-in token. If a workflow must run on the push to your main branch, such as a release, give `merge` a `token` from a GitHub App of your own.

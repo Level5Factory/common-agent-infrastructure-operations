@@ -62,10 +62,10 @@ def test_the_guides_name_every_setting_and_every_link_leads_somewhere():
             assert os.path.exists(os.path.join(os.path.dirname(path), link)), '%s: %s' % (path, link)
 
 
-@pytest.mark.parametrize('action', ['review', 'merge'])
-def test_the_guide_to_reviews_names_every_setting(action):
+@pytest.mark.parametrize('action, guide', [('review', 'review-and-merge'), ('merge', 'review-and-merge'), ('check', 'checks')])
+def test_the_guide_names_every_setting_of_these_actions(action, guide):
     inputs = yaml.safe_load(read('%s/actions/%s/action.yml' % (ROOT, action)))['inputs']
-    guide = read(ROOT + '/docs/review-and-merge.md')
+    guide = read('%s/docs/%s.md' % (ROOT, guide))
     secrets = {'claude-code-oauth-token': 'CLAUDE_CODE_OAUTH_TOKEN', 'anthropic-api-key': 'ANTHROPIC_API_KEY'}
     assert not [name for name in inputs if '`%s`' % secrets.get(name, name) not in guide]
 
