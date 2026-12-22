@@ -61,7 +61,14 @@ def test_names_that_only_the_remote_has(work, capsys):
     by = on_main(work, b='B\n')
     work.sh('git', 'tag', '-a', '-m', 'one', 'v1', by, cwd=work.remote)
     work.sh('git', 'update-ref', 'refs/pull/7/head', by, cwd=work.remote)
-    assert trace(capsys, 'pull/*/head', 'tags/v1') == (0, 'pull/7/head: in main\ntags/v1: in main\n') and not work.sh('git', 'tag')
+    assert trace(capsys, 'pull/*/head', 'tags/*') == (0, 'pull/7/head: in main\ntags/v1: in main\n') and not work.sh('git', 'tag')
+    far = work.sh('git', 'commit-tree', '-p', by, '-m', 'far', work.second + '^{tree}', cwd=work.remote)
+    work.sh('git', 'update-ref', 'refs/pull/8/head', far, cwd=work.remote)
+    assert far + ': 1 commit not in main; ' in trace(capsys, far)[1]
+    work.sh('git', 'clone', '-q', '--bare', str(work.remote), str(work.tmp / 'bare'))
+    assert trace(capsys, '-C', str(work.tmp / 'bare'), 'main') == (0, 'main: in main\n')
+    work.sh('git', 'checkout', '-q', '--orphan', 'new')
+    assert trace(capsys, 'main')[0] == 0
     assert 'knows z*, y.' in trace(capsys, 'z*', 'b' * 40, 'y')[1]
 
 
@@ -149,8 +156,22 @@ def test_who_else_changes_the_same_files(work, capsys):
     status, said = trace(capsys)
     assert 'fix: 1 commit not in main; ' in said and ' a (' in said and 'mine' not in said and ' b' not in said  # b is main's
     work.sh('git', 'branch', '-q', '-D', 'fix', cwd=work.remote)
-    work.sh('git', 'branch', '-q', '-D', 'fix')
     assert trace(capsys)[0] == 0
-    work.sh('git', 'reset', '-q', '--hard', 'origin/main')
-    work.write('a', 'eins\n')
-    assert 'mine: 1 commit not in main; also changes a (' in trace(capsys)[1]  # somebody else pushed to my branch
+
+
+def test_what_both_have_is_not_a_change_of_the_other(work, capsys):
+    work.commit('theirs', c='c\n')
+    work.push('fix', 'fix:refs/heads/next')
+    work.sh('git', 'reset', '-q', '--hard', work.second)
+    work.commit('ours', b='B\n')
+    assert trace(capsys) == (0, 'no other branch changes the same files\n')  # `a` is in all three, by the same commits
+    work.write('c', 'C\n')
+    said = trace(capsys)[1]
+    assert said.count('3 commits not in main; also changes c (') == 2 and 'fix: ' in said and 'next: ' in said
+    (work.clone / 'c').unlink()
+    on_main(work, 'Fix (#1)', squash='fix')
+    work.sh('git', 'checkout', '-qb', 'last', 'origin/main')
+    work.commit('last', a='uno\n2\n3\n')
+    work.push('last')
+    work.sh('git', 'checkout', '-q', 'fix')
+    assert trace(capsys) == (0, 'no other branch changes the same files\n')  # my change of `a` is in main

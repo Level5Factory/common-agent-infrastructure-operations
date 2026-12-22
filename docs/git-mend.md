@@ -4,6 +4,7 @@
 
 ```sh
 python3 tools/git_mend.py trace         # who else changes the same files
+python3 tools/git_mend.py trace fix-3   # is its work in main, and which commit brought it?
 ```
 
 To call it as `git mend` from anywhere, make a link to the file under the name `git-mend` in a folder of your `PATH`, and make the file executable. It needs git 2.40 or later. `-C FOLDER` works in another folder, `--onto BRANCH` compares with another branch than the remote's main one, and `--remote NAME` uses another remote than `origin`.
@@ -14,7 +15,7 @@ It fetches every branch of the remote first, and the whole history if the clone 
 
 Give it commits, branches, patterns such as `'fix/*'`, or names that only the remote has, such as GitHub's `'pull/*/head'`. For each it says whether the work is in main and which commit brought it, or how many commits are not and where they conflict with yours. So a commit that a record names can be found after a squash, and so can branches with nothing left in them. A commit from the middle of a branch may have been changed again by later ones, so for it the answer is only which commit brought the branch. A branch that the remote deleted is still answered for if this clone had it, and marked.
 
-Without a name it lists the branches that change the same files as you, committed or not.
+Without a name it lists the branches that change the same files as you, committed or not. What you both have, such as a branch that both are built on, does not count. Conflicts are looked for in what you committed.
 
 It exits with 0 when all the work is in, or when nobody changes the same files.
 

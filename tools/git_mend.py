@@ -156,19 +156,22 @@ class Clone:
 def trace(clone, onto=None, names=()):
     """A line for each name, or for each branch that touches the same files; and whether all is well."""
     base, main, there = clone.fetch(onto)
-    known = {name: commit for name, commit in clone.branches('refs/remotes/%s/' % clone.remote).items() if names or name in there}
+    known = clone.branches('refs/remotes/%s/' % clone.remote)
     gone = set(known) - there
     for name, commit in clone.branches('refs/heads/').items():
         if name not in known:
             known[name] = commit
         elif not clone.has(commit, known[name]):
             known[name + ' here'] = commit  # it has work that was not pushed
-    fork = clone.text('merge-base', main, 'HEAD', ok=(0, 1))
-    mine = clone.changes() | (clone.files(fork, 'HEAD') if fork else set())
-    lines, well = [], True
-    for name, commit in (find(clone, names, known) if names else known).items():
-        fork = clone.text('merge-base', main, commit, ok=(0, 1))
-        both = mine & clone.files(fork, commit) if fork and not clone.has(commit, 'HEAD') else set()  # what I have too is no news
+    head, lines, well = clone.commit('HEAD'), [], True
+    edits = clone.changes() if clone.text('rev-parse', '--is-inside-work-tree') == 'true' else set()
+    fork = head and clone.text('merge-base', main, head, ok=(0, 1))
+    own = clone.files(fork, head) & clone.files(clone.landed(head, main)[0] or fork, head) if fork else set()
+    for name, commit in (find(clone, names, known) if names else {name: known[name] for name in known if name not in gone}).items():
+        fork, share = clone.text('merge-base', main, commit, ok=(0, 1)), head and clone.text('merge-base', head, commit, ok=(0, 1))
+        theirs = clone.files(fork, commit) if fork else set()
+        mine = edits | (own & clone.files(share, head) if share else own)
+        both = mine & theirs & clone.files(share, commit) if share else mine & theirs  # what we both have is no news
         if not names and not both:
             continue
         done, by = clone.landed(commit, main)
@@ -186,7 +189,7 @@ def trace(clone, onto=None, names=()):
         if whole:
             said.append('a branch that holds it was merged as ' + clone.title(whole))
         # main may conflict with it too, but in files that are not mine
-        conflicts = mine & set(clone.merged('HEAD', commit, done if done and clone.has(by, 'HEAD') else None)[1]) if both else set()
+        conflicts = mine & set(clone.merged(head, commit, done if done and clone.has(by, head) else None)[1]) if both and head else set()
         if conflicts:
             said.append('conflicts with you in ' + ', '.join(sorted(conflicts)))
         if both - conflicts:
@@ -206,7 +209,7 @@ def find(clone, names, known):
         found.update(here)
         missing += [name] * (not here)
     if missing:
-        there = clone.online('ls-remote', clone.remote, *['refs/' + name for name in missing]).stdout.splitlines()
+        there = clone.online('ls-remote', '--refs', clone.remote, *['refs/' + name for name in missing]).stdout.splitlines()
         more = {ref.removeprefix('refs/'): commit for commit, ref in (line.split('\t') for line in there)}
         more.update({name: name for name in missing if re.fullmatch('[0-9a-f]{40,}', name)})
         unknown = [name for name in missing if not fnmatch.filter(more, name)]
