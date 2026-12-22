@@ -16,21 +16,20 @@ def here(address):
     return os.environ.get('GITHUB_ACTIONS') == 'true' or bool(found) and found[1].lower() in known
 
 
-def gh(*command, token=None):
+def gh(*command):
     try:
-        done = subprocess.run(['gh', *command], capture_output=True, text=True, env=None if token is None else {**os.environ, 'GH_TOKEN': token})
+        done = subprocess.run(['gh', *command], capture_output=True, text=True)
     except OSError as e:
         raise Failed('gh does not start: %s' % e)
     if done.returncode:
-        kind = Missing if re.search(r'HTTP (404|410|422)', done.stderr) else Failed
-        raise kind('GitHub did not answer, or refused: %s' % (' '.join(done.stderr.split())[-500:] or 'gh gave no reason'))
+        raise (Missing if re.search('HTTP (404|410)|No commit found for SHA', done.stderr) else Failed)('GitHub did not answer, or refused: %s' % (' '.join(done.stderr.split())[-500:] or 'gh gave no reason'))
     return done.stdout
 
 
-def ask(path, method, fields, token):
+def ask(path, method, fields):
     given = [text for name, value in fields.items() for one in (value if isinstance(value, list) else [value])
              for text in ('-f', '%s%s=%s' % (name, '[]' * isinstance(value, list), one))]
-    return json.loads(gh('api', *(['-X', method] if method else []), *given, path, token=token))
+    return json.loads(gh('api', *(['-X', method] if method else []), *given, path))
 
 
 def release(tag, commit, title, notes, files):

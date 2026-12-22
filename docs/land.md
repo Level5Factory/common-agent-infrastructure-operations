@@ -39,7 +39,7 @@ So every commit is reviewed once, and nothing has to be switched when a credit e
 | A check failed or still runs, or none has passed | Mend it. Nothing overrides this |
 | There is no review of this very commit, its answer cannot be used, or it has a blocking finding | A new review after the mend. Nothing overrides this |
 | It is a draft, conflicts, comes from a fork, has the hold label, or a person asked for changes | What the message says |
-| It is larger than `max_lines`, changes a file under `person`, or follows too many reverts | A person's yes to all the reasons that it gives, and then `--agreed` with the code that it shows. If a reason changes, it asks again: for one more file, or for another number of lines, but not for a later version of the same files. `start` says so before the review costs anything |
+| It is larger than `max_lines`, changes a file under `person`, or follows too many reverts | A person's yes to all the reasons that it gives, and then `--agreed` with the code that it shows. `finish` also needs `--where`, which says whose yes that is and where it can be found, such as `--where "the owner, in the session"`, and posts it on the pull request. Name no person there if everybody can read it. If a reason changes, it asks again: for one more file, or for another number of lines, but not for a later version of the same files. `start` says so before the review costs anything |
 
 ## Settings
 

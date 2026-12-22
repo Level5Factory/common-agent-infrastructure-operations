@@ -7,7 +7,7 @@ from conftest import ROOT, load
 budget = load('actions/budget/budget.py')
 NOW = datetime.datetime(2030, 5, 21, tzinfo=datetime.timezone.utc)  # 20 of the 31 days of May are over
 HUB = '[[budget]]\nname = "Actions"\nsource = "github-actions"\nrepositories = ["example/app"]\nlimit = 12.0\n'
-API = '[[budget]]\nname = "Claude"\nsource = "claude-reviews"\nrepositories = ["example/app"]\nlimit = 100\nrenews_on = 11\n'
+API = '[[budget]]\nname = "Claude"\nsource = "reviews"\nvendor = "claude"\nrepositories = ["example/app"]\nlimit = 100\nrenews_on = 11\n'
 RUNS = 'repos/%s/actions/runs?per_page=100&page=%d'
 JOBS = 'repos/%s/actions/runs/%d/jobs?filter=all&per_page=100&page=1'
 PULLS = 'repos/%s/pulls?state=all&sort=updated&direction=desc&per_page=100&page=1'
@@ -131,10 +131,10 @@ def test_one_repository_that_cannot_be_read_hides_nothing_else(box, run):
     assert code == 1 and 'another form' in rows[0][1] and 'about $0.00' not in rows[0][1]
 
 
-def review(cost=None, at='2030-05-20T08:00:00Z', by='github-actions[bot]', paid='api', body='**Review: approved.** Fine.'):
+def review(cost=None, at='2030-05-20T08:00:00Z', by='github-actions[bot]', paid='api', body='**Review: approved.** Fine.', vendor='claude', mark='usage'):
     if cost is not None:
-        body += '\n\n<!-- claude-usage: %s -->\n\n<!-- claude-review: approve 1 -->' % json.dumps(
-            {'model': 'big', 'paid_by': paid, 'input_tokens': 1000, 'output_tokens': 50, 'cache_read_input_tokens': 200, 'cost_usd': cost})
+        body += '\n\n<!-- %s: %s -->\n\n<!-- review: approve 1 -->' % (mark, json.dumps(
+            {**({'vendor': vendor} if vendor else {}), 'model': 'big', 'paid_by': paid, 'input_tokens': 1000, 'output_tokens': 50, 'cache_read_input_tokens': 200, 'cost_usd': cost}))
     return {'user': by and {'login': by}, 'submitted_at': at, 'body': body}
 
 
@@ -152,6 +152,31 @@ def test_the_reviews(box, run):
     assert rows == [['Claude', 'about $0.60 of $100.00 (0%)', '$1.86', '2030-06-11', 'fine']] and code == 0
     assert details == [['example/app', 'big', 'api', '2', '2,400', '100', '$0.60'], ['example/app', 'big', 'subscription', '1', '1,200', '50', '$0.50']]
     assert len(notes) == 1 and 'does not count here' in notes[0]
+
+
+def test_each_vendor_can_have_a_budget_of_its_own(box, run):
+    old = review(0.1, vendor=None, mark='claude-usage')  # as older versions of the action wrote it
+    reviews(box, [review(0.2), review(0.4, vendor='acme'), old])
+    for text, used in ((API, 0.3), (API.replace('vendor = "claude"', 'vendor = "acme"'), 0.4), (API.replace('vendor = "claude"\n', ''), 0.7),
+                       (API.replace('source = "reviews"\nvendor = "claude"', 'source = "claude-reviews"'), 0.3)):
+        assert run(text)[1][0][1].startswith('about $%.2f' % used)
+
+
+def test_it_reads_the_line_that_the_review_action_writes(box, run, monkeypatch):
+    (box.tmp / 'event').write_text('{"repository": {"private": true}}')
+    for name, value in (('GITHUB_EVENT_PATH', box.tmp / 'event'), ('GITHUB_OUTPUT', box.tmp / 'output'), ('SHOW_USAGE', 'private')):
+        monkeypatch.setenv(name, str(value))
+    action = load('actions/review/review.py')
+    monkeypatch.setattr(action, 'usage', lambda: {**action.asking.unused('claude', {'model': 'big'}), 'input_tokens': 9, 'output_tokens': 7, 'cost_usd': 0.25})
+    reviews(box, [review(body='**Review: approved.** Fine.' + '\n'.join(action.report()))])
+    assert run(API)[2] == [['example/app', 'big', 'api', '1', '9', '7', '$0.25']]
+
+
+def test_a_line_that_cannot_be_read_says_nothing(box, run):
+    broken = ['{oops}', '{"cost_usd": 1}', '{"model": "big", "paid_by": "api", "cost_usd": 1, "input_tokens": "many", "output_tokens": 1}']
+    reviews(box, [review(0.2)] + [review(body='<!-- usage: %s -->' % line) for line in broken])
+    code, rows, _, notes, failed = run(API)
+    assert rows[0][1].startswith('about $0.80') and 'example/app 3' in notes[0] and not failed
 
 
 def test_reviews_that_say_nothing_count_as_the_average_or_not_at_all(box, run):
@@ -191,7 +216,7 @@ def test_a_workflow_of_a_public_repository_prints_nothing(box, run, monkeypatch,
 @pytest.mark.parametrize('text, why', [
     ('', 'at least one'), ('x = 1\n' + HUB, 'nothing else'), ('budget = [1]\n', 'at least one'), (HUB.replace('[[budget]]', '[budget]'), 'at least one'),
     (HUB.replace('limit', 'team'), 'team'), (HUB + 'renews_on = 3\n', 'renews_on'), (API.replace('11', '32'), 'renews_on'), (API.replace('100', '0'), 'limit'),
-    (HUB.replace('12.0', '"12"'), 'limit'), (API.replace('claude-reviews', 'bank'), 'source'), (HUB.replace('"github-actions"', '["x"]'), 'source'),
+    (HUB.replace('12.0', '"12"'), 'limit'), (API.replace('"reviews"', '"bank"'), 'source'), (HUB + 'vendor = "claude"\n', 'vendor'), (HUB.replace('"github-actions"', '["x"]'), 'source'),
     (HUB.replace('example/app', 'example/app/../x'), 'repositories'), (HUB + 'sample = -1\n', 'sample'), (HUB + 'prices = { x = "1" }\n', 'prices'),
     ('[[budget]\n', 'budgets.toml')])
 def test_settings_that_are_wrong(run, text, why):

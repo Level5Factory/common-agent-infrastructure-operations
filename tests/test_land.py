@@ -216,7 +216,7 @@ def by_workflow(repo, verdict, at='2030-01-02T10:03:00Z', login='github-actions[
     if name is None:
         parts = land.material('example/project', pull, land.DEFAULTS)[0]
         name = '%s %s' % (land.review.name_of(parts), land.review.held_to(parts, 'main'))
-    repo.box.reviews.append({'user': {'login': login}, 'body': 'So.\n<!-- claude-review: %s d %s-->' % (verdict, name and name + ' '), 'html_url': 'https://example.com/2',
+    repo.box.reviews.append({'user': {'login': login}, 'body': 'So.\n<!-- review: %s d %s-->' % (verdict, name and name + ' '), 'html_url': 'https://example.com/2',
                              'state': 'COMMENTED', 'commit_id': commit or repo.box.head, 'submitted_at': at})
 
 
@@ -248,7 +248,10 @@ def test_what_the_workflow_left_to_a_person_needs_a_yes_here_too(repo, files, sa
     assert why in first and not repo.merges()
     here, another = (hashlib.sha256(json.dumps(['example/project', number, [first.split(' Once a person')[0]]]).encode()).hexdigest()[:8] for number in (5, 6))
     assert here == code(first) and why in repo('finish', '--agreed', another, fails=True) and not repo.merges()  # not the yes of another pull request
-    assert 'Merged' in repo('finish', '--agreed', code(first)) and not repo.posts()
+    assert 'Say with --where whose yes' in repo('finish', '--agreed', code(first), fails=True) and not repo.merges() and not repo.posts()
+    assert 'Merged' in repo('finish', '--agreed', code(first), '--where', 'the owner,\non a card for @ann')
+    (said,) = repo.posts()
+    assert why.split(' Once')[0] in said and said.endswith('says: the owner, on a card for @\u200bann')
 
 
 def test_the_limits_of_the_workflow_hold_when_its_approval_does_not_count_any_more(repo):
@@ -256,6 +259,14 @@ def test_the_limits_of_the_workflow_hold_when_its_approval_does_not_count_any_mo
     by_workflow(repo, 'approve')
     repo.box.answer(R + '/issues/5', {'title': 'Greet twice', 'body': 'Closes #7'})
     assert 'The workflow left it open: It changes 900 lines.' in repo('start', fails=True)
+
+
+def test_it_says_which_issues_the_reviewer_gets(repo):
+    repo.box.answer(R + '/issues/5', {'title': 'Greet twice', 'body': 'Closes #7. It fixes #8, and #9 closed #6.'})
+    for number, more in ((7, {}), (8, {}), (6, {'pull_request': {'url': 'x'}})):
+        repo.box.answer(R + '/issues/%d' % number, {'title': 'Greet', 'body': 'Do.', **more})
+    said = repo('start')
+    assert said.startswith('By the description, this closes #7, #8. So') and 'spec/issue-6' not in open(said.split('Read all of ')[1].split(' and do')[0]).read()
 
 
 def test_a_yes_holds_for_a_later_version_of_the_same_files(repo):
@@ -418,7 +429,7 @@ def test_and_after_the_branch_that_it_goes_into_moved_on(repo):
     assert 'reviewed already, with the verdict `changes`' in repo('start', fails=True)
 
 
-@pytest.mark.parametrize('mark', ['claude-review: x', 'claude-review: ', 'land: x', 'land: approve d n'])
+@pytest.mark.parametrize('mark', ['review: x', 'claude-review: ', 'land: x', 'land: approve d n'])
 def test_a_mark_by_a_stranger_does_no_harm(repo, mark):
     repo.box.reviews = [{'user': {'login': login}, 'body': 'Hi.\n<!-- %s -->' % mark, 'html_url': 'x', 'state': 'COMMENTED', 'commit_id': repo.box.head,
                          'submitted_at': '2030-01-02T10:03:00Z'} for login in ('eve', 'ann', 'github-actions[bot]')]
@@ -489,7 +500,7 @@ def test_a_yes_counts_only_for_the_reasons_that_were_given(repo, monkeypatch):
     path = repo('start', '--agreed', code(second), *given).split()[-1]
     with open(path, 'w') as f:
         json.dump(FINE, f)
-    assert 'Merged' in repo('finish', path, '--agreed', code(second), *given)
+    assert 'Merged' in repo('finish', path, '--agreed', code(second), '--where', 'the owner', *given)
 
 
 @pytest.mark.parametrize('organization, own, held', [

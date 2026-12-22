@@ -13,6 +13,7 @@ a workflow reviews first, this only does what that one left undone.  Run it in a
     --wait SECONDS     how long to wait for the checks (20)
     --message FILE     the commit message, title first, instead of GitHub's own
     --agreed CODE      a person has said yes to exactly the reasons that this gave together with that code
+    --where TEXT       where that yes is and whose it is, for `finish`, which posts it.  Where all can read it, name a role and no person
 
 It exits with 1 and says why if the pull request stays open.
 """
@@ -112,7 +113,7 @@ def left_undone(repo, pull, workflow, parts):
         if not run['conclusion']:
             raise Leave('A workflow reviews this now: %s. Come back only if it ends without a review.' % run['html_url'])
     last, approved = max(runs, key=lambda r: r['run_started_at'], default=None), None
-    for words, posted in review.marked(reviews(repo, pull['number']), review.MARK):
+    for words, posted in review.marked(reviews(repo, pull['number']), review.MARKS):
         if (posted['user'] or {}).get('login') != review.BOT or len(words) < 2:
             continue
         verdict, _, *names = words
@@ -160,7 +161,7 @@ def held(repo, commit, run, approved):
 
 
 def ready(repo, pull, settings, options, parts, digest, ends):
-    """Raise Leave unless the checks have passed on this commit and nothing else is in the way."""
+    """Raise Leave unless the checks have passed on this commit and nothing else is in the way.  Return what a person said yes to."""
     number, commit, base = pull['number'], pull['head']['sha'], pull['base']['ref']
     run, approved = standing(repo, pull, settings, parts, ends)
     if options.step == 'finish':
@@ -182,6 +183,9 @@ def ready(repo, pull, settings, options, parts, digest, ends):
     code = hashlib.sha256(json.dumps([repo, number, why]).encode()).hexdigest()[:8]
     if why and options.agreed != code:
         raise Leave('%s Once a person has said yes to exactly that, add this: --agreed %s' % (' '.join(why), code))
+    if why and options.step == 'finish' and not options.where.strip():
+        raise Leave('Say with --where whose yes that is and where it can be found. It is posted, so name no person if everybody can read it.')
+    return why
 
 
 def may_push(repo, login, known={}):
@@ -246,6 +250,9 @@ def start(repo, pull, settings, options):
             f.write('\n%s%s\n%s' % (border, name, text))
     with open(os.path.join(folder, 'about.json'), 'w', encoding='utf-8') as f:
         json.dump({'repo': repo, 'number': number, 'commit': commit, 'digest': digest}, f)
+    spec = re.findall(r'^spec/issue-(\d+)\.md$', '\n'.join(parts), re.M)
+    if spec:
+        print('By the description, this closes %s. So the reviewer holds the change to that.' % ', '.join('#' + n for n in spec))
     print('Give an agent that knows nothing of this work%s the task: Read all of %s and do what it says.\n'
           'Then run: land.py finish %d %s' % (model, path, number, answer))
 
@@ -280,7 +287,7 @@ def finish(repo, pull, settings, options):
     parts, digest, ends = material(repo, pull, settings)
     if options.answer:
         post(repo, pull, options.answer, digest, parts)
-    ready(repo, pull, settings, options, parts, digest, ends)
+    agreed = ready(repo, pull, settings, options, parts, digest, ends)
     parts, again, ends = material(repo, pull, settings)  # because that may have waited
     if again != digest:
         raise Leave(CHANGED)
@@ -290,6 +297,9 @@ def finish(repo, pull, settings, options):
         with open(options.message, encoding='utf-8') as f:
             title, _, text = f.read().strip().partition('\n')
         message = {'commit_title': title, 'commit_message': text.strip()}
+    if agreed:
+        ask('repos/%s/pulls/%d/reviews' % (repo, number), event='COMMENT', commit_id=commit,
+            body='A person has said yes to this: %s\n\nWhere, as the agent that merges it says: %s' % tuple(map(review.quiet, (' '.join(agreed), options.where))))
     done = ask('repos/%s/pulls/%d/merge' % (repo, number), 'PUT', sha=commit, merge_method=settings['method'], **message)
     print('Merged as %s.' % done['sha'])
 
@@ -303,6 +313,7 @@ def main(argv=None):
     parser.add_argument('--wait', type=float, default=20)
     parser.add_argument('--message')
     parser.add_argument('--agreed')
+    parser.add_argument('--where', default='')
     options = parser.parse_args(argv)
     try:
         url = re.sub(r'(\.git)?/*$', '', git('config', '--get', 'remote.origin.url').strip())

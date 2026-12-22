@@ -78,7 +78,7 @@ def test_another_model_can_review(vendors, pull):  # noqa: F811
     assert vendors('acme') == 'review=%s\n' % json.dumps(FINE)
     (asked, key), = acme.seen
     assert dict(asked['files'])['changes.diff'].count('+two') == 1 and asked['model'] == 'acme-1' and asked['form'] == rv.ANSWER and key == 'key'
-    assert took(pull) == {'model': 'acme-1-turbo', 'paid_by': 'api', 'input_tokens': 30000, 'output_tokens': 5, 'cost_usd': None}
+    assert took(pull) == {'vendor': 'acme', 'model': 'acme-1-turbo', 'paid_by': 'api', 'input_tokens': 30000, 'output_tokens': 5, 'cost_usd': None}
 
 
 def test_an_agent_can_review_and_the_run_says_what_it_does_without(vendors, capsys):
