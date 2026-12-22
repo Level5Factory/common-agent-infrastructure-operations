@@ -54,7 +54,12 @@ jobs:
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           effort: medium
-          light: "*.md"
+          light: | # the pages of the wiki, which no agent takes orders from
+            *openwiki/quickstart.md
+            *openwiki/index.md
+            *openwiki/*/*.md
+            *openwiki/manifest.ai-xf.yaml
+            *openwiki/.*.json
           light-model: claude-haiku-5-5
           light-effort: high
           careful-effort: high # for a change to what runs checks, pins packages or tells agents how to work
