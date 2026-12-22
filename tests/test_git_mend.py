@@ -141,6 +141,40 @@ def test_somebody_else_pushed_to_the_branch(work, capsys):
     assert status == 1 and 'conflict in c' in said and log(work, 'HEAD')[0] == 'ours'
 
 
+@pytest.mark.parametrize('later', ['uno', '1'])  # a new line, or back to the first one
+@pytest.mark.parametrize('more', [False, True])
+def test_two_who_work_on_one_branch_after_a_squash(work, capsys, tmp_path, later, more):
+    shutil.copytree(work.clone, tmp_path / 'two')
+    on_main(work, 'Fix (#1)', squash='fix')
+    on_main(work, a=later + '\n2\n3\n')
+    work.commit('third', c='c\n')
+    assert sync(capsys)[0] == 0 and log(work, 'origin/main..origin/fix') == ['third']  # the old commits are gone there
+    work.clone = tmp_path / 'two'
+    if more:
+        work.commit('fourth', d='d\n')
+    status, said = sync(capsys, '-C', str(work.clone))
+    assert status == 0 and 'took in what origin/fix had' in said
+    assert (work.clone / 'a').read_text() == later + '\n2\n3\n' and log(work) == ['fourth'] * more + ['third']
+
+
+@pytest.mark.parametrize('later', ['uno', '1'])
+def test_work_of_both_sides_was_squashed(work, capsys, tmp_path, later):
+    """I have not pushed since, somebody else has, and main has a part of each"""
+    work.commit('mine', c='c\n')
+    shutil.copytree(work.clone, tmp_path / 'two')
+    work.sh('git', 'reset', '-q', '--hard', work.second)
+    work.commit('theirs', d='d\n')
+    work.push('fix')
+    on_main(work, 'Theirs (#2)', squash='fix')
+    on_main(work, 'Mine (#3)', c='c\n')
+    on_main(work, a=later + '\n2\n3\n', c=later, d=later)
+    work.commit('more', e='e\n')
+    work.push('fix')
+    work.clone = tmp_path / 'two'
+    assert sync(capsys, '-C', str(work.clone))[0] == 0
+    assert [(work.clone / name).read_text() for name in 'acde'] == [later + '\n2\n3\n', later, later, 'e\n']
+
+
 def test_a_new_branch_and_several_clones_at_once(work, capsys, tmp_path):
     shutil.copytree(work.clone, tmp_path / 'two')
     on_main(work, b='B\n')
@@ -148,8 +182,10 @@ def test_a_new_branch_and_several_clones_at_once(work, capsys, tmp_path):
     work.write('new', 'x\n')
     assert 'there is work on main itself' in sync(capsys, '-m', 'New', '--onto', 'fix')[1]
     work.write('.env', 'KEY=1\n')
+    work.write('server.PEM', 'x\n')
     status, said = sync(capsys, '-m', 'New', '--branch', 'new')
-    assert status == 1 and '.env' in said and log(work, 'HEAD') == ['start']
+    assert status == 1 and '.env, server.PEM' in said and log(work, 'HEAD') == ['start']
+    (work.clone / 'server.PEM').unlink()
     (work.clone / '.env').rename(work.clone / '.env.example')
     status, said = sync(capsys, '-C', str(tmp_path), '-m', 'New', 'clone', 'two', 'none')
     assert status == 1 and said.count('ahead of main') == 2 and 'none: ' in said
@@ -174,7 +210,7 @@ def test_a_hook_that_stops_the_merge(work, capsys):
     hook.write_text('#!/bin/sh\necho not today >&2; exit 1\n')
     hook.chmod(0o755)
     status, said = sync(capsys)
-    assert status == 1 and 'not today' in said and work.sh('git', 'rev-parse', 'HEAD') == before
+    assert status == 1 and 'not pushed: git commit: not today' in said and work.sh('git', 'rev-parse', 'HEAD') == before
     assert not work.sh('git', 'status', '--porcelain') and not (work.clone / '.git' / 'MERGE_HEAD').exists()
 
 

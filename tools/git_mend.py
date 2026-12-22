@@ -27,7 +27,7 @@ import subprocess
 import sys
 
 # a new file with such a name is not committed for you
-SECRET = re.compile(r'(^|/)(\.env(\.(?!example$|sample$|template$)[^/]*)?|\.netrc|id_(rsa|dsa|ecdsa|ed25519)|credentials\.json|[^/]*\.(pem|key|p12|pfx))$')
+SECRET = re.compile(r'(^|/)(\.env(\.(?!example$|sample$|template$)[^/]*)?|\.netrc|id_(rsa|dsa|ecdsa|ed25519)|credentials\.json|[^/]*\.(pem|key|p12|pfx))$', re.I)
 
 
 class Failed(Exception):
@@ -121,19 +121,26 @@ class Clone:
             files = [name.partition('~' + side.replace('/', '_'))[0] for name in files]
         return tree, sorted(set(files)) if done.returncode else []
 
-    def since(self, ours, theirs, done, by):
-        """The commit to merge from where git knows less than we do: it has what both sides had already, and the work up to `done`,
-        which `by` brought to the other side.  None where git's own choice is right."""
-        base = done and self.text('merge-base', ours, theirs, ok=(0, 1))
-        if not base or self.has(base, done):
-            return done if base else None
-        tree, conflicts = self.merged(base, done)
-        return None if conflicts or self.has(by, base) else self.text('commit-tree', tree, '-p', base, '-p', done, '-m', 'what both have')
+    def since(self, ours, theirs, *landed):
+        """The commit to merge from where git knows less than we do: it has what both sides had already, and the work that one side
+        has through main.  For each such work `landed` has its last commit and the one that brought it to the other side.  None
+        where git's own choice is right."""
+        base, found = self.text('merge-base', ours, theirs, ok=(0, 1)), None
+        for done, by in landed:
+            if not base or not done:
+                continue
+            if self.has(base, done):
+                base = found = done
+            elif not self.has(done, base) and not self.has(by, base):
+                tree, conflicts = self.merged(base, done)
+                if not conflicts:  # nobody sees this commit, so it needs no name of yours
+                    base = found = self.text('-c', 'user.name=git mend', '-c', 'user.email=none', 'commit-tree', tree, '-p', base, '-p', done, '-m', 'what both have')
+        return found
 
     def conflicts(self, ours, theirs, *landed):
         """The files in which a merge would conflict.  Work of one side that the other has through main is no conflict: `landed`
         are the last commits of such work and what brought them, and with each as the common commit it falls away."""
-        return set.intersection(*(set(self.merged(ours, theirs, since)[1]) for since in {None, *(self.since(ours, theirs, *pair) for pair in landed)}))
+        return set.intersection(*(set(self.merged(ours, theirs, since)[1]) for since in {None, *(self.since(ours, theirs, pair) for pair in landed)}))
 
     def renamed(self, old, new):
         """{new name: old name}"""
@@ -239,19 +246,26 @@ def sync(clone, onto=None, text=None, start=None, push=True):
         clone.git('add', '-A')
         clone.git('commit', '-q', '-m', text)
         said.append('committed %s' % count(len(changed), 'file'))
-    conflicts, other = [], ''
-    if there and not clone.has(there, 'HEAD') and clone.landed(there, main)[0] != there:
-        conflicts, other = clone.take(there), '%s/%s' % (clone.remote, here)
+
+    def bring(what, since):
+        # commits that a branch on the remote has too, this one or one that it is built on, are never replaced by others
+        alone = bool(since) and clone.ahead('HEAD', since) == clone.ahead('HEAD', since, '--remotes=' + clone.remote)
+        try:
+            return clone.take(what, since, replace=alone)
+        except Failed as e:  # a hook said no, or a file is in the way
+            raise Failed('; '.join([*said, 'not pushed: %s' % e])) from None
+    conflicts, taken = [], clone.landed(there, main) if there and not clone.has(there, 'HEAD') else (there, None)
+    if taken[0] != there:
+        # each side may have work of the other through main, as after somebody else brought the branch up to date
+        sides, other = ((clone.landed(clone.commit('HEAD'), main), there), (taken, 'HEAD')), '%s/%s' % (clone.remote, here)
+        conflicts = bring(there, clone.since('HEAD', there, *(pair for pair, side in sides if pair[0] and clone.has(pair[1], side))))
         if conflicts:
             raise Failed('; '.join(said + ['not pushed: %s has other commits, which conflict in %s. Run git merge %s' % (other, plain(*conflicts), other)]))
         said.append('took in what %s had' % other)
     if not clone.has(main, 'HEAD') and clone.text('merge-base', main, 'HEAD', ok=(0, 1)):  # else it has a history of its own
         (done, by), behind = clone.landed(clone.commit('HEAD'), main), clone.ahead(main, 'HEAD')
-        landed = clone.since('HEAD', main, done, by)
-        since = landed or (None if there else clone.text('merge-base', main, 'HEAD'))
-        # commits that a branch on the remote has too, this one or one that it is built on, are never replaced by others
-        alone = bool(since) and clone.ahead('HEAD', since) == clone.ahead('HEAD', since, '--remotes=' + clone.remote)
-        conflicts = clone.take(main, since, replace=alone)
+        landed = clone.since('HEAD', main, (done, by), taken if taken[1] and clone.has(there, 'HEAD') else (None, None))
+        conflicts = bring(main, landed or (None if there else clone.text('merge-base', main, 'HEAD')))
         if landed and done != by and not conflicts:
             said.append('%s has the work up to %s already, as %s' % (base, done[:7], clone.title(by)))
         said.append('conflicts with %s in %s, so it is not brought up to date. Run git merge %s/%s' % (base, plain(*conflicts), clone.remote, base)
