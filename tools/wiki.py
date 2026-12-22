@@ -55,19 +55,21 @@ class OpenWiki:
             self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf-8', env=env)
         except OSError as e:
             raise Failed('%s does not start: %s' % (command[0], e)) from e
-        self.ask('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'wiki.py', 'version': '1'}})
-        self.tell({'method': 'notifications/initialized'})
+        try:
+            self.ask('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'wiki.py', 'version': '1'}})
+            self.tell({'method': 'notifications/initialized'})
+        except Failed:
+            self.close()
+            raise
 
     def tell(self, message):
-        self.process.stdin.write(json.dumps({'jsonrpc': '2.0', **message}) + '\n')
-        self.process.stdin.flush()
+        with contextlib.suppress(BrokenPipeError):  # it has ended, and `ask` says so
+            self.process.stdin.write(json.dumps({'jsonrpc': '2.0', **message}) + '\n')
+            self.process.stdin.flush()
 
     def ask(self, method, params):
         self.last += 1
-        try:
-            self.tell({'id': self.last, 'method': method, 'params': params})
-        except BrokenPipeError:
-            pass  # it has ended, and the loop below says so
+        self.tell({'id': self.last, 'method': method, 'params': params})
         for line in self.process.stdout:
             answer = json.loads(line)
             if answer.get('id') == self.last:
@@ -84,7 +86,8 @@ class OpenWiki:
         return result.get('structuredContent') or json.loads(text)
 
     def close(self):
-        self.process.stdin.close()
+        with contextlib.suppress(BrokenPipeError):  # as above, for what was not sent
+            self.process.stdin.close()
         self.process.wait()
 
 
@@ -134,12 +137,17 @@ def write(path, text):
 
 
 def put_back(note):
-    """Give the files that a level changed what they held before, except one that somebody else has changed since."""
+    """Give the files that a level changed what they held before.  One that is neither as it was nor as the level left it stays:
+    somebody has changed it since, or a write was cut off.  What it held is then kept beside the note."""
     for path, (before, ours) in json.loads(content(note) or '{}').items():
         now = content(path)
         if now is not None and (now == ours or path not in (CONFIG, IGNORE) and
                                 SECTION.sub('', now).strip() == SECTION.sub('', before or '').strip()):
             write(path, before)
+        elif now != before and ours is not None:
+            kept = '%s.%s' % (note, path.lstrip('.'))
+            write(kept, before or '')
+            print('wiki.py: %s was not put back, because it has changed since. What it held before is in %s.' % (path, kept), file=sys.stderr)
     write(note, None)
 
 
@@ -176,10 +184,14 @@ def slug(text):
     return re.sub(r'[^a-z0-9]+', '-', text.lower()).strip('-')
 
 
-def id_of(text):
-    """The id in the block of settings that a page starts with."""
+def settings(text):
+    """The block of settings that a page starts with, without the lines around it."""
     block = re.match(r'---\n(.*?)^---$', text, re.S | re.M)
-    found = block and re.search(r'^id:[ \t]*["\']?([^"\'\s#]+)', block.group(1), re.M)
+    return block.group(1) if block else None
+
+
+def id_of(text):
+    found = re.search(r'^id:[ \t]*["\']?([^"\'\s#]+)', settings(text) or '', re.M)
     return found.group(1) if found else None
 
 
@@ -187,18 +199,17 @@ def give_id(page, wiki):
     """Give a page the permanent id that AI-XF asks for.  The one that it had in the last commit stays, whatever it says now."""
     with open(page, encoding='utf-8') as f:
         text = f.read()
-    if not text.startswith('---\n'):
+    top, now = settings(text), id_of(text)
+    if top is None:
         return
-    now = id_of(text)
     name = id_of(git('show', 'HEAD:' + page)) or now or slug(os.path.relpath(page, wiki)[:-len('.md')])
     taken = [path for path in glob.glob(glob.escape(wiki) + '/**/*.md', recursive=True)
              if os.path.normpath(path) != os.path.normpath(page) and id_of(content(path) or '') == name]
     if not name or taken:
         raise Failed('%s needs an `id` of its own at its top: %s.' % (page, '%s has the id %s already' % (taken[0], name) if taken else 'its name gives none'))
     if now != name:
-        top, end, rest = text[len('---\n'):].partition('---\n')
         with open(page, 'w', encoding='utf-8') as f:
-            f.write('---\nid: %s\n' % name + re.sub(r'(?m)^id:.*\n', '', top) + end + rest)
+            f.write('---\nid: %s\n' % name + re.sub(r'(?m)^id:.*\n', '', top) + text[len('---\n' + top):])
 
 
 def repository():
@@ -253,7 +264,8 @@ def read(path):
                 found = yaml.safe_load(text)
             except yaml.YAMLError as e:
                 raise Failed('%s: %s' % (path, e)) from e
-    except (OSError, ImportError, ValueError) as e:
+        found = json.loads(json.dumps(found, default=str))  # YAML knows dates and names that are numbers, and OpenWiki only text
+    except (OSError, ImportError, ValueError, TypeError) as e:
         raise Failed('%s: %s' % (path, e)) from e
     if not isinstance(found, dict):
         raise Failed('%s holds no names with values, such as `pages:` or `claims:`.' % path)
@@ -302,7 +314,7 @@ def run(server, command, args, level):
         raise Failed('No run is open here. Start one with `begin`.')
     run_id = begin(server, 'update', level)['runId']
     if command == 'plan':
-        return server.call('submit_plan', runId=run_id, **read(args[0]))
+        return server.call('submit_plan', **{**read(args[0]), 'runId': run_id})
     if command == 'finish':
         answer = server.call('finish', runId=run_id)
         return {**answer, **write_manifest(wiki, level)}
@@ -314,7 +326,7 @@ def run(server, command, args, level):
         if not os.path.isfile(page):
             raise Failed('%s is not written yet.' % page)
         give_id(page, wiki)
-        answer = server.call('submit_page', runId=run_id, jobId=answer['job']['id'], **read(args[0]))
+        answer = server.call('submit_page', **{**read(args[0]), 'runId': run_id, 'jobId': answer['job']['id']})
     return answer
 
 

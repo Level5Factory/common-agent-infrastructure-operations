@@ -111,7 +111,7 @@ def test_a_written_wiki_is_updated_and_an_interrupted_run_goes_on_as_it_was(wiki
 
 @pytest.mark.parametrize('committed, written, kept', [
     (TEXT, TEXT.replace('type', 'id: "own"\ntype'), 'id: "own"\n'), (TEXT.replace('type', 'id: old\ntype'), TEXT, 'id: old\n'),
-    (TEXT.replace('type', 'id: old\ntype'), TEXT.replace('type', 'x: 1\nid: new\ntype'), 'id: old\n')])
+    (TEXT.replace('type', 'id: old\ntype'), TEXT.replace('type', 'x: 1 ---\nid: new\ntype'), 'id: old\n')])
 def test_an_id_never_changes(wiki, committed, written, kept):
     wiki.box.commit(**{PAGE: committed})
     wiki('begin', 'update')
@@ -220,14 +220,16 @@ def test_what_a_level_changed_is_put_back_even_if_the_command_was_killed(wiki, h
     assert wiki.box.sh('git', 'status', '--short') == ''
 
 
-def test_what_somebody_wrote_after_the_command_was_killed_stays(wiki):
+def test_what_somebody_wrote_after_the_command_was_killed_stays(wiki, capsys):
     wiki.box.commit(**OWN)
-    note = {'.openwiki.json': (None, 'ours'), 'AGENTS.md': ('Rules.\n', None), 'CLAUDE.md': ('Gone.\n', None)}
+    note = {'.openwiki.json': ('before', 'ours'), 'AGENTS.md': ('Rules.\n', None), 'CLAUDE.md': ('Gone.\n', None)}
     wiki.box.write('.git/wiki-level.json', json.dumps(note))
     wiki.box.write('AGENTS.md', 'Rules.\nMore.\n')
     with pytest.raises(SystemExit, match='No run is open'):
         wiki('next')
     assert wiki.box.sh('git', 'status', '--short') == 'M AGENTS.md' and not os.path.exists('.git/wiki-level.json')
+    assert '.openwiki.json was not put back' in capsys.readouterr().err
+    assert (wiki.box.clone / '.git/wiki-level.json.openwiki.json').read_text() == 'before'
 
 
 def test_two_commands_never_work_at_once(wiki):
@@ -246,6 +248,8 @@ def test_what_is_handed_in_may_be_yaml(wiki, monkeypatch):
         (wiki.box.tmp / 'plan.yaml').write_bytes(text)
         with pytest.raises(SystemExit, match='plan.yaml'):
             wiki('plan', '../plan.yaml')
+    wiki.box.write('../plan.yaml', 'pages: [{title: 2030-01-01, 1: true}]\nrunId: mine\n')
+    assert wiki('plan', '../plan.yaml') == {'pages': [{'title': '2030-01-01', '1': True}], 'tool': 'submit_plan'}
     wiki.box.write('../plan.yaml', 'pages: []')
     monkeypatch.setitem(sys.modules, 'yaml', None)
     with pytest.raises(SystemExit, match='yaml'):
@@ -271,7 +275,9 @@ def test_what_goes_wrong_is_said_in_one_line(wiki, tmp_path, monkeypatch):
         wiki('next')
 
 
-@pytest.mark.parametrize('command, said', [([sys.executable, '-c', ''], 'ended without an answer'), (['no-such-program'], 'does not start')])
+@pytest.mark.parametrize('command, said', [
+    ([sys.executable, '-c', ''], 'ended without an answer'), (['no-such-program'], 'does not start'),
+    ([sys.executable, '-c', 'import os; input(); os.close(0); print(\'{"id": 1, "result": {}}\', flush=True); os._exit(0)'], 'ended without an answer')])
 def test_a_server_that_does_not_run(wiki, command, said):
     with pytest.raises(SystemExit, match=said):
         wk.main(['begin'], command)
