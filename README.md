@@ -16,12 +16,13 @@ Small tools for repositories where several agents and people work at once. They 
 | Shared files | Keeps copies of files that several repositories share equal to their source, and brings them up to date | Command, `tools/copies.py` | [docs/copies.md](docs/copies.md) |
 | Budget | Shows what GitHub Actions and Claude's reviews used, where it went and whether the pace fits. It needs no key. For private repositories | GitHub action | [docs/budget.md](docs/budget.md) |
 | Documentation | Has an agent write a wiki of the code that says which lines each statement rests on, in open formats: OpenWiki, OKF and AI-XF | Command, `tools/wiki.py` | [docs/documentation.md](docs/documentation.md) |
+| Model choice | Says which model and effort a step gets, from how hard it is to work out and to do. Vendors, models, levels and steps are your settings | Command, `tools/models.py` | [docs/models.md](docs/models.md) |
 | Git mend | Shows in one call whether work is in the main branch and which commit brought it, even after a squash, and who else changes the same files | Command, `tools/git_mend.py` | [docs/git-mend.md](docs/git-mend.md) |
 | Coordination | Lets agents claim issues, hand them over and take a number that nobody else can take, without a server | Command, `coordination/agent_claims.py` | [docs/coordination.md](docs/coordination.md) |
 
 **Do several repositories of one organization use these?** Then they do not call this repository. They call one of the organization's own, which holds its choice of tools and settings: see [A layer for your organization](docs/organization-layer.md).
 
-Each tool works alone. They need Python 3.11 or later, git and the [gh](https://cli.github.com) command, and no other package. GitHub is the only code host so far, and [`hosts/hosting.py`](hosts/hosting.py) says what a file for another one has to do. There are some exceptions: the wiki also needs Node.js and PyYAML, the review a Claude subscription or API key, the reading an API key, and the checks install the tools that they run.
+Each tool works alone. They need Python 3.11 or later, git and the [gh](https://cli.github.com) command, and no other package. GitHub is the only code host so far, and [`hosts/hosting.py`](hosts/hosting.py) says what a file for another one has to do. There are some exceptions: the wiki also needs Node.js and PyYAML, the review a Claude subscription or API key, the reading an API key, the model choice PyYAML if your files are YAML, and the checks install the tools that they run.
 
 ## Use an action
 
