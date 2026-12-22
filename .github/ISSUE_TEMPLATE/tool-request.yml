@@ -1,11 +1,11 @@
 name: Request for a tool
 description: Something costs time or tokens again and again, and a program could stop it
-labels: [tool request]
+title: "Tool request: "
 body:
   - type: markdown
     attributes:
       value: |
-        This page is public. Describe the problem in general words, and don't name your project or repository: the tool will be for everybody, so who asks doesn't matter. Is there a request for the same problem already? Then add your case there. [When a tool is worth it](https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/recurring-issues.md)
+        This page is public. Describe the problem in general words, and don't name your project or repository: the tool will be for everybody, so who asks doesn't matter. A private example belongs in a private repository, and [three checks](https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/going-public.md) come before anything is sent. Is there a request for the same problem already? Then add your case there. [When a tool is worth it](https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/recurring-issues.md)
   - type: textarea
     attributes:
       label: What keeps happening?

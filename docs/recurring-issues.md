@@ -4,8 +4,8 @@ What costs time or tokens again and again is often work for a program, and so is
 
 ## Ask for a tool
 
-1. Look through the [requests](https://github.com/Level5Factory/common-agent-infrastructure-operations/issues?q=label%3A%22tool+request%22), closed ones too. If yours is there, add your case and how often it came up. A second project with the same problem says more than a second request.
-2. If not, fill in [the form](https://github.com/Level5Factory/common-agent-infrastructure-operations/issues/new?template=tool-request.yml). It has four questions: What keeps happening? How often, and in how many projects? What does it cost, or what goes wrong? What could stop it? Only the first two need an answer, because what a tool would save often shows only later. An agent opens an issue with the same headings and the label `tool request`.
+1. Look through the [requests](https://github.com/Level5Factory/common-agent-infrastructure-operations/issues?q=is%3Aissue+in%3Atitle+%22tool+request%22), closed ones too. If yours is there, add your case and how often it came up. A second project with the same problem says more than a second request.
+2. If not, fill in [the form](https://github.com/Level5Factory/common-agent-infrastructure-operations/issues/new?template=tool-request.yml). It has four questions: What keeps happening? How often, and in how many projects? What does it cost, or what goes wrong? What could stop it? Only the first two need an answer, because what a tool would save often shows only later. An agent opens an issue with the same headings and a title that starts with `Tool request: `, because that is how the search finds it.
 3. Go on with your work. The answer comes in the request, which is closed with the setting, the tool, or the reason why there will be none.
 
 **Don't name your project or repository.** The tools here are for everybody, so who asks doesn't matter. Say how many projects have the problem, and describe it in general words.
@@ -15,7 +15,7 @@ What costs time or tokens again and again is often work for a program, and so is
 For your agents, put this into `AGENTS.md`:
 
 ```markdown
-When the same problem costs you time or tokens for the third time, don't work around it again: add your case to the tool requests, or open one. Then go on with your work.
+When the same problem costs you time or tokens for the third time, don't work around it again: ask for a tool, as https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/recurring-issues.md says. Requests are public. So describe the problem in general words, name no project or repository, and send nothing before the three checks on that page have passed. Then go on with your work.
 ```
 
 ## What gets which answer
