@@ -107,6 +107,10 @@ through, or a change that does not do what its description says. Name the way it
 worth saying is `minor`: a clear improvement, and a case that hardly ever happens, says what is wrong when it does,
 and loses or reveals nothing. Leave out matters of taste and anything that the diff does not bear out.
 
+Where a change is only to a page that describes the software, judge whether the description is right and clear. A
+weakness in what it describes is at most `minor` there, because merging the page does not change the software. That
+does not hold for a text that tells people or agents what to do.
+
 Under `not_checked`, name what you could not judge from what you got, such as a function that the change calls and
 that you cannot see, or what the description says about another issue or another repository. Leave the list empty if
 there is none. That you cannot see something is no reason to refuse by itself. It is one if merging would do harm
