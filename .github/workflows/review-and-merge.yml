@@ -40,7 +40,7 @@ jobs:
       verdict: ${{ steps.review.outputs.verdict }}
     steps:
       # no review where a check has failed
-      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@fd2472e32d90ec17d6281a011dcfe26103bd5460
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@7473661f412cad9700985f4a2ebd9b072d33e354
         with:
           only-wait: true
           checks: ${{ env.CHECKS }}
@@ -49,7 +49,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - id: review
-        uses: Level5Factory/common-agent-infrastructure-operations/actions/review@fd2472e32d90ec17d6281a011dcfe26103bd5460
+        uses: Level5Factory/common-agent-infrastructure-operations/actions/review@7473661f412cad9700985f4a2ebd9b072d33e354
         with:
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           vendor: claude # whose key the next line gives
@@ -57,14 +57,8 @@ jobs:
           private-terms: ${{ secrets.PRIVATE_TERMS }} # what must not become public: docs/leaks.md
           generated: "*openwiki/.claims/*" # the notes of the wiki's tool, full of long hashes
           max-tokens: 150000 # a change in 20 files with its tests did not fit into the usual 100000
+          model: claude-sonnet-5-6
           effort: medium
-          light: | # what the wiki's tool writes, but not the page that agents read first
-            *openwiki/index.md
-            *openwiki/*/*.md
-            *openwiki/manifest.ai-xf.yaml
-            *openwiki/.*.json
-          light-model: claude-haiku-5-5
-          light-effort: high
           careful-effort: high # for a change to what runs checks, pins packages or tells agents how to work
           trusted: ${{ github.repository }} # so that the reviewer knows which commits of these actions have been merged
 
@@ -81,7 +75,7 @@ jobs:
       checks: read
       statuses: read
     steps:
-      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@fd2472e32d90ec17d6281a011dcfe26103bd5460
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/merge@7473661f412cad9700985f4a2ebd9b072d33e354
         with:
           checks: ${{ env.CHECKS }}
           by-hand: none # green checks and a passing review are enough for every file

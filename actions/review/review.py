@@ -11,6 +11,7 @@
     TRUSTED                                               repositories whose default branch counts as reviewed, one on each line (prepare)
     GENERATED                                             patterns of files that a tool writes, one on each line (prepare)
     HAS_KEY                                               `true` when there is a key (prepare)
+    DAILY                                                 how many reviews the repository gets in 24 hours, or nothing for any number (prepare)
     VENDOR                                                who reviews with that key: a file in vendors/ (prepare, ask)
     MODEL, EFFORT                                         the model, if it is not the usual one, and how hard it thinks (prepare, ask)
     CAREFUL_MODEL, CAREFUL_EFFORT                         the same for a change that needs special care, if they are to differ (prepare)
@@ -22,7 +23,7 @@
     LOG                                                   the file in which Claude Code kept what happened (publish)
     GH_TOKEN                                              reads issues and earlier reviews (prepare), writes a review (publish)
 
-The output `verdict` is `none` when there is no key, and otherwise `approve` or `changes`.  An answer that is missing or that
+The output `verdict` is `none` when there is no key or no review left for today, and otherwise `approve` or `changes`.  An answer that is missing or that
 contradicts itself never counts as an approval.  Once a review has asked for changes, the same material is not reviewed again.
 The answer, or the reason why there is none, goes from `ask` to `publish` in a file, because GitHub shows in the log what goes from step to step in any other way.
 """
@@ -36,6 +37,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import time
 
 for near in (('..', 'merge'), ('..', '..', 'vendors'), ('..', '..', 'hosts'), ('..', '..', 'tools')):
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), *near))
@@ -273,6 +275,21 @@ def earlier(refused):
     return {'earlier.md': EARLIER + last['body'].split('\n<!-- ', 1)[0].rstrip() + '\n'} if last else {}
 
 
+def lately(repo, most):
+    """How many reviews this action has posted in the repository in the last 24 hours, counted up to `most`."""
+    since, found, page = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 24 * 3600)), 0, 1
+    while True:
+        pulls = hosting.ask('repos/%s/pulls?state=all&sort=updated&direction=desc&per_page=100&page=%d' % (repo, page))
+        for pull in pulls:
+            if found >= most or pull['updated_at'] < since:
+                return found
+            found += sum((posted['user'] or {}).get('login') == BOT and posted['submitted_at'] >= since
+                         for _, posted in marked(hosting.every('repos/%s/pulls/%d/reviews' % (repo, pull['number'])), MARKS))
+        if len(pulls) < 100:
+            return found
+        page += 1
+
+
 def shows(path):
     """Whether there is anything to see at `path`. The empty folder of a submodule that was not checked out can stay behind."""
     return os.path.lexists(path) and not (os.path.isdir(path) and not os.path.islink(path) and not os.listdir(path))
@@ -373,8 +390,12 @@ def prepare():
     model, effort = (kind and os.environ.get('%s_%s' % (kind, name)) or os.environ.get(name) or '' for name in ('MODEL', 'EFFORT'))
     material = [brief(''), ANSWER, model, who.MODEL, effort, sorted(parts.items()), sorted(seen.items())]
     digest = hashlib.sha256(json.dumps(material).encode()).hexdigest()
+    daily = os.environ.get('DAILY', '').strip() or '0'
+    if not re.fullmatch('[0-9]+', daily):
+        sys.exit('::error title=Not reviewed::The setting `daily` is a number of reviews, not `%s`.' % quiet(daily))
     try:
         refused = refusals(hosting.every('repos/%s/pulls/%d/reviews' % (os.environ['GITHUB_REPOSITORY'], pull['number'])))
+        full = int(daily) and lately(os.environ['GITHUB_REPOSITORY'], int(daily)) >= int(daily)
     except hosting.Failed as e:
         sys.exit('::error title=Not reviewed::The earlier reviews cannot be read. Run the job again. %s' % e)
     before = [posted['html_url'] for words, posted in refused if words[1:2] == [digest]]
@@ -382,6 +403,10 @@ def prepare():
         output('verdict', 'changes')
         sys.exit('::error title=Reviewed before::A review has asked for changes in exactly this already: %s. Push a commit, or change the '
                  'description and run the job again, to have it reviewed again.' % before[0])
+    if full:
+        output('verdict', 'none')
+        sys.exit('::error title=Not reviewed::The workflow has posted %s in this repository in the last 24 hours, and the setting `daily` allows no '
+                 'more. Run the job again later. %s' % ('1 review' if daily == '1' else daily + ' reviews', INSTEAD))
     output('digest', ' '.join((digest, name_of(parts), held_to(parts, pull['base']['ref']))))
     # Take the rest out of sight, unless it has changes of its own. `git sparse-checkout disable` brings it back
     git('sparse-checkout', 'set', '--no-cone', '!/*')

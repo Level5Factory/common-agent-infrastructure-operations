@@ -333,6 +333,42 @@ def test_changes_that_were_asked_for_are_still_needed_and_not_reviewed_twice(pul
     assert pull.output() == 'verdict=changes\n'
 
 
+def posted(at, user='github-actions[bot]', body='**Review.** Text\n\n<!-- review: approve d2 -->'):
+    return {'user': user and {'login': user}, 'body': body, 'html_url': 'https://example.com/1', 'submitted_at': at}
+
+
+@pytest.mark.parametrize('daily, there', [('3', True), ('4', False), ('', False), ('0', False), ('1', True)])
+def test_no_more_reviews_in_a_day_than_the_setting_allows(pull, monkeypatch, daily, there):
+    monkeypatch.setattr(rv.time, 'time', lambda: 1893672000)  # 2030-01-03T12:00:00Z
+    monkeypatch.setenv('DAILY', daily)
+    pull.answer('repos/example/project/pulls?state=all&sort=updated&direction=desc&per_page=100&page=1',
+                [{'number': n, 'updated_at': at} for n, at in ((5, '2030-01-03T11:00:00Z'), (4, '2030-01-03T10:00:00Z'), (3, '2030-01-02T11:59:59Z'))])  # nobody asks for 3
+    pull.answer(REVIEWS, [posted('2030-01-02T11:00:00Z'), posted('2030-01-02T12:00:00Z'), posted('2030-01-03T10:00:00Z', 'ann'), posted('2030-01-03T10:00:00Z', None)])
+    pull.answer(REVIEWS.replace('/5/', '/4/'), [posted('2030-01-03T09:00:00Z', body='**Review.**\n\n<!-- claude-review: changes d3 -->'), posted('2030-01-03T10:00:00Z', body='Fine.'),
+                                                posted('2030-01-03T10:00:00Z')])
+    if there:
+        with pytest.raises(SystemExit, match='has posted %s in this repository in the last 24 hours, .*docs/land.md' % ('1 review' if daily == '1' else '3 reviews')):
+            rv.prepare()
+        assert pull.output() == 'verdict=none\n' and (pull.clone / 'a.txt').exists()
+    else:
+        rv.prepare()
+        assert 'digest=' in pull.output() and 'verdict=' not in pull.output()
+
+
+def test_a_limit_that_is_no_number_stops_the_review(pull, monkeypatch):
+    monkeypatch.setenv('DAILY', 'few')
+    with pytest.raises(SystemExit, match='`daily` is a number of reviews, not `few`'):
+        rv.prepare()
+
+
+def test_what_was_asked_for_is_said_also_when_the_day_is_full(pull, digest, monkeypatch):
+    monkeypatch.setattr(rv, 'lately', lambda repo, most: most)
+    monkeypatch.setenv('DAILY', '1')
+    before(pull, 'changes', digest)
+    with pytest.raises(SystemExit, match='asked for changes in exactly this already'):
+        rv.prepare()
+
+
 def test_a_change_keeps_its_name_when_only_the_branch_that_it_goes_into_moves_on():
     def name(text, about='# Greet'):
         return rv.name_of({'pull-request.md': about, 'changes.diff': text})

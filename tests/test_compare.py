@@ -112,7 +112,7 @@ def test_a_change_that_cannot_be_read_is_named(finished, capsys, commit, why):
 @pytest.mark.parametrize('change, why', [
     (lambda box, env: box.write('cases.toml', ''), 'it has no [[case]]'), (lambda box, env: box.write('cases.toml', '[[case'), 'Expected'), (lambda box, env: box.cases(5, more='fault = 1'), 'no more'),
     (lambda box, env: box.cases(5, commit='abc'), 'a full `commit`'), (lambda box, env: env.setenv('CASES', 'none.toml'), 'none.toml'), (lambda box, env: env.setenv('VENDOR', 'nobody'), 'nobody'),
-    (lambda box, env: env.setenv('ONLY', '6 7'), 'nothing for: 7'), (lambda box, env: env.setenv('ONLY', 'all'), 'not: all')])
+    (lambda box, env: env.setenv('ONLY', '6 7'), 'nothing for: 7'), (lambda box, env: env.setenv('ONLY', '5 all'), 'not: all')])
 def test_wrong_settings_stop_it_before_anybody_is_asked(finished, monkeypatch, capsys, change, why):
     change(finished, monkeypatch)
     assert compare.main() == 1
