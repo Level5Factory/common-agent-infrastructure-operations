@@ -18,6 +18,7 @@ a workflow reviews first, this only does what that one left undone.  Run it in a
 It exits with 1 and says why if the pull request stays open.
 """
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -185,7 +186,7 @@ def ready(repo, pull, settings, options, parts, digest, ends):
         why.append(str(e))
     code = hashlib.sha256(json.dumps([repo, number, why]).encode()).hexdigest()[:8]
     if why and options.agreed != code:
-        raise Leave('%s Once a person has said yes to exactly that, add this: --agreed %s' % (' '.join(why), code))
+        raise Leave('%s Once a person has said yes to exactly that, add this, and for `finish` also --where, which says where that yes can be found: --agreed %s' % (' '.join(why), code))
     if why and options.step == 'finish' and not options.where.strip():
         raise Leave('Say with --where whose yes that is and where it can be found. It is posted, so name no person if everybody can read it.')
     return why
@@ -260,6 +261,12 @@ def start(repo, pull, settings, options):
           'Then run: land.py finish %d %s' % (model, path, number, answer))
 
 
+@functools.lru_cache(None)
+def say(text):
+    """Once in a run."""
+    print(text, file=sys.stderr)
+
+
 def unfit(text, private):
     """What keeps a text out of the repository, unless that is private.  It is said only here: a session is private, and the pull request is not."""
     if private:
@@ -267,7 +274,7 @@ def unfit(text, private):
     try:
         known = leaks.lists([], needed=False)
         if not known:
-            print('No list of private terms is set up here, so the text is only searched for keys and tokens. See docs/leaks.md.', file=sys.stderr)
+            say('No list of private terms is set up here, so what goes out is only searched for keys and tokens. See docs/leaks.md.')
         return leaks.unfit(text, known)
     except Exception as e:  # whatever it is, nothing goes out unchecked
         return ['it could not be checked: %s' % e]
@@ -324,7 +331,7 @@ def finish(repo, pull, settings, options, private):
     if agreed:
         said = 'A person has said yes to this: %s\n\nWhere, as the agent that merges it says: %s' % tuple(map(review.quiet, (' '.join(agreed), options.where)))
         # it is there already if the merge itself failed the last time
-        if not any(posted['commit_id'] == commit and (posted['body'] or '').startswith(said) for posted in reviews(repo, number)):
+        if not any(posted['commit_id'] == commit and ' '.join((posted['body'] or '').split()) == ' '.join(said.split()) for posted in reviews(repo, number)):
             ask('repos/%s/pulls/%d/reviews' % (repo, number), event='COMMENT', commit_id=commit, body=said)
     done = ask('repos/%s/pulls/%d/merge' % (repo, number), 'PUT', sha=commit, merge_method=settings['method'], **message)
     print('Merged as %s.' % done['sha'])

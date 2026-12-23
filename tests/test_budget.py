@@ -154,6 +154,13 @@ def test_the_reviews(box, run):
     assert len(notes) == 1 and 'does not count here' in notes[0]
 
 
+def test_a_vendor_that_nobody_is_called_is_named(box, run):
+    reviews(box, [review(0.2), review(0.4, vendor='acme')])
+    said = run(API.replace('vendor = "claude"', 'vendor = "Claude"'))
+    assert 'No review by the vendor `Claude` says what it took. There are some by: `acme`, `claude`.' in str(said)
+    assert 'Is the name right' not in str(run(API))
+
+
 def test_each_vendor_can_have_a_budget_of_its_own(box, run):
     old = review(0.1, vendor=None, mark='claude-usage')  # as older versions of the action wrote it
     reviews(box, [review(0.2), review(0.4, vendor='acme'), old])
