@@ -1,7 +1,9 @@
 """How the keys of many services look, and those that only show in a guide or a test how one looks.  For leaks.py."""
 import re
 
-LOOKS = {  # whose, what stands in each of them, so that a text without it costs nothing, and the whole
+# whose, what stands in each of them, so that a text without it costs nothing, the whole, and how one looks behind a label that belongs to it.
+# Where the key is only a part of that, it is the group
+LOOKS: dict[str, tuple] = {
     'GitHub': (('gho_', 'ghp_', 'ghr_', 'ghs_', 'ghu_', 'github_pat_'), r'gh[pousr]_[A-Za-z0-9]{36,}|ghs_\d+_eyJ[\w.-]{40,}|github_pat_\w{60,}'),
     'GitLab': (('gl', 'GR1348941'), r'gl(?:pat|ptt|dt|rt|cbt|soat|ft|oas|imt|agent|ffct)-[\w-]{20,}|GR1348941[\w-]{20}'),
     'Bitbucket or Atlassian': (('ATATT', 'ATBB', 'ATCTT'), r'AT(?:ATT|BB|CTT)[\w=-]{28,}'),
@@ -11,24 +13,25 @@ LOOKS = {  # whose, what stands in each of them, so that a text without it costs
     'a service whose keys start with sk-': (('sk-',), r'sk-(?:[a-z0-9]{1,8}-){0,3}(?:(?=[A-Za-z]{0,60}\d)(?=\d{0,60}[A-Za-z])[A-Za-z0-9]{20,}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})'),
     'xAI': (('xai-',), r'xai-[A-Za-z0-9]{60,}'),
     'Groq': (('gsk_',), r'gsk_[A-Za-z0-9]{40,}'),
-    'Google': (('AIza', 'GOCSPX-', 'ya29.'), r'AIza[\w-]{35}(?![\w-])|GOCSPX-[\w-]{28}|ya29\.[\w-]{60,}'),
-    'Cursor': (('key_',), r'key_[0-9a-f]{64}\b'),
-    'Hugging Face': (('hf_', 'api_org_'), r'(?:hf|api_org)_[A-Za-z0-9]{34,}\b'),
+    'Google': (('AIza', 'GOCSPX-', 'ya29.'), r'AIza[\w-]{35}|GOCSPX-[\w-]{28}|ya29\.[\w-]{60,}'),
+    'Cursor': (('key_',), r'key_[0-9a-f]{64}(?![A-Za-z0-9])'),
+    'Hugging Face': (('hf_', 'api_org_'), r'(?:hf|api_org)_[A-Za-z0-9]{34,}'),
     'Perplexity': (('pplx-',), r'pplx-[A-Za-z0-9]{40,}'),
     'Replicate': (('r8_',), r'r8_[A-Za-z0-9]{37}'),
     'LangSmith': (('lsv2_',), r'lsv2_(?:pt|sk)_[0-9a-f]{32}_[0-9a-f]{10}'),
     'Tavily': (('tvly-',), r'tvly-[\w-]{32,}'),
     'AWS': (('AKIA', 'ASIA', 'ABIA', 'ACCA', 'ABSK', 'ecret', 'SECRET'),
-            r'(?:AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b|ABSK[A-Za-z0-9+/]{100,}|(?i:(?:aws)?secret[_-]?(?:access[_-]?)?key)["\']?\s{0,9}(?:=>|[=:,])?\s{0,9}["\']?[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])'),
-    'Azure': (('AccountKey=', 'SharedAccessKey=', 'Q~'), r'(?:AccountKey|SharedAccessKey)=[A-Za-z0-9+/]{40,}={0,2}|[\w.~]{3}\dQ~[\w.~-]{31,34}(?![\w.~-])'),
+            r'(?:AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}(?![A-Za-z0-9])|ABSK[A-Za-z0-9+/]{100,}',
+            r'(?i:secret[_-]?(?:access[_-]?)?key)(?:[^\w\n/+]{1,12}[\w.]{1,40}\()?[^A-Za-z0-9\n/+]{0,20}(?<![A-Za-z0-9])([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])'),
+    'Azure': (('ccountKey', 'SharedAccessKey', 'Q~'), r'[\w.~]{3}\dQ~[\w.~-]{31,34}', r'(?:[Aa]ccountKey|SharedAccessKey)[^\w\n/+]{1,12}([A-Za-z0-9+/]{40,}={0,2})'),
     'Slack': (('xox', 'xapp-', 'hooks.slack.com'), r'xox[a-eoprs]-[\w%-]{20,}|xapp-\d-[\w-]{20,}|hooks\.slack\.com/(?:services|workflows|triggers)/[\w/]{30,}'),
     'Discord': (('/api/webhooks/', '.'), r'discord(?:app)?\.com/api/webhooks/\d{15,}/[\w-]{50,}|[MNO][A-Za-z0-9]{23,27}\.[\w-]{6}\.[\w-]{27,40}(?![\w-])'),
-    'Telegram': ((':AA',), r'\d{8,10}:AA[\w-]{33}(?![\w-])'),
-    'npm': (('npm_',), r'npm_[A-Za-z0-9]{36}\b'),
+    'Telegram': ((':AA',), r'\d{8,10}:AA[\w-]{33}', r'bot(\d{8,10}:AA[\w-]{33})'),
+    'npm': (('npm_',), r'npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])'),
     'PyPI': (('pypi-AgE',), r'pypi-AgE[\w-]{50,}'),
     'RubyGems': (('rubygems_',), r'rubygems_[0-9a-f]{48}'),
-    'crates.io': (('cio',), r'cio[A-Za-z0-9]{32}\b'),
-    'NuGet': (('oy2',), r'oy2[a-z0-9]{43}\b'),
+    'crates.io': (('cio',), r'cio[A-Za-z0-9]{32}(?![A-Za-z0-9])'),
+    'NuGet': (('oy2',), r'oy2[a-z0-9]{43}(?![A-Za-z0-9])'),
     'Docker': (('dckr_',), r'dckr_(?:pat|oat)_[\w-]{27,}'),
     'DigitalOcean': (('_v1_',), r'do[opr]_v1_[0-9a-f]{64}'),
     'Fly.io': (('fm1', 'fm2_', 'fo1_'), r'fo1_[\w-]{43}|fm(?:1[ar]|2)_[A-Za-z0-9+/]{100,}'),
@@ -51,20 +54,20 @@ LOOKS = {  # whose, what stands in each of them, so that a text without it costs
     'Notion': (('ntn_',), r'ntn_[A-Za-z0-9]{40,}'),
     'Stripe': (('_live_', '_test_', 'whsec_'), r'(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}|whsec_[A-Za-z0-9+/]{30,}'),
     'Shopify': (('shp',), r'shp(?:at|ca|pa|ss)_[0-9a-fA-F]{32}'),
-    'Twilio': (('SK',), r'SK[0-9a-f]{32}\b'),
+    'Twilio': (('SK',), r'SK[0-9a-f]{32}(?![A-Za-z0-9])'),
     'SendGrid': (('SG.',), r'SG\.[\w-]{20,}\.[\w-]{40,}'),
-    'Mailgun or Mailchimp': (('key-', '-us'), r'key-[0-9a-f]{32}\b|[0-9a-f]{32}-us\d{1,2}\b'),
+    'Mailgun or Mailchimp': (('key-', '-us'), r'key-[0-9a-f]{32}(?![A-Za-z0-9])|[0-9a-f]{32}-us\d{1,2}(?![A-Za-z0-9])'),
     'Brevo': (('xkeysib-',), r'xkeysib-[0-9a-f]{64}-\w{16}'),
     'a signed token': (('.eyJ',), r'(?:eyJ(?<![\w-]eyJ)[\w-]{10,}|eyJ(?<![A-Za-z0-9]eyJ)[\w-]{10,4000})\.eyJ[\w-]{10,}\.[\w-]{20,}'),
     'a private key': (  # its lines may stand in code or in JSON, with their ends written as \\n
         ('PRIVATE KEY', 'Private-Lines:', 'AGE-SECRET-KEY-1', '"kty"'),
-        r'-----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----(?:(?:\s|\\[nr])*+(?:\w[\w-]*+: (?:(?!\\[nr]).)*+(?:\s|\\[nr])++)*+[A-Za-z0-9+/]{16,}|(?:[\s"\'`#+*>|,;/]|\\[nr\\])*+[A-Za-z0-9+/]{40,})'
-        r'|Private-Lines: \d+\s+[A-Za-z0-9+/=]{16,}|AGE-SECRET-KEY-1[A-Z0-9]{50,}|"kty"\s*:\s*"\w{2,3}"[^{}]{0,4000}"d"\s*:\s*"[\w-]{30,}"|"d"\s*:\s*"[\w-]{30,}"[^{}]{0,4000}"kty"'),
+        r'-----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----(?:(?:\s|\\[nr])*+(?:\w[\w-]*+: (?:(?!\\[nr]).)*+(?:\s|\\[nr])++)*+([A-Za-z0-9+/]{16,})|(?:[\s"\'`#+*>|,;/]|\\[nr\\])*+([A-Za-z0-9+/]{40,}))'
+        r'|Private-Lines: \d+\s+([A-Za-z0-9+/=]{16,})|AGE-SECRET-KEY-1[A-Z0-9]{50,}|"kty"\s*:\s*"\w{2,3}"[^{}]{0,4000}"d"\s*:\s*"([\w-]{30,})"|"d"\s*:\s*"([\w-]{30,})"[^{}]{0,4000}"kty"'),
     'a password in an address': (('://',), r'://[^\s/:"\'<>]*:(?!\\*\$\$?(?:\w+@|[{(])|\\*[#$]?\{|\*+@)[^\s/@"\'<>]+(?:@[^\s/@?,;&"\'<>]+)*@(?:[\w.-]+|\[[\da-fA-F:.]+\])')}
-SIGNS = [(sign, whose) for whose, (signs, _) in LOOKS.items() for sign in signs]
-KEYS = {whose: re.compile(pattern) for whose, (_, pattern) in LOOKS.items()}
-FOR_SHOW = re.compile(  # words that say so, and keys that the guides of their services show
-    r'(?i)example|placeholder|redacted|fake|dummy|not-?a-?real|your[-_]|xxxx|abcdefgh|1234567890'
+SIGNS = [(sign, whose) for whose, (signs, *_) in LOOKS.items() for sign in signs]
+KEYS = {whose: [*map(re.compile, patterns)] for whose, (_, *patterns) in LOOKS.items()}
+FOR_SHOW = re.compile(  # words that say so, the short ones only where they hardly come up by chance, and keys that the guides of their services show
+    r'(?i)example|placeholder|redacted|dummy|not-?a-?real|your[-_]|(?:^.{0,40}|(?<![a-z0-9]))(?:fake|xxxx)|(?:fake|xxxx)$|abcdefgh|1234567890'
     r'|SflKxwRJSMeKKF2QT4fwpMeJf36POk6|Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50u|4eC39HqLyjWDarjtT1z|16C7e42F292c6912E77|1B4a2e77838347a7E42')
 ADDRESS = re.compile(r'://([^/:]*):(.*)')
 HOST = re.compile(r'@(\[[\da-fA-F:.]+\]|[\w.-]*)')
@@ -93,7 +96,11 @@ def for_show(found):
 def keys(text):
     """(start, end, whose) for what looks like a key, unless it only shows how one looks."""
     for whose in dict.fromkeys([whose for sign, whose in SIGNS if sign in text]):
-        for found in KEYS[whose].finditer(text):
-            inside = found[0][0].isalnum() and re.match('[A-Za-z0-9]', text[max(0, found.start() - 1)]) and found.start()  # of a longer word
-            if not inside and len(set(found[0][-24:])) > 7 and not for_show(found[0]):
-                yield found.start(), found.end(), whose
+        for labelled, pattern in enumerate(KEYS[whose]):
+            at = 0
+            while found := pattern.search(text, at):
+                key, at = found[found.lastindex or 0], found.end()
+                if not labelled and found[0][0].isalnum() and re.search(r'[A-Za-z0-9]\Z', text[max(0, found.start() - 1):found.start()]):
+                    at = found.start() + 1  # within a longer word; the key itself may start behind that
+                elif len(set(key[-24:])) > 7 and not for_show(key):
+                    yield found.start(), found.end(), whose

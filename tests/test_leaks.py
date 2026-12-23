@@ -613,7 +613,7 @@ def test_the_script_in_the_guide_hands_a_push_to_a_verifier(box, monkeypatch):
     box.write(three, 'heron\n')
     monkeypatch.setenv('LEAKS_LISTS', three)
     assert push('main:refs/heads/yes').returncode == 0 and said.read_text().startswith(three + '\n')
-    assert 'No guard here' not in probe(box)
+    assert probe(box) == 'Git asks the guard.\n'
 
 
 def probe(box):
@@ -628,10 +628,12 @@ def test_the_guide_shares_the_hook_and_asks_whether_there_is_one(box, private, m
         script = next(part.partition('```')[0] for part in f.read().split('```sh\n') if 'git lfs' in part)
     assert probe(box) == 'No guard here.\n'
     push = hook(box, script.replace('/path/to/leaks.py', ROOT + '/tools/leaks.py').replace('git lfs pre-push "$@"', 'cat > ../second'))
-    assert probe(box) == ''
+    assert probe(box) == 'Git asks the guard.\n'
     (box.clone / '.git/hooks/pre-push').chmod(0o644)
     assert probe(box) == 'No guard here.\n'
-    (box.clone / '.git/hooks/pre-push').chmod(0o755)
+    hook(box, '#!/bin/sh\necho "another tool is not installed" >&2\nexit 1\n')
+    assert probe(box) == 'No guard here.\n'
+    push = hook(box, script.replace('/path/to/leaks.py', ROOT + '/tools/leaks.py').replace('git lfs pre-push "$@"', 'cat > ../second'))
     monkeypatch.setenv('LEAKS_LISTS', str(private('heron')))
     commit = box.commit('start')
     assert push('main').returncode == 0
@@ -773,6 +775,37 @@ def test_a_short_code_does_not_count_among_bytes(box, private, said):
     assert [line[:28] for line in said('a.woff2')[1]] == ['a.woff2: cannot be read, no ']
     (box.clone / 'a.woff2').write_bytes(b'wOF2' + attempts.MESS + b'\0heron and hxt\0' + attempts.MESS)
     assert said('a.woff2')[1][0].endswith(': list 1, line 3')
+
+
+@pytest.mark.parametrize('line, inside', [
+    ('heron', b'\0heron\0'), ('heron', b'\1\2heron\3'), ('zorb', b'\0Zorb\0'), ('re:hx-\\d+', b'\0hx-7\0'), ('re:kite\\s+fly', b'\1kite\nfly\0'), ('Blue Heron', b'\0Blue\n#\n# Heron\0'),
+    ('Gr\u00f6\u00dfe', 'Gr\u00f6\u00dfe'.encode('cp850')), ('Gr\u00f6\u00dfe', b'\0' + 'GR\u00d6\u00dfE'.encode('mac-roman')), ('\u0421\u0430\u043f\u0441\u0430\u043d', '\u0441\u0430\u043f\u0441\u0430\u043d'.encode('koi8-r') + b'\0'),
+    ('re:gr\u00f6\u00dfe\\d', 'Gr\u00f6\u00dfe7'.encode('cp1250')), ('Gr\u00f6\u00dfe', 'myGr\u00f6\u00dfeTool()'.encode('cp850'))])
+def test_a_word_that_stands_alone_among_bytes_is_named(private, line, inside):
+    found, closed = leaks.Search([leaks.List(1, private(line))]).look(b'\x7fELF' + attempts.MESS + b'\0' + inside + b'\0' + attempts.MESS)
+    assert {term for _, term, _ in found} == {'list 1, line 2'} and closed
+
+
+def test_other_codes_cost_little_where_a_term_cannot_stand(private, monkeypatch):
+    """A photo makes letters in each code, and a search of them all takes longer than anybody waits."""
+    search, read = leaks.Search([leaks.List(1, private('Gr\u00f6\u00dfe', 'heron'))]), []
+    hits = search.hits
+    monkeypatch.setattr(search, 'hits', lambda text, *rules, **more: read.append(len(text)) or hits(text, *rules, **more))
+    for data in (b'\xff\xd8\xff\xe0' + attempts.MESS * 9, 'Nur Gr\u00fc\u00dfe\n'.encode('cp1250') * 99):
+        read.clear()
+        assert not search.look(data)[0] and len(read) < 4
+
+
+@pytest.mark.parametrize('key, found', [
+    ('eyJ%sfAkE%s.eyJ%s.%s', True), ('eyJ%s-fake%s.eyJ%s.%s', False), ('eyJ%s%s.eyJ%s.%sfake', False), ('eyJfake%s%s.eyJ%s.%s', False)])
+def test_a_short_word_in_a_long_key_may_come_up_by_chance(key, found):
+    assert bool([*leaks.keys(key % ((attempts.chance(60),) * key.count('%s')))]) == found
+
+
+def test_only_the_key_itself_says_that_it_is_for_show():
+    head, secret = '-----BEGIN ' + 'PRIVATE KEY-----\n', attempts.chance(64)
+    for text in ('{"kty": "RSA", "kid": "example", "d": "%s"}', '{"d": "%s", "kid": "example", "kty": "RSA"}', head + 'Comment: ann@example.com\n\n%s'):
+        assert [*leaks.keys(text % secret)] and not [*leaks.keys(text % ('example' + secret))]
 
 
 def test_what_to_do_is_said_with_what_was_found(box, private, said):

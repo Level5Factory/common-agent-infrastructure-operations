@@ -67,14 +67,14 @@ If the guard gets no lines, it can't tell whether nothing is new or another prog
 
 ### Does git ask it?
 
-A tool for hooks can set `core.hooksPath` for one repository, which comes before your own setting, and git skips a hook that isn't executable. This gives the hook a list that doesn't exist, so a hook that works fails, and nothing is pushed:
+A tool for hooks can set `core.hooksPath` for one repository, which comes before your own setting, and git skips a hook that isn't executable. This gives the hook a list that doesn't exist, and looks for the words with which the guard then refuses. Nothing is pushed:
 
 ```sh
-LEAKS_LISTS=/nowhere git hook run --ignore-missing pre-push -- origin "$(git remote get-url origin)" </dev/null &&
-echo "No guard here."
+LEAKS_LISTS=/nowhere git hook run --ignore-missing pre-push -- origin "$(git remote get-url origin)" </dev/null 2>&1 |
+  grep -q -e "^leaks: not checked" -e "private terms is missing" && echo "Git asks the guard." || echo "No guard here."
 ```
 
-It needs git 2.36 or newer. For agents, set the folder in the environment in which they start. That comes before the settings of every repository:
+The second words are those of the [script for a verifier](going-public.md#leave-it-to-a-verifier). It needs git 2.36 or newer. For agents, set the folder in the environment in which they start. That comes before the settings of every repository:
 
 ```sh
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/path/to/folder
@@ -88,7 +88,7 @@ python3 leaks.py --history            # all branches, tags and commits here, bef
 python3 leaks.py - < description.md   # any text
 ```
 
-One megabyte takes one to three seconds, and a packed file as long as what is in it. If a file with all that is packed in it takes longer than a minute and another ten seconds for each megabyte, it counts as one that [the guard cannot read](#what-it-cannot-read), and what was found until then still counts. Windows has no clock for this, so there it goes on.
+One megabyte takes one to three seconds, and a packed file as long as what is in it. A text in an older code takes up to ten if the list has terms in such letters. If a file with all that is packed in it takes longer than a minute and another ten seconds for each megabyte, it counts as one that [the guard cannot read](#what-it-cannot-read), and what was found until then still counts. Windows has no clock for this, so there it goes on.
 
 It ends with 0 if nothing was found, with 1 if something was, and with 2 if it could not check. Git pushes only after a 0. `list 1, line 6` means line 6 of the first list. Where a name of a file holds a term, `***` stands in its place.
 
@@ -105,13 +105,13 @@ It knows how the keys of about 50 services look, private keys, signed tokens, an
 
 These pass, because guides and tests are full of them:
 
-- a key that holds a word such as `example`, or the same few letters again and again
+- a key that holds a word such as `example`, or `fake` at its start or as a word of its own, or the same few letters again and again
 - a variable in the place of a password
 - a password that only says what stands there, such as `password`, `my-secret` or `some-token`
 - the usual ones, such as `postgres` or `admin123`, on this computer or at a host without a dot in its name; at any other host they are found
 - any password at a host that nobody can have, such as `git.example`
 - a password in an address that has fewer than six signs, starts like a port, as in `8080:`, or holds a plain `/`, which an address writes as `%2F`
-- a key that stands right behind another letter or digit
+- a key that stands right behind another letter or digit, unless that belongs to its usual place, as in `storageAccountKey=` or the address of a bot
 
 For keys that have no form of their own, use the `secrets` kind of the [checks](checks.md) too.
 
@@ -155,4 +155,4 @@ It makes a repository for each attempt, hides an invented term or key in it, and
 - **It sees the options of a push (`-o`) and the branches that git refuses only in the command that runs above it.** If the computer doesn't show that command, it says so.
 - **It looks at a submodule's address**, and not at what is in the submodule.
 - **`git push --no-verify` goes around it**, and so does everything that isn't a push, such as a comment written on GitHub. Check that text with `leaks.py -` first.
-- **A short term can come up by chance.** With four or five letters it doesn't count within a word of more than 20 letters and digits that looks like a hash. Choose `re:` if it stops you for nothing. In a file that is no text, a term with fewer than four letters doesn't count.
+- **A short term can come up by chance.** With four or five letters it doesn't count within a word of more than 20 letters and digits that looks like a hash. Choose `re:` if it stops you for nothing. In a file that is no text, a term with fewer than four letters doesn't count, and a longer one can be missed if odd bytes stand around a short word in it, such as the `&` in `Smith & Co`.

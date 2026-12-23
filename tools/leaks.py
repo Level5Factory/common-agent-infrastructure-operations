@@ -46,7 +46,7 @@ BREAK = re.compile(r'(?<=[^\W_])([\W_]+)(?=[^\W_])|(?<=[a-z])(?=[A-Z])|(?<=[^\W\
 ALSO = {'\xe4': 'ae', '\xf6': 'oe', '\xfc': 'ue', '\xf8': 'oe', '\xe5': 'aa', '\xe6': 'ae', '\u0153': 'oe', '\xdf': 'ss', '\u03c3': '\u03c2', '\u03c2': '\u03c3'}  # as in addresses
 ODD = re.compile(  # what hardly belongs to a term: quotes, brackets, signs of a pattern, a comma at an end, the start of an entry, a remark behind a dash or a colon
     r'["\u201c\u201d\u201e\xab\xbb`<>\[\]{}()|*\\^$=;\t]|,(?:\s|$)|^(?:[-+\u2022]|\d+[.)])\s|^\'|\'$|\s(?://|--|[-\u2013\u2014])\s|[:\uff1a](?:\s|$)|^\w+\s*[:\uff1a](?!//)')
-GAP = r'(?:[^\w\n]|_){0,80}(?:\n(?:[^\w\n]|_){0,80})?'  # what may stand between two words of a term: no letters, and no empty line
+GAP = r'(?:[^\w\n]|_|\n(?![^\S\n]*\n))*+'  # what may stand between two words of a term: no letters, and no empty line
 FIELD = r'["\'\s,;&]+(?:--repo(?:sitory)?[\s=]+|(?:repo(?:sitory)?(?:[_-]?name)?|name|project)["\']?\s*[:=]\s*)["\']?'  # "owner": "acme", "repo": "tools"
 
 
@@ -207,6 +207,7 @@ class List:
 
     def __init__(self, number, path, data=None):
         self.name, self.terms, self.zones, self.authors, self.homes, self.owners, self.public = 'list %d' % number, [], [], [], [], [], []
+        self.rough = {}  # for the terms with other letters: how the longest word with one looks in the letters of another code
         try:
             data = content(path) if data is None else data
         except Unchecked as e:  # without its path, which may hold a term
@@ -272,6 +273,8 @@ class List:
                 numbers = split[place * 2][-1:].isdigit() and split[place * 2 + 2][:1].isdigit()  # 10.0.0.7 is not 10007
                 words[place * 2 + 1] = r'[\W_]' if numbers and between == '.' else r'[\W_]?' if between in (None, '.') else '(?:%s|%s)' % (FIELD, GAP) if '/' in between else GAP
             turned = '|%s,\\s*%s' % (words[2], words[0]) if len(words) == 3 and ' ' in plain else ''  # Smith, Ann
+            if others := [word for word in split[::2] if not word.isascii()]:
+                self.rough[n] = re.compile(''.join(re.escape(sign) if sign.isascii() else '(?:%s|%s)' % (re.escape(sign), letter(sign)) for sign in max(others, key=len).lower()))
             key = max(re.findall(r'[^\W_]+', re.sub(r'\(\?:.*?\)|\\.', ' ', '\n'.join(words[::2]))), key=len, default='')
             self.terms.append((n, re.compile(''.join(words) + turned), key, EDGE if len(re.findall(r'[^\W_]', plain)) < 4 else HUMP))  # a short one stands within too many names in code
         else:
@@ -279,6 +282,7 @@ class List:
             if pattern.search(''):
                 raise Unchecked('%s, line %d fits everything' % (self.name, n))
             self.terms.append((n, pattern, '', None))
+            self.rough[n] = pattern
 
     def accented(self):
         """The same list with only those terms that hold more than plain letters."""
@@ -455,10 +459,21 @@ class Search:
             found += [('%s:%d' % (within, line), term, None if number else whole) for line, term, whole in self.hits(tidy(part.text), binary=bool(part.why), unread=unread, until=until)]
             if self.accented and not (part.raw.isascii() and b'\x1b$' not in part.raw):
                 for text in in_other_letters(part.raw):
-                    if time.monotonic() < until:  # if not, `unread` has it already
-                        found += [('%s:%d' % (within, line), term, None) for line, term, _ in self.hits(tidy(text), self.accented, unread=unread, until=until)]
+                    if time.monotonic() < until and (text := self.narrowed(text, bool(part.why))):  # if there is no time, `unread` has it already
+                        found += [('%s:%d' % (within, line), term, None) for line, term, _ in self.hits(tidy(text), self.accented, binary=bool(part.why), unread=unread, until=until)]
             closed += [(within, part.why, part.data)] if part.why else []
             closed += [('%s:%d' % (within, line), why, part.data if more is None else more) for line, why, more in unread]
+
+    def narrowed(self, text, binary):
+        """What is worth a search of a text that was read in the letters of another code.  Most codes lack the letters of a term.  Bytes
+        that are no text make letters in each code, so there it is only the lines in which the term stands as it is written."""
+        low = text.lower()
+        rough = [ls.rough[n] for ls in self.accented for n, *_ in ls.terms]
+        if not binary:
+            signs = {sign for pattern in rough for sign in pattern.pattern if not sign.isascii()}
+            return text if any(sign in low for sign in signs) or any(pattern.flags & re.I for pattern in rough) else ''  # a pattern of the list may name none
+        rough = [pattern for pattern in rough if pattern.search(low)]
+        return '\n'.join(row if any(pattern.search(plain) for pattern in rough) else '' for row, plain in zip(text.split('\n'), low.split('\n'))) if rough else ''
 
     def read(self, name):
         """The kind and the content of a git object."""

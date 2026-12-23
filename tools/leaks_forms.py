@@ -297,7 +297,7 @@ def latin_1(error):
 codecs.register_error('or-latin-1', latin_1)
 
 
-RUNS = re.compile(rb'(?:[\t\x20-\x7e]|[\xc3-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}){6,}|\n')
+RUNS = re.compile(rb'(?:[\t\n\x20-\x7e]|\xc2[\xa0-\xbf]|[\xc3-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}){4,}|\n')
 
 
 ODD = re.compile(rb'[\1-\7\x0e-\x1a\x1c-\x1f]')  # what no text has, but for a zero
@@ -327,8 +327,11 @@ def as_text(data):
     """(the text, whether that is all of it).  Of a file that is no text, what stands in it as text."""
     for mark, code in ((codecs.BOM_UTF32_LE, 'utf-32'), (codecs.BOM_UTF32_BE, 'utf-32'), (codecs.BOM_UTF16_LE, 'utf-16'), (codecs.BOM_UTF16_BE, 'utf-16')):
         if data.startswith(mark):
-            text = data.decode(code, 'replace')
-            more = b'\n'.join(re.findall(rb'[\t\r\n\x20-\x7e]{6,}', data)).decode()  # a program that knows no UTF-16 may have added to it
+            try:
+                text = data.decode(code, 'strict' if code == 'utf-32' else 'replace')
+            except UnicodeDecodeError:  # UTF-16 with a zero at its start looks the same
+                continue
+            more = b'\n'.join(re.findall(rb'[\t\r\n\x20-\x7e]{4,}', data)).decode()  # a program that knows no UTF-16 may have added to it
             return (text + '\n' + more if more else text), readable(text) and text_all_through(odd_ones(text))
     if not re.search(rb'[\0-\x07\x0e-\x1a\x1c-\x1f]', data):
         return data.removeprefix(codecs.BOM_UTF8).decode('utf-8', 'or-latin-1'), True
