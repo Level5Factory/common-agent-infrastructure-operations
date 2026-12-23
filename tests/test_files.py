@@ -129,4 +129,4 @@ def test_no_file_names_another_repository_of_the_same_owner():
             with open(os.path.join(ROOT, file), 'rb') as f:
                 named |= {(file, name.lower()) for name in re.findall(r'(?i)\blevel5factory/([\w.-]*[\w-])', f.read().decode(errors='replace'))}
     assert len(named) > 10 and {name for _, name in named} == {
-        'common-agent-infrastructure-operations', 'agent-cognition'}  # the second is a public program that a guide tells strangers to install
+        'common-agent-infrastructure-operations', 'agent-cognition', 'agent-verifier'}  # the last two are public programs that a guide tells strangers to install

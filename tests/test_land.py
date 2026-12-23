@@ -110,7 +110,7 @@ def test_a_review_that_is_not_fit_for_the_public_stays_in_the_session(repo, priv
 
 def test_without_a_list_it_looks_for_keys_and_says_so(repo, monkeypatch):
     monkeypatch.setattr(land.leaks, 'lists', lambda given, needed: [])
-    path = repo.review({**FINE, 'verdict': 'changes', 'summary': 'It holds ghp_%s.' % ('a1' * 18)})
+    path = repo.review({**FINE, 'verdict': 'changes', 'summary': 'It holds ghp_%s.' % ('a1B2c3D4e5' * 4)})
     land.say.cache_clear()
     said = repo('finish', path, '--where', 'here', fails=True)  # two texts to look through
     assert said.count('No list of private terms is set up here') == 1 and 'ghp_' not in repo.posts()[0]
