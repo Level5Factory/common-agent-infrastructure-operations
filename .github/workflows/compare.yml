@@ -43,4 +43,5 @@ jobs:
           api-key: ${{ inputs.vendor == 'gemini' && secrets.GEMINI_API_KEY || inputs.vendor == 'claude' && secrets.ANTHROPIC_API_KEY || inputs.vendor == 'cloudflare' && format('{0}:{1}', secrets.CLOUDFLARE_ACCOUNT_ID, secrets.CLOUDFLARE_API_TOKEN) || '' }}
           model: ${{ inputs.model }}
           effort: ${{ inputs.effort }}
+          generated: "*openwiki/.claims/*" # as in the reviews
           private-terms: ${{ secrets.PRIVATE_TERMS }}

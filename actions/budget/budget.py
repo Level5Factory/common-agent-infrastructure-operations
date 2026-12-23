@@ -206,7 +206,7 @@ def spent(line):
 def reviews(budget, repositories, start):
     """What the reviews say about themselves, those by one vendor if the budget names it.  One that says nothing counts as the average of those that do: what a subscription paid is $0."""
     reviewer, vendor = budget.get('reviewer', 'github-actions[bot]'), 'claude' if budget['source'] == 'claude-reviews' else budget.get('vendor')
-    rows, silent = collections.defaultdict(collections.Counter), collections.Counter()
+    rows, silent, others = collections.defaultdict(collections.Counter), collections.Counter(), set()
 
     def look(repository, pull):
         for review in pages('repos/%s/pulls/%d/reviews' % (repository, pull['number'])):
@@ -216,6 +216,7 @@ def reviews(budget, repositories, start):
             said = USAGE.findall(body)
             who, took = spent(said[-1]) if said else (None, None)
             if who and vendor and who != vendor:
+                others.add(who)
                 continue
             if took:
                 yield took
@@ -243,6 +244,8 @@ def reviews(budget, repositories, start):
         used = used + used / known * silent.total() if known else None
         notes.append('Reviews that do not say what they took: %s. %s' % (', '.join('%s %d' % found for found in sorted(silent.items())),
                                                                          'They count as the average of the others.' if known else 'None does, so the cost is not known.'))
+    if others and not known:
+        notes.append('No review by the vendor `%s` says what it took. There are some by: %s. Is the name right?' % (vendor, ', '.join('`%s`' % who for who in sorted(others))))
     if any(payer != 'api' for _, _, payer in rows):
         notes.append('What a subscription paid is shown at the prices of the API, and does not count here.')
     table = [[repository, model, payer, *('{:,}'.format(row[k]) for k in ('reviews', 'read', 'written')), row['dollars']]

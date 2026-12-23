@@ -6,6 +6,7 @@ import pytest
 from conftest import load
 
 rd = load('actions/read/read.py')
+VENDOR = rd.asking.vendor
 R = 'repos/example/project'
 ISSUES = R + '/issues?state=all&labels=reading-bugs&per_page=100&page=1'
 FAULT = {'path': 'a.py', 'line': 3, 'security': False, 'text': 'It greets @sam\ntwice.'}
@@ -175,6 +176,17 @@ def test_several_questions_share_the_files_in_the_cache(read, monkeypatch):
     assert same[0] == same[1] and read.all[0] != read.all[1]
     assert json.loads((read.box.tmp / 'output').read_text().split('usage=')[1]) == {
         'vendor': 'claude', 'model': rd.asking.vendor('claude', True).MODEL, 'paid_by': 'api', 'output_tokens': 200, 'input_tokens': 2000, 'cost_usd': 0.012}
+
+
+def test_a_private_repository_is_not_read_by_a_vendor_that_may_train_on_it(read, monkeypatch):
+    monkeypatch.setattr(rd.asking, 'vendor', VENDOR)
+    monkeypatch.setenv('VENDOR', 'gemini')
+    read.box.answer(R, {'private': True})
+    with pytest.raises(SystemExit, match='The vendor `gemini` is not asked about a private repository'):
+        read(FAULT)
+    assert not read.asked and not read.wrote()
+    read.box.answer(R, {'private': False})
+    assert '1 findings' in read(FAULT)
 
 
 @pytest.mark.parametrize('why', [rd.asking.NoAnswer('down (500)'), ValueError('a line of the answer is cut')])

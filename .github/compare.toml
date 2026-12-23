@@ -79,3 +79,8 @@ commit = "e850f4085dbd08a7a004166a9dabf350d6510015"
 faults = [
   "`tests/test_files.py:126`: the search for private names now skips files with other endings, and the description does not say so",
 ]
+
+[[case]]
+pull = 55
+commit = "b8d49c48fbd279143462ad8a8fdc0b87f6aff1cb"
+faults = [] # a new version of the wiki, so whoever refuses it does that for nothing

@@ -22,7 +22,7 @@ def gh(*command):
     except OSError as e:
         raise Failed('gh does not start: %s' % e)
     if done.returncode:
-        raise (Missing if re.search('HTTP (404|410)|No commit found for SHA', done.stderr) else Failed)('GitHub did not answer, or refused: %s' % (' '.join(done.stderr.split())[-500:] or 'gh gave no reason'))
+        raise (Missing if re.search('HTTP (404|410)|No commit found for SHA', done.stderr) else Failed)('GitHub did not answer, or refused: %s' % (' '.join(done.stderr.split()) or 'gh gave no reason'))
     return done.stdout
 
 
