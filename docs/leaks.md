@@ -88,7 +88,7 @@ python3 leaks.py --history            # all branches, tags and commits here, bef
 python3 leaks.py - < description.md   # any text
 ```
 
-One megabyte takes one to three seconds, and a packed file as long as what is in it. If a text takes longer than a minute and another ten seconds for each megabyte, it counts as one that [the guard cannot read](#what-it-cannot-read), and what was found until then still counts. Windows has no clock for this, so there it goes on.
+One megabyte takes one to three seconds, and a packed file as long as what is in it. If a file with all that is packed in it takes longer than a minute and another ten seconds for each megabyte, it counts as one that [the guard cannot read](#what-it-cannot-read), and what was found until then still counts. Windows has no clock for this, so there it goes on.
 
 It ends with 0 if nothing was found, with 1 if something was, and with 2 if it could not check. Git pushes only after a 0. `list 1, line 6` means line 6 of the first list. Where a name of a file holds a term, `***` stands in its place.
 
@@ -110,7 +110,8 @@ These pass, because guides and tests are full of them:
 - a password that only says what stands there, such as `password`, `my-secret` or `some-token`
 - the usual ones, such as `postgres` or `admin123`, on this computer or at a host without a dot in its name; at any other host they are found
 - any password at a host that nobody can have, such as `git.example`
-- a password of fewer than six signs in an address, and a key that stands right behind another letter or digit
+- a password in an address that has fewer than six signs, starts like a port, as in `8080:`, or holds a plain `/`, which an address writes as `%2F`
+- a key that stands right behind another letter or digit
 
 For keys that have no form of their own, use the `secrets` kind of the [checks](checks.md) too.
 
@@ -150,7 +151,7 @@ It makes a repository for each attempt, hides an invented term or key in it, and
 ## What it cannot do
 
 - **It knows only the terms in the list**, not a private fact in other words. So it is the first of [three checks before anything becomes public](going-public.md).
-- **It undoes what tools do to a text by themselves, and no secret writing.** Letters in another order, a cipher, rarer codes, names of websites in the form `xn--`, and words that only a picture shows get past it. So does a term whose two words are far apart, such as `first: Blue, last: Heron`. A few packed bytes amid a text, without the sign of their kind, can count as a part of the text. A file that stands in a text in base64 is known by its first bytes, as with the usual pictures, programs, documents and archives, or by `;base64,` before it.
+- **It undoes what tools do to a text by themselves, and no secret writing.** Letters in another order, a cipher, rarer codes, names of websites in the form `xn--`, and words that only a picture shows get past it. So does a term whose two words are far apart, such as `first: Blue, last: Heron`, or have an empty line between them. A few packed bytes amid a text, without the sign of their kind, can count as a part of the text. A file that stands in a text in base64 is known by its first bytes, as with the usual pictures, programs, documents and archives, or by `;base64,` before it.
 - **It sees the options of a push (`-o`) and the branches that git refuses only in the command that runs above it.** If the computer doesn't show that command, it says so.
 - **It looks at a submodule's address**, and not at what is in the submodule.
 - **`git push --no-verify` goes around it**, and so does everything that isn't a push, such as a comment written on GitHub. Check that text with `leaks.py -` first.

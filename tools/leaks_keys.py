@@ -70,6 +70,7 @@ ADDRESS = re.compile(r'://([^/:]*):(.*)')
 HOST = re.compile(r'@(\[[\da-fA-F:.]+\]|[\w.-]*)')
 NOWHERE = re.compile(r'(?i)(?:.*\.)?(?:example(?:\.(?:com|net|org|edu))?|test|invalid)\.*|sha(?:256|512)')  # names that nobody can have, and the digest of an image
 NEAR = re.compile(r'(?i)(?:[\w-]+|.*\.localhost)\.*|127(?:\.\d+){3}|0\.0\.0\.0|\[::1\]')  # this computer, or a container beside this one
+NO_WORD = re.compile(r'[\d.]+:|(?:[pgks]?server|ext|local|fork):')  # a port or a version, or how CVS connects
 SAYS_SO = re.compile(r'(?i)%[a-z_]+%|\[password\]|(?:(?:my|your|the|an?|some|new|old|user|another|super)[-_.]?)*(?:password|passwd|passw0rd|pass|pwd|pw|secret|s3cr3t|token|x-oauth-basic)|(?:[a-z]+[-_])*token\d{0,4}')
 USUAL = re.compile(r'(?i)(?:(?:db|dev|local|demo|user|guest|some|super|app|admin|root|postgres|mysql|mongo|redis|rabbitmq|minio|change|me|it|test|foo|bar|baz|git|my|the|a'
                    r'|password|passwd|pass|pwd|pw|secret|token|abc)(?:\d{1,3}|1234\d*)?[-_.]?)+')
@@ -84,8 +85,7 @@ def for_show(found):
     name, rest = address.groups()
     for at in HOST.finditer(rest):  # each may be the end of the password
         word, host = rest[:at.start()], at[1]
-        port = ':' in word and not re.search(r'[A-Za-z]\d|\d[A-Za-z]', word)  # or a version, or a way to ask
-        if not (len(word) < 6 or port or FOR_SHOW.search(word) or SAYS_SO.fullmatch(word) or NOWHERE.fullmatch(host) or NEAR.fullmatch(host) and (word == name or USUAL.fullmatch(word))):
+        if not (len(word) < 6 or NO_WORD.match(word) or FOR_SHOW.search(word) or SAYS_SO.fullmatch(word) or NOWHERE.fullmatch(host) or NEAR.fullmatch(host) and (word == name or USUAL.fullmatch(word))):
             return False
     return True
 

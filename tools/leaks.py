@@ -35,6 +35,7 @@ from leaks_keys import keys  # noqa: E402
 
 KEY = 'what looks like a key, '
 FAULT = 'the guard itself failed on it: %s'
+PROC = '/proc'  # where Linux shows the programs that run
 LONGEST = 60, 100000  # seconds for a text, and one more for so many letters
 WORDS = ('re', 'term', 'zone', 'author', 'private', 'owner', 'public')  # a line that starts with one of these and a colon is not a plain term
 GIT = ['git', '--no-replace-objects']
@@ -61,7 +62,7 @@ class TooLong(Unchecked):
 def no_longer(seconds):
     """Stop what takes longer, also in the middle of a search, so that no text keeps a push waiting.  Windows has no such clock."""
     def stop(*_):
-        raise TooLong('it takes longer than %d seconds' % seconds)
+        raise TooLong('it takes too long')
 
     if not hasattr(signal, 'setitimer') or threading.current_thread() is not threading.main_thread():
         yield
@@ -110,14 +111,14 @@ def command_of_push():
     number, exact = os.getppid(), True
     while number:
         try:
-            with open('/proc/%d/cmdline' % number, 'rb') as f:
+            with open('%s/%d/cmdline' % (PROC, number), 'rb') as f:
                 words = f.read().split(b'\0')[:-1]
-            with open('/proc/%d/stat' % number) as f:
+            with open('%s/%d/stat' % (PROC, number)) as f:
                 number = int(f.read().rpartition(')')[2].split()[1])
         except OSError:
             exact = False
-            try:  # no Linux; here the borders between the words are lost
-                row = subprocess.run(['ps', '-ww', '-o', 'ppid=,args=', '-p', str(number)], capture_output=True).stdout.split(None, 1)
+            try:  # no Linux; here the borders between the words are lost.  Behind a `=` all is the title of that column, so each has its own -o
+                row = subprocess.run(['ps', '-ww', '-o', 'ppid=', '-o', 'args=', '-p', str(number)], capture_output=True).stdout.split(None, 1)
                 number, words = int(row[0]), row[1].split()
             except (OSError, ValueError, IndexError):
                 break
@@ -206,7 +207,10 @@ class List:
 
     def __init__(self, number, path, data=None):
         self.name, self.terms, self.zones, self.authors, self.homes, self.owners, self.public = 'list %d' % number, [], [], [], [], [], []
-        data = content(path) if data is None else data
+        try:
+            data = content(path) if data is None else data
+        except Unchecked as e:  # without its path, which may hold a term
+            raise Unchecked('%s cannot be read: %s' % (self.name, e.__cause__.strerror)) from e
         if ELSEWHERE.fullmatch(data) or re.match(rb'\s*(?:<[!?a-zA-Z]|[{\[]\s*")', data) or re.fullmatch(rb'\s*[45]\d\d:? [A-Z][^\n]*\s*', data):
             raise Unchecked('%s is no list, but what a server or Git LFS gave in its place' % self.name)
         try:
@@ -260,11 +264,13 @@ class List:
                 raise Unchecked('%s, line %d needs an owner and a name, such as acme/tools' % (self.name, n))
         elif word == 'term':  # not inside a longer word, and `Blue Heron` is also blue-heron and BlueHeron
             plain = NOISE.sub('', ''.join(c for c in rest if folded(c) != '\0')).rstrip('.,;: ')
-            words = [''.join(map(letter, word)) if place % 2 == 0 else word for place, word in enumerate(BREAK.split(plain))]
+            split = BREAK.split(plain)
+            words = [''.join(map(letter, word)) if place % 2 == 0 else word for place, word in enumerate(split)]
             if not ''.join(words[::2]):
                 raise Unchecked('%s, line %d holds nothing that can be seen' % (self.name, n))
             for place, between in enumerate(words[1::2]):
-                words[place * 2 + 1] = r'[\W_]?' if between in (None, '.') else '(?:%s|%s)' % (FIELD, GAP) if '/' in between else GAP
+                numbers = split[place * 2][-1:].isdigit() and split[place * 2 + 2][:1].isdigit()  # 10.0.0.7 is not 10007
+                words[place * 2 + 1] = r'[\W_]' if numbers and between == '.' else r'[\W_]?' if between in (None, '.') else '(?:%s|%s)' % (FIELD, GAP) if '/' in between else GAP
             turned = '|%s,\\s*%s' % (words[2], words[0]) if len(words) == 3 and ' ' in plain else ''  # Smith, Ann
             key = max(re.findall(r'[^\W_]+', re.sub(r'\(\?:.*?\)|\\.', ' ', '\n'.join(words[::2]))), key=len, default='')
             self.terms.append((n, re.compile(''.join(words) + turned), key, EDGE if len(re.findall(r'[^\W_]', plain)) < 4 else HUMP))  # a short one stands within too many names in code
@@ -359,14 +365,15 @@ class Search:
             self.seen = set(run('config', '--get-all', 'leaks.seen').stdout.decode().split())
         return bool(self.seen & set(names))
 
-    def hits(self, text, rules=None, binary=False, unread=None):
+    def hits(self, text, rules=None, binary=False, unread=None, until=None):
         """(line, which term, the whole line or lines) for each place where a private term or a key stands; once for each line.
         In a file that is no text a code of three letters comes up by chance.  Somebody has to look at such a file anyway.
-        `unread` gets what `forms` cannot read, and that the time was up.  What was found until then counts."""
+        `unread` gets what `forms` cannot read, and that the time was up.  What was found until then counts.  Several texts of one
+        file share the time `until` which they may take."""
         text = unicodedata.normalize('NFC', text)
         rules, found = self.rules if rules is None else rules, set()
         try:
-            with no_longer(LONGEST[0] + len(text) // LONGEST[1]):
+            with no_longer(max(until - time.monotonic(), 0.01) if until else LONGEST[0] + len(text) // LONGEST[1]):
                 self.compare(text, rules, found, binary, unread)
         except TooLong as e:
             if unread is None:
@@ -436,14 +443,20 @@ class Search:
                 parts = [*opened(data)]
         except TooLong as e:
             parts = [Part('', as_text(data)[0], str(e), data, data)]
+        until = time.monotonic() + LONGEST[0] + sum(len(part.text) for part in parts) // LONGEST[1]
         for number, part in enumerate(parts):
+            if number and time.monotonic() > until:
+                closed.append(('', 'it takes too long to look at all that is packed there', data))
+                break
             name = text_of(part.name.encode('utf-8', 'surrogateescape'))
             within = ', in %s' % (self.shown(name, 'a file with such a name') or 'what is packed there') if number else ''
             unread = []
-            found += [(within, term, None) for _, term, _ in self.hits(name, unread=unread)] if name else []
-            found += [('%s:%d' % (within, line), term, None if number else whole) for line, term, whole in self.hits(tidy(part.text), binary=bool(part.why), unread=unread)]
+            found += [(within, term, None) for _, term, _ in self.hits(name, unread=unread, until=until)] if name else []
+            found += [('%s:%d' % (within, line), term, None if number else whole) for line, term, whole in self.hits(tidy(part.text), binary=bool(part.why), unread=unread, until=until)]
             if self.accented and not (part.raw.isascii() and b'\x1b$' not in part.raw):
-                found += [('%s:%d' % (within, line), term, None) for text in in_other_letters(part.raw) for line, term, _ in self.hits(tidy(text), self.accented, unread=unread)]
+                for text in in_other_letters(part.raw):
+                    if time.monotonic() < until:  # if not, `unread` has it already
+                        found += [('%s:%d' % (within, line), term, None) for line, term, _ in self.hits(tidy(text), self.accented, unread=unread, until=until)]
             closed += [(within, part.why, part.data)] if part.why else []
             closed += [('%s:%d' % (within, line), why, part.data if more is None else more) for line, why, more in unread]
 
@@ -630,7 +643,7 @@ class Search:
             options = [' '.join(words[next(n for n, word in enumerate(words) if OPTION.fullmatch(word)):])]
         for text in settings('push.pushOption') + options:
             self.say(bytes_of(text), 'an option of the push (-o)')
-        if words is None and not exact:
+        if words is None:
             self.gaps.append('this computer does not show the command that pushes, so nothing looked at what stands behind its -o')
         sent = [row.rsplit(' ', 3) for row in rows if row]  # the first may be `HEAD^{/some words}`, as it was typed
         there = branches_of(url)

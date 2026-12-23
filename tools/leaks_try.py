@@ -514,7 +514,7 @@ def main(argv):
         for (group, name, _, leak), done in zip(every, [pool.submit(run, command, ['LEAKS_LISTS', *options.variable], terms, do) for _, _, do, _ in every]):
             try:
                 out, said = done.result()
-            except Untried as e:
+            except (Untried, OSError) as e:  # such as a name that this computer cannot write
                 print('could not try %s, %s: %s' % (group, name, e))
                 untried += 1
                 continue
