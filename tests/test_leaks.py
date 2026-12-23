@@ -301,7 +301,8 @@ def test_a_picture_that_was_there_before_holds_no_push(box, private):
 
 @pytest.mark.parametrize('address, found', [
     ('app:Zk4mQ8Lw2x@localhost:5432/x', True), ('postgres:postgres@127.0.0.1/x', False), ('app:Zk4mQ8Lw2x@fakestore.internal/x', True), ('app:Zk4mQ8Lw2x@db.example.com/x', False), ('app:Zk4mQ8Lw2x@example.shop/x', True), ('app:admin123@db.localhost/x', False), ('app:Zk4m:Q8Lw@db.prod.internal/x', True), ('app:Secret@Zk4m@db.prod.internal/x', True), ('app:secret@db.prod.internal?to=a@git.example', False), ('user:P%40ssw0rd@db.example.com/x', False), ('jane:p@ssword@git.example', False), ('user:password@mail.prod.internal:587?from=bot@prod.internal', False),
-    ('app:Zk4mQ8Lw2x@db.prod.internal?to=a@git.example', True), ('postgres:postgres@localhost?name=a@prod.internal', False), ('postgres:postgres@[::1]:5432/x', False), (':pserver:anoncvs@cvs.prod.internal:/x', False), ('app:correct:horse@db.prod.internal/x', True), ('busybox:1.36:linux@prod.internal', False), ('localhost:8080:ann@prod.internal', False),
+    ('app:Zk4mQ8Lw2x@db.prod.internal?to=a@git.example', True), ('postgres:postgres@localhost?name=a@prod.internal', False), ('postgres:postgres@[::1]:5432/x', False), (':pserver:anoncvs@cvs.prod.internal:/x', False), ('app:correct:horse@db.prod.internal/x', True), ("o'neil:Zk4'mQ8Lw2x@db.prod.internal/x", True), ('app:Zk4<mQ8>Lw2x@db.prod.internal/x', True), ('app:{Zk4mQ8Lw2x@db.prod.internal/x', True),
+    ('app:{password}@db.prod.internal/x', False), ('app:\'+word+\'@db.prod.internal/x', False), ('app:<my-word-here>@db.prod.internal/x', False), ('8080>,<ann@db.prod.internal', False), ('busybox:1.36:linux@prod.internal', False), ('localhost:8080:ann@prod.internal', False),
     ('ann@tools.dev:Zk4mQ8Lw2x@mail.prod.internal', True), ('app:mysecretpassword@localhost/x', False), ('app:Zk4mQ8Lw2x@host.prod.internal/x', True), ('app:Zk4mQ8Lw2x@host-12.internal/x', True),
     ('app:Zk4mQ8Lw2x@localhost.corp.internal/x', True), ('app:Zk4mQ8Lw2x@db/x', True), ('postgres:postgres@db:5432/x', False), ('postgres:postgres@db.prod.internal/x', True),
     ('app:password123@db/x', False), ('app:password123@db.prod.internal/x', True), ('app:rootpassword@db.test/x', False), ('app:rootpassword@db.prod.internal/x', True),
@@ -688,7 +689,7 @@ def test_no_attempt_gets_past_it_and_nothing_harmless_is_stopped(capsys):
     code, out = attempts.main(['--show']), capsys.readouterr().out
     assert code == 0, out
     failed = [line for line in out.splitlines() if 'not checked' in line]  # a guard that only breaks down stops everything too
-    assert len(failed) == 1 and 'in letters that cannot be read' in failed[0], failed
+    assert not failed, failed
 
 
 def test_the_attempts_see_a_check_that_lets_all_pass_or_nothing(capsys):
@@ -715,7 +716,7 @@ def test_all_repositories_of_an_owner_are_private_but_those_that_are_named(priva
 @pytest.mark.parametrize('term, text, found', [
     ('acme-tools', 'AcmeTools, acme tools', True), ('kestrel', 'pie\u200bk\u0435strel\u200bpie', True), ('kestrel', 'piek\u0435strel', False), ('k-', 'a k', False), ('--dry', '--dry', True), ('ab', 'runAbNow ab2', False), ('ab', 'run ab now', True), ('heron', 'theherons heronry', False), ('heron', 'HERON_2', True),
     ('zorb', 'com/zorb/a/b2/C.java', True), ('zorb', 'files/d/1A2b3C4d5E6f7G8h9I0jKlMnOpQrStUvWxYz0123456/zorb', True), ('zorb', '9cW+8QzXk1uVb7tYp0sR3wEq5aZ/zorb+9cW8QzXk1uVb7tYp0sR3wEq5aZ', True), ('zorb', '9cW+8QzXk1zorB7tYp0sR3wEq5aZ', False), ('zorb', 'search?q=zorb1+1A2b3C4d5E6f7G8h9I0jKlMnOpQrStUvWxYz0123456', True), ('hxt', 'src/hxt/x', True), ('defa', 'the commit d3fa', False), ('kestrel2', 'Kestrel 2', True),
-    ('BlueHeron', 'blue heron', True), ('blue heron', 'It is blue.\n\nHeron', False), ('blue heron', '| blue%s |\n| heron' % (' ' * 60), True), ('acme.example', 'acme-example', True), ('acme.example', 'acme. Example', False),
+    ('BlueHeron', 'blue heron', True), ('blue heron', 'Blue\u2122 Heron', True), ('blue heron', 'BlueTM Heron', True), ('Blue\u2122 Heron', 'blue-heron', True), ('kestrel', 'KESTREL\u2122', True), ('Kestrel\u00ae', 'the kestrel', True), ('kestrel \u2116 7', 'Kestrel No. 7', True), ('kestrel \u2116 7', 'kestrel\u21167', True), ('kestrel', 'kestreltm', False), ('blue heron', 'It is blue.\n\nHeron', False), ('blue heron', '| blue%s |\n| heron' % (' ' * 60), True), ('acme.example', 'acme-example', True), ('acme.example', 'acme. Example', False),
     ('acme/tools', '"owner": "acme",\n"repo": "tools"', True), ('acme/tools', 'the acme name tools', False), ('+++', 'a +++ b', True), ('c++', 'some C++ here', True), ('teal', 'sha512-9cW+8QzTealXk1uVb7tYp0sR3wEq5aZ', False), ('teal', 'src/base64/loadTealThings2.py', True), ('zorb', 'src/components/tools/zorb1/index.ts', True), ('zorb', 'src/components/tools/ZorbX/index.ts', True), ('zorb', 'src/components/tools/aZorb/index.ts', True), ('zorb', 'src/components/myZorbTool12X/index.ts', True), ('teal', '9cW+8QzXk1uVb7tYp0sR3wEq5aZ\nteal', True)])
 def test_where_a_word_ends(private, said, term, text, found):
     private(term)
@@ -808,6 +809,18 @@ def test_only_the_key_itself_says_that_it_is_for_show():
         assert [*leaks.keys(text % secret)] and not [*leaks.keys(text % ('example' + secret))]
 
 
+def test_a_folder_that_is_named_like_an_owner_passes_where_a_file_is_named(box, private, said):
+    private('owner:acme')
+    box.commit('start', **{'src/acme/core.py': 'x = 1\n'})
+    text = box.sh('git', 'log', '-p', '--format=%B')
+    assert 'b/src/acme/core.py' in text and said('-', given=text)[0] == 0
+    assert said('-', given=''.join('= %s\n' % line for line in text.splitlines()))[0] == 0
+    for line in ('see src/acme/core.py', 'diff --git a/vendor/git.example/acme/tools/a.go b/a.go', '+import acme/tools', '--- acme/tools'):
+        assert said('-', given='A line.\n%s\n' % line)[0] == 1, line
+    start = time.monotonic()
+    assert said('-', given='+++ b/' + 'acme/x ' * 100_000)[0] == 1 and time.monotonic() - start < 30  # a line longer than two paths
+
+
 def test_what_to_do_is_said_with_what_was_found(box, private, said):
     private('heron')
     box.commit('start', **{'a.md': 'a heron\n' * 9, 'b/new-heron.md': '', 'c.txt': 'ghp_' + attempts.chance(36)})
@@ -835,6 +848,33 @@ def test_a_fault_of_the_guard_itself_does_not_pass(box, private, said, monkeypat
     monkeypatch.setattr(leaks.Search, 'files', lambda *a: 1 / 0)
     code, out, err = said('-', given='fine')
     assert (code, out) == (2, []) and 'not checked: the guard itself failed, ZeroDivisionError in test_leaks.py' in err
+
+
+def test_a_fault_in_one_part_of_a_file_leaves_the_others(private, monkeypatch):
+    part = leaks.Search.part
+    monkeypatch.setattr(leaks.Search, 'part', lambda search, number, *more: 1 / 0 if number == 1 else part(search, number, *more))
+    found, closed = leaks.Search([leaks.List(1, private('heron'))]).look(attempts.packed({'a.txt': 'x', 'b.txt': 'a heron'}))
+    assert [term for _, term, _ in found] == ['list 1, line 2'] and [why[:23] for _, why in closed] == ['the guard itself failed']
+
+
+@pytest.mark.parametrize('line', ['O\u2019Brien', 'Blue\u2013Heron', 'Blue\u00a0Heron', 'Heron\u00a0', '\u200bHeron', 'owner:Gr\u00f6\u00dfe', 're:Gr\u00f6\u00dfe\\d', '\u2460', 'Heron \u00bd', '\u0421\u0430\u043f\u0441\u0430\u043d \u2116 7'])
+def test_no_line_of_a_list_makes_the_guard_fail(box, private, line):
+    """What is no UTF-8 is read in other codes too, and there each term has to fit."""
+    term = line.partition(':')[2].replace('\\d', '7') + '/tools' if ':' in line else line
+    search = leaks.Search([leaks.List(1, private('zorb', line))])
+    for data in (attempts.png(), attempts.packed({'a.txt': 'a zorb', 'b.txt': term + ' '}), 'Gr\u00fc\u00dfe, zorb'.encode('latin-1')):
+        found, closed = search.look(data)
+        assert not [why for _, why in closed if 'itself failed' in why]
+        assert data.startswith(b'\x89PNG') or {term for _, term, _ in found} == ({'list 1, line 2', 'list 1, line 3'} if data.startswith(b'PK') else {'list 1, line 2'})
+    box.commit('start', GIT_AUTHOR_NAME='Jos\u00e9', **{'a.txt': 'one'})
+    search.commits(['HEAD'])
+    assert not search.closed and not search.found
+
+
+def test_a_pattern_with_an_accent_is_found_in_encoded_text(private):
+    search = leaks.Search([leaks.List(1, private('re:gr\u00f6\u00dfe\\d'))])
+    for text in (json.dumps({'a': 'die Gr\u00f6\u00dfe7'}), attempts.base64_of('die Gr\u00f6\u00dfe7'.encode()), 'die%20Gr%C3%B6%C3%9Fe7'):
+        assert [term for _, term, _ in search.look(text.encode())[0]] == ['list 1, line 2']
 
 
 def test_whoever_reads_only_the_first_line_or_knows_few_letters_gets_an_answer(box, private):
@@ -1000,8 +1040,14 @@ def test_a_message_in_letters_that_nobody_knows_does_not_pass(box, private, said
     box.commit('start', **{'a.txt': 'one'})
     raw = box.sh('git', 'cat-file', 'commit', 'HEAD').replace('\n\n', '\nencoding klingon-1\n\n', 1)
     box.sh('git', 'update-ref', 'refs/heads/odd', subprocess.run(['git', 'hash-object', '-t', 'commit', '-w', '--stdin'], cwd=box.clone, input=raw, capture_output=True, text=True, check=True).stdout.strip())
-    code, _, err = said('--history')
-    assert code == 2 and 'in letters that cannot be read' in err
+    odd = box.sh('git', 'rev-parse', 'odd')
+    box.commit('a heron')
+    code, out, _ = said('--history')  # and all that is found elsewhere is said too
+    assert code == 1 and any('in letters of another code than it says (%s)' % odd in line for line in out) and any('its message or who made it: list 1, line 2' in line for line in out)
+    box.sh('git', 'reset', '-q', '--hard', 'HEAD~1')
+    assert said('--history')[0] == 2
+    box.sh('git', 'config', 'leaks.seen', odd)
+    assert said('--history')[:2] == (0, [])
 
 
 def test_what_grows_without_end_is_not_read_and_does_not_pass(box, private, said, monkeypatch):

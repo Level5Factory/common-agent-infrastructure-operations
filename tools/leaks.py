@@ -46,7 +46,7 @@ BREAK = re.compile(r'(?<=[^\W_])([\W_]+)(?=[^\W_])|(?<=[a-z])(?=[A-Z])|(?<=[^\W\
 ALSO = {'\xe4': 'ae', '\xf6': 'oe', '\xfc': 'ue', '\xf8': 'oe', '\xe5': 'aa', '\xe6': 'ae', '\u0153': 'oe', '\xdf': 'ss', '\u03c3': '\u03c2', '\u03c2': '\u03c3'}  # as in addresses
 ODD = re.compile(  # what hardly belongs to a term: quotes, brackets, signs of a pattern, a comma at an end, the start of an entry, a remark behind a dash or a colon
     r'["\u201c\u201d\u201e\xab\xbb`<>\[\]{}()|*\\^$=;\t]|,(?:\s|$)|^(?:[-+\u2022]|\d+[.)])\s|^\'|\'$|\s(?://|--|[-\u2013\u2014])\s|[:\uff1a](?:\s|$)|^\w+\s*[:\uff1a](?!//)')
-GAP = r'(?:[^\w\n]|_|\n(?![^\S\n]*\n))*+'  # what may stand between two words of a term: no letters, and no empty line
+GAP = r'(?:[^\w\n]|_|\n(?![^\S\n]*\n))*+(?:[ts]m(?![^\W_])(?:[^\w\n]|_)*+)?'  # what may stand between two words of a term: no letters but the sign of a trade mark, and no empty line
 FIELD = r'["\'\s,;&]+(?:--repo(?:sitory)?[\s=]+|(?:repo(?:sitory)?(?:[_-]?name)?|name|project)["\']?\s*[:=]\s*)["\']?'  # "owner": "acme", "repo": "tools"
 
 
@@ -207,7 +207,7 @@ class List:
 
     def __init__(self, number, path, data=None):
         self.name, self.terms, self.zones, self.authors, self.homes, self.owners, self.public = 'list %d' % number, [], [], [], [], [], []
-        self.rough = {}  # for the terms with other letters: how the longest word with one looks in the letters of another code
+        self.rough = {}  # for each term with other letters than plain ones: how that word looks in small letters, whatever its code
         try:
             data = content(path) if data is None else data
         except Unchecked as e:  # without its path, which may hold a term
@@ -218,7 +218,6 @@ class List:
             lines = re.split('\r\n|\r|\n', data.decode('utf-8-sig'))
         except ValueError as e:
             raise Unchecked('%s is not in UTF-8' % self.name) from e
-        self.wide = {n for n, line in enumerate(lines, 1) if not line.isascii()}
         for n, line in enumerate(lines, 1):
             line = unicodedata.normalize('NFC', line.strip())
             if not line or line.startswith('#'):
@@ -239,6 +238,8 @@ class List:
             pattern = (r'(?<![\w.@-])(?<!orgs/)(?<!users/)(?<!sponsors/)%s(?:/|\\{1,2}(?=[\w.-]{4})|%s)(?!(?:%s)(?:\.wiki)?(?:\.git|\.svg)?(?!_*[^\W_]|-+\w|\.\w))[\w.-]*\w'
                        % (re.escape(owner), FIELD, known or '/'))
             self.terms.append((n, re.compile(pattern, re.I), max(re.findall('[a-z0-9]+', owner.lower()), key=len, default=''), None))
+            if not owner.isascii():
+                self.rough[n] = roughly(owner)
         if not (self.terms or self.zones or self.authors):
             raise Unchecked('%s asks for nothing' % self.name)
 
@@ -264,7 +265,9 @@ class List:
             if len(self.homes[-1]) < 2:
                 raise Unchecked('%s, line %d needs an owner and a name, such as acme/tools' % (self.name, n))
         elif word == 'term':  # not inside a longer word, and `Blue Heron` is also blue-heron and BlueHeron
-            plain = NOISE.sub('', ''.join(c for c in rest if folded(c) != '\0')).rstrip('.,;: ')
+            signs = {c: folded(c).strip('\0') for c in rest if not c.isalnum() and len(folded(c)) > 3}  # one sign for a word, such as the one for a number
+            rest = ''.join(' %s ' % signs[c] if signs.get(c, 'TM') not in ('TM', 'SM') else ' ' if c in signs else c for c in rest).strip()
+            plain = NOISE.sub('', ''.join(c for c in rest if folded(c) != '\0')).rstrip('.,;: \u00ae\u00a9')
             split = BREAK.split(plain)
             words = [''.join(map(letter, word)) if place % 2 == 0 else word for place, word in enumerate(split)]
             if not ''.join(words[::2]):
@@ -274,7 +277,7 @@ class List:
                 words[place * 2 + 1] = r'[\W_]' if numbers and between == '.' else r'[\W_]?' if between in (None, '.') else '(?:%s|%s)' % (FIELD, GAP) if '/' in between else GAP
             turned = '|%s,\\s*%s' % (words[2], words[0]) if len(words) == 3 and ' ' in plain else ''  # Smith, Ann
             if others := [word for word in split[::2] if not word.isascii()]:
-                self.rough[n] = re.compile(''.join(re.escape(sign) if sign.isascii() else '(?:%s|%s)' % (re.escape(sign), letter(sign)) for sign in max(others, key=len).lower()))
+                self.rough[n] = roughly(max(others, key=len))
             key = max(re.findall(r'[^\W_]+', re.sub(r'\(\?:.*?\)|\\.', ' ', '\n'.join(words[::2]))), key=len, default='')
             self.terms.append((n, re.compile(''.join(words) + turned), key, EDGE if len(re.findall(r'[^\W_]', plain)) < 4 else HUMP))  # a short one stands within too many names in code
         else:
@@ -282,12 +285,13 @@ class List:
             if pattern.search(''):
                 raise Unchecked('%s, line %d fits everything' % (self.name, n))
             self.terms.append((n, pattern, '', None))
-            self.rough[n] = pattern
+            if not rest.isascii():
+                self.rough[n] = pattern
 
     def accented(self):
-        """The same list with only those terms that hold more than plain letters."""
+        """The same list with only those terms that hold more than plain letters.  Other signs, such as a long dash, stand for a gap in each code."""
         other = copy.copy(self)
-        other.terms = [term for term in self.terms if term[0] in self.wide]
+        other.terms = [term for term in self.terms if term[0] in self.rough]
         return other
 
     def hides(self, url):
@@ -309,6 +313,10 @@ def letter(sign):
     return '(?:%s)' % '|'.join(map(re.escape, sorted(ways - {''}, key=len, reverse=True)))
 
 
+def roughly(word):
+    return re.compile(''.join(re.escape(sign) if sign.isascii() else '(?:%s|%s)' % (re.escape(sign), letter(sign)) for sign in word.lower()))
+
+
 def address(url):
     """The parts of a repository's address: https://me@git.example/acme/tools.git and git@git.example:acme/tools are the same."""
     return [p for p in re.split(r'[/:]+', re.sub(r'^(\w+://)?([^/@]*@)?|(\.git)?/*$', '', url.strip().lower())) if p]
@@ -317,6 +325,19 @@ def address(url):
 def names_of(data):
     """The names that git gives to a file with this content; it may use either kind."""
     return [kind(b'blob %d\0' % len(data) + data).hexdigest() for kind in (hashlib.sha1, hashlib.sha256)]
+
+
+def with_host(path):
+    """Whether it leads through a host, as in vendor/git.example/acme/tools.  Behind one stands an owner, and elsewhere often a folder with that name."""
+    return bool(re.search(r'\w\.[a-z]+/', path))
+
+
+def names_a_file(text, place):
+    """Whether this place stands in a line with which a diff names a file, and in no address there."""
+    first, last = max(0, place - 10000), place + 10000  # farther than two paths can reach, so that a long line costs no time
+    start, end = text.rfind('\n', first, place) + 1, text.find('\n', place, last)
+    row = text[start or first:end if end >= 0 else last]
+    return bool(re.match(r'(?:= )?(?:diff --(?:git|cc|combined) |--- a/|\+\+\+ b/|(?:rename|copy) (?:from|to) |Binary files )', row)) and not with_host(row)
 
 
 def by_chance(text, start, end):
@@ -395,7 +416,8 @@ class Search:
             near = self.likely(low)
             terms = ((a, n, *m.span(), '%s, line %d' % (ls.name, n)) for a, ls in enumerate(rules) for n, term, word, edge in ls.terms
                      if (not word or word in near) and not (binary and edge is EDGE) for m in term.finditer(low if edge else form)
-                     if not edge or edge.match(form, m.start()) and edge.match(form, m.end()) and not by_chance(form, *m.span()))
+                     if (edge.match(form, m.start()) and edge.match(form, m.end()) and not by_chance(form, *m.span()) if edge
+                         else n not in dict(ls.owners) or not names_a_file(form, m.start())))
             for order, n, start, end, term in itertools.chain(terms, ((len(rules), 0, start, end, KEY + whose) for start, end, whose in keys(form))):
                 ends = [m.start() for m in re.finditer('\n', form)] if ends is None else ends
                 first, last = (bisect.bisect_left(ends, place) for place in (start, end))
@@ -452,17 +474,24 @@ class Search:
             if number and time.monotonic() > until:
                 closed.append(('', 'it takes too long to look at all that is packed there', data))
                 break
-            name = text_of(part.name.encode('utf-8', 'surrogateescape'))
-            within = ', in %s' % (self.shown(name, 'a file with such a name') or 'what is packed there') if number else ''
-            unread = []
-            found += [(within, term, None) for _, term, _ in self.hits(name, unread=unread, until=until)] if name else []
-            found += [('%s:%d' % (within, line), term, None if number else whole) for line, term, whole in self.hits(tidy(part.text), binary=bool(part.why), unread=unread, until=until)]
-            if self.accented and not (part.raw.isascii() and b'\x1b$' not in part.raw):
-                for text in in_other_letters(part.raw):
-                    if time.monotonic() < until and (text := self.narrowed(text, bool(part.why))):  # if there is no time, `unread` has it already
-                        found += [('%s:%d' % (within, line), term, None) for line, term, _ in self.hits(tidy(text), self.accented, binary=bool(part.why), unread=unread, until=until)]
-            closed += [(within, part.why, part.data)] if part.why else []
-            closed += [('%s:%d' % (within, line), why, part.data if more is None else more) for line, why, more in unread]
+            try:
+                self.part(number, part, until, found, closed)
+            except Exception as e:  # nobody thought of such a file; somebody has to look at it, and the other parts still count
+                closed.append(('', FAULT % fault(e), data))
+
+    def part(self, number, part, until, found, closed):
+        name = text_of(part.name.encode('utf-8', 'surrogateescape'))
+        within = ', in %s' % (self.shown(name, 'a file with such a name') or 'what is packed there') if number else ''
+        unread = []
+        closed += [(within, part.why, part.data)] if part.why else []
+        if name:
+            found += [(within, term, None) for _, term, _ in self.hits(name, unread=unread, until=until)]
+        found += [('%s:%d' % (within, line), term, None if number else whole) for line, term, whole in self.hits(tidy(part.text), binary=bool(part.why), unread=unread, until=until)]
+        if self.accented and not (part.raw.isascii() and b'\x1b$' not in part.raw):
+            for text in in_other_letters(part.raw):
+                if time.monotonic() < until and (text := self.narrowed(text, bool(part.why))):  # if there is no time, `unread` has it already
+                    found += [('%s:%d' % (within, line), term, None) for line, term, _ in self.hits(tidy(text), self.accented, binary=bool(part.why), unread=unread, until=until)]
+        closed += [('%s:%d' % (within, line), why, part.data if more is None else more) for line, why, more in unread]
 
     def narrowed(self, text, binary):
         """What is worth a search of a text that was read in the letters of another code.  Most codes lack the letters of a term.  Bytes
@@ -494,10 +523,12 @@ class Search:
         """The path as it may be shown.  With `where` it is a new name, so a term in it is a finding."""
         shown = self.shown(path, '') or self.shown('/'.join(self.shown(part, '***') for part in path.split('/')), '(a file with such a name)')
         if where is not None:
-            # a folder is often named like the owner, so only behind a host that is a repository
-            owners = {'%s, line %d' % (ls.name, n) for ls in self.rules for n, _ in ls.owners} if not re.search(r'\w\.[a-z]+/', path) else ()
-            self.say(bytes_of(path), '%s, its name%s' % (shown, where), but=owners)
+            self.say(bytes_of(path), '%s, its name%s' % (shown, where), but=self.folders(path))
         return shown
+
+    def folders(self, path):
+        """The terms that don't count in this path, because a folder is often named like an owner."""
+        return () if with_host(path) else {'%s, line %d' % (ls.name, n) for ls in self.rules for n, _ in ls.owners}
 
     def shown(self, text, instead):
         """The text, if no term stands in it, also none that only shows in the letters of another code."""
@@ -524,10 +555,13 @@ class Search:
         """A commit or an annotated tag as git keeps it: who, when, and the message."""
         head, _, message = data.partition(b'\n\n')
         code = re.search(rb'(?m)^encoding (.+)$', head)
-        try:
-            ways = {data, ('%s\n\n%s' % (head.decode(code[1].decode(), 'replace'), message.decode(code[1].decode()))).encode()} if code else {data}
-        except (LookupError, UnicodeError) as e:
-            raise Unchecked('%s is in letters that cannot be read' % where) from e
+        ways = {data}
+        if code:
+            try:
+                ways.add(('%s\n\n%s' % (head.decode(code[1].decode(), 'replace'), message.decode(code[1].decode()))).encode())
+            except (LookupError, UnicodeError):
+                if not self.looked([name]):
+                    self.closed['%s, its message or who made it: cannot be read, it is in letters of another code than it says (%s)' % (where, name)] = True
         # and git takes what is no UTF-8 for Latin-1
         self.say(ways.union(*(bytes_of(text_of(way)) for way in ways)), where + ', its message or who made it', name)
         # the merge of a signed tag keeps that tag too, with a space before each line; its message starts after a line of one space

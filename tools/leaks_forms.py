@@ -59,6 +59,8 @@ class Plain(dict):
             elif kind != 'Mn':
                 out.append(' ' if kind in ('Zs', 'Zl', 'Zp') else c.translate(ALIKE))
         self[number] = ''.join(out)
+        if len(out) > 1 and not chr(number).isalnum() and any(map(str.isalpha, out)):  # one sign for a word, such as the one for a trade mark: no part of the word before it
+            self[number] = '\0%s\0' % self[number]
         return self[number]
 
 
@@ -282,6 +284,8 @@ def forms(text, unread=None, depth=0, met=None):
         if depth >= DEEPEST:
             unread.append((places[0], 'it is packed too often', more.encode()))
             continue
+        if not more.isascii():  # as it is, for the regular expressions of a list
+            yield more, places
         below = []
         for form, inner in forms(more, below, depth + 1, met):
             yield form, [places[n - 1] for n in inner] if inner else places

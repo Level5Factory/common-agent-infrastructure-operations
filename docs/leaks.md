@@ -32,7 +32,7 @@ It is three files: `leaks.py`, `leaks_forms.py` and `leaks_keys.py`. If you copy
    | `term:` | A term exactly as it stands, also with brackets, quotes or a colon in it |
    | `zone:` | Commits may carry only the time zones named this way |
    | `author:` | Only such authors and committers, as `name <address>` |
-   | `owner:` | Every repository of this owner is private, also one that is newer than the list, unless a `public:` line names it. The name of the owner alone passes, and so does a folder named like it in the path of a file |
+   | `owner:` | Every repository of this owner is private, also one that is newer than the list, unless a `public:` line names it. The name of the owner alone passes, and so does a folder named like it in the path of a file, also where a diff names that file, but not within an archive |
    | `public:` | Such a repository, as `owner/name`. One named `.github` needs a line too |
    | `private:` | A repository that this list doesn't guard, because its terms belong there. With the host in front, such as `git.example/acme/tools`, only there; without it, on every host. If every list has such a line for it, nothing looks at a push to it, also not for keys |
 
@@ -110,7 +110,7 @@ These pass, because guides and tests are full of them:
 - a password that only says what stands there, such as `password`, `my-secret` or `some-token`
 - the usual ones, such as `postgres` or `admin123`, on this computer or at a host without a dot in its name; at any other host they are found
 - any password at a host that nobody can have, such as `git.example`
-- a password in an address that has fewer than six signs, starts like a port, as in `8080:`, or holds a plain `/`, which an address writes as `%2F`
+- a password in an address that has fewer than six signs, starts like a port, as in `8080:`, or holds a plain `/`, or a quote, `<` or `>` that isn't between two letters or digits. An address writes these in another way, such as `%2F`
 - a key that stands right behind another letter or digit, unless that belongs to its usual place, as in `storageAccountKey=` or the address of a bot
 
 For keys that have no form of their own, use the `secrets` kind of the [checks](checks.md) too.
