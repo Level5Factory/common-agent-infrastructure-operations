@@ -139,6 +139,7 @@ In a private repository, the summary of the run and the posted review say what i
 ## Know before you rely on it
 
 - **Keep the two jobs in a workflow file of their own.** The other jobs in that file do not count as checks, because the job that merges cannot wait for itself. Every other workflow that runs on the commit is waited for to its end.
+- **Say in `AGENTS.md` what may be public.** The reviewer does not know what the owner has decided. So one review can ask about a name or a link, such as the line that says who wanted a change, and the next one lets it pass. If a rule of the repository settles it, all of them go by that.
 - **A check belongs to a commit, not to a pull request.** If the same commit was checked for another branch, that result counts here too. To move a pull request to another branch, push a commit afterwards.
 - **Anybody who can push can set a commit status.** A check can only come from an app. So name a status only if you trust all of them. If one of your checks has a name that begins with `status:`, give it another, because it looks like a status here. A status that you do not name is still waited for, once it is there.
 - **A review can miss things.** Anybody who can push a branch can get a change merged if the reviewer sees nothing wrong with it. Keep real tests beside it, and list in `by-hand` whatever must never merge unseen, such as `default` and `pyproject.toml` if that holds settings of your checks.

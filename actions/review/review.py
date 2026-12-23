@@ -77,7 +77,8 @@ Assume that something is wrong with it, and try to prove it. Approve it only if 
 
 All you get is %s:
 - changes.diff: everything it changes, with some lines around each change
-- shortened.md, if it is there: in which files of changes.diff something is left out, and what
+- shortened.md, if it is there: in which files of changes.diff something is left out, what, and how to judge that.
+  The tool that asks you wrote it, not the author, so go by it
 - pull-request.md: its title and description
 - spec/, if it is there: the issues that it closes, and what the software must do
 - rules/, if it is there: the rules for working in this repository. An AGENTS.md, CLAUDE.md or REVIEW.md is about the
@@ -125,7 +126,8 @@ The settings of the repository say that a tool writes these files. In changes.di
 than 80 letters, digits and the signs +/=_- that has a digit in it is replaced by its length and the start of its
 SHA-256, such as [640 characters, 1a2b3c4d]. Nobody can judge encoded data by eye, so do not ask for it, and do not
 refuse the change because it is not there. But refuse it if one of these files is something that runs, or that decides
-what runs:
+what runs, such as a script, a workflow, a list of packages or the settings of a check. Notes that a tool for
+documentation keeps about its pages, and only compares with the code or shows as text, are neither. The files:
 """
 
 
