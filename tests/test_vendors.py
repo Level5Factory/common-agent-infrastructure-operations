@@ -103,6 +103,13 @@ def test_a_vendor_gets_the_nearest_effort_that_it_knows(web, capsys, name, given
     assert web.requests[0][2]['reasoning_effort'] == sent and ('has no effort `%s`, so it gets `%s`' % (given, sent) in capsys.readouterr().out) == says
 
 
+def test_a_vendor_without_a_lower_effort_gets_the_lowest_that_it_knows(web, monkeypatch):
+    monkeypatch.setattr(asking.vendor('gemini', False), 'EFFORTS', ('high', 'max'))
+    web.answers.append(said('{"ok": true}'))
+    web.ask('gemini', effort='low')
+    assert web.requests[0][2]['reasoning_effort'] == 'high'
+
+
 @pytest.mark.parametrize('answer, why, waits', [
     ((429, {'retry-after': '7'}, '{"error": {"message": "Too many"}}'), 'Too many (429)', [7, 7]),
     ((429, {'x-should-retry': 'false'}, '{"error": {"message": "Used up"}}'), 'Used up (429)', []),

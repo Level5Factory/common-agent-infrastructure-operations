@@ -110,12 +110,12 @@ def test_a_host_that_nothing_names_stops_it(box, monkeypatch):
 
 
 @pytest.mark.parametrize('said, missing', [('Not Found (HTTP 404)', True), ('This issue was deleted (HTTP 410)', True), ('No commit found for SHA: 1234567 (HTTP 422)', True),
-                                           ('Validation Failed (HTTP 422)', False), ('Server Error (HTTP 502)', False), ('', False)])
+                                           ('Validation Failed (HTTP 422)', False), ('Server Error (HTTP 502)', False), ('', False), ('Too ' + 'much ' * 200, False)])
 def test_no_answer_from_github_is_not_the_same_as_nothing_there(monkeypatch, said, missing):
     monkeypatch.setattr(subprocess, 'run', lambda command, **_: subprocess.CompletedProcess(command, 1, '', said and 'gh: ' + said))
     with pytest.raises(hosting.Failed) as why:
         hosting.load(ROOT + '/hosts/github.py').gh('api', 'x')
-    assert isinstance(why.value, hosting.Missing) is missing
+    assert isinstance(why.value, hosting.Missing) is missing and said.strip() in str(why.value)  # all of it, because the leak guard searches it before it is cut
 
 
 @pytest.mark.parametrize('address, known', [

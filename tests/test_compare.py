@@ -74,7 +74,7 @@ def test_the_cost_is_shown_where_the_settings_want_it(finished, monkeypatch, cap
 
 
 def test_only_the_changes_that_were_asked_for(finished, monkeypatch, capsys):
-    monkeypatch.setenv('ONLY', '#6, 7')
+    monkeypatch.setenv('ONLY', '#6,')
     assert compare.main() == 0
     said = capsys.readouterr().out
     assert '#5' not in said and '#6' in said and said.endswith('1 of 1 changes got an answer.\n')
@@ -112,7 +112,7 @@ def test_a_change_that_cannot_be_read_is_named(finished, capsys, commit, why):
 @pytest.mark.parametrize('change, why', [
     (lambda box, env: box.write('cases.toml', ''), 'it has no [[case]]'), (lambda box, env: box.write('cases.toml', '[[case'), 'Expected'), (lambda box, env: box.cases(5, more='fault = 1'), 'no more'),
     (lambda box, env: box.cases(5, commit='abc'), 'a full `commit`'), (lambda box, env: env.setenv('CASES', 'none.toml'), 'none.toml'), (lambda box, env: env.setenv('VENDOR', 'nobody'), 'nobody'),
-    (lambda box, env: env.setenv('ONLY', '7'), 'none of them')])
+    (lambda box, env: env.setenv('ONLY', '6 7'), 'nothing for: 7'), (lambda box, env: env.setenv('ONLY', 'all'), 'not: all')])
 def test_wrong_settings_stop_it_before_anybody_is_asked(finished, monkeypatch, capsys, change, why):
     change(finished, monkeypatch)
     assert compare.main() == 1
@@ -128,8 +128,8 @@ def test_a_private_repository_is_not_shown_to_a_vendor_that_may_train_on_it(fini
 
 def test_our_own_cases_and_workflow_fit():
     """The commits are there for good, because GitHub keeps what a pull request once had."""
-    found = compare.cases(os.path.join(ROOT, '.github/compare.toml'), set())
-    assert len({(case['pull'], case['commit']) for case in found}) == len(found) and all(case['faults'] for case in found)
+    found = compare.cases(os.path.join(ROOT, '.github/compare.toml'), '')
+    assert len({(case['pull'], case['commit']) for case in found}) == len(found)
     flow = yaml.safe_load(open(os.path.join(ROOT, '.github/workflows/compare.yml')).read())
     vendors = flow[True]['workflow_dispatch']['inputs']['vendor']['options']
     assert all(os.path.exists(os.path.join(ROOT, 'vendors', name + '.py')) for name in vendors)

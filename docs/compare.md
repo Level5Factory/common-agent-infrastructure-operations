@@ -18,6 +18,8 @@ The log has a part for each change: first the known faults, then the review. Cou
 - **How many of its other findings are wrong.** Each of them costs somebody a look, and as a reason to refuse a change it costs another round. Some are right, and then your list was not complete.
 - **How often there was no answer**, and how long each took. That matters most for free offers, which often have small limits.
 
+A change without a fault, with `faults = []`, shows how easily a model refuses for nothing.
+
 Say how many faults this rests on. With ten of them, one more or less is chance. Three more things to know:
 
 - **The list favours whoever made it.** Faults that a model found itself are easy for it, and nobody knows what it missed. So compare the others with each other, or add faults that only showed after a merge.

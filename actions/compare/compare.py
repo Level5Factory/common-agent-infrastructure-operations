@@ -29,7 +29,10 @@ from review import quiet  # noqa: E402
 
 
 def cases(path, only):
-    """The changes in the file with these numbers, or all of them, each with its `pull`, `commit` and `faults`."""
+    """The changes in the file with the numbers in a text, or all of them if it is empty, each with its `pull`, `commit` and `faults`."""
+    only = {one.removeprefix('#') for one in re.split(r'[\s,]+', only) if one}
+    if not all(re.fullmatch('[0-9]+', one) for one in only):
+        raise ValueError('`only` takes the numbers of pull requests, not: %s' % ', '.join(sorted(only)))
     with open(path, 'rb') as f:
         found = tomllib.load(f).get('case')
     if not found:
@@ -38,10 +41,10 @@ def cases(path, only):
         if set(case) != {'pull', 'commit', 'faults'} or type(case['pull']) is not int or not review.COMMIT.fullmatch(str(case['commit'])) \
                 or not isinstance(case['faults'], list) or not all(isinstance(fault, str) for fault in case['faults']):
             raise ValueError('each [[case]] has a `pull`, which is its number, a full `commit` and a list of `faults`, and no more: %s' % case)
-    found = [case for case in found if not only or case['pull'] in only]
-    if not found:
-        raise ValueError('none of them has a number that was asked for')
-    return found
+    lacking = only - {str(case['pull']) for case in found}
+    if lacking:
+        raise ValueError('it has nothing for: %s' % ', '.join(sorted(lacking)))
+    return [case for case in found if not only or str(case['pull']) in only]
 
 
 def before(commit, main):
@@ -80,7 +83,7 @@ def main():
     try:
         repo = hosting.ask('repos/' + os.environ['GITHUB_REPOSITORY'])
         who = asking.vendor(os.environ['VENDOR'], repo['private'])
-        wanted = cases(os.environ['CASES'], {int(n) for n in re.findall(r'\d+', os.environ['ONLY'])})
+        wanted = cases(os.environ['CASES'], os.environ['ONLY'])
     except (asking.NoAnswer, hosting.Failed, OSError, ValueError) as e:
         print('::error title=Not compared::%s' % ' '.join(quiet(str(e)).split()))
         return 1

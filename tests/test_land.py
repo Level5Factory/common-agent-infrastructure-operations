@@ -111,7 +111,9 @@ def test_a_review_that_is_not_fit_for_the_public_stays_in_the_session(repo, priv
 def test_without_a_list_it_looks_for_keys_and_says_so(repo, monkeypatch):
     monkeypatch.setattr(land.leaks, 'lists', lambda given, needed: [])
     path = repo.review({**FINE, 'verdict': 'changes', 'summary': 'It holds ghp_%s.' % ('a1B2c3D4e5' * 4)})
-    assert 'No list of private terms is set up here' in repo('finish', path, fails=True) and 'ghp_' not in repo.posts()[0]
+    land.say.cache_clear()
+    said = repo('finish', path, '--where', 'here', fails=True)  # two texts to look through
+    assert said.count('No list of private terms is set up here') == 1 and 'ghp_' not in repo.posts()[0]
 
 
 def test_what_the_agent_gives_is_searched_too(repo, private):
@@ -302,12 +304,13 @@ def test_what_the_workflow_left_to_a_person_needs_a_yes_here_too(repo, files, sa
     assert why in first and not repo.merges()
     here, another = (hashlib.sha256(json.dumps(['example/project', number, [first.split(' Once a person')[0]]]).encode()).hexdigest()[:8] for number in (5, 6))
     assert here == code(first) and why in repo('finish', '--agreed', another, fails=True) and not repo.merges()  # not the yes of another pull request
-    assert 'Say with --where whose yes' in repo('finish', '--agreed', code(first), fails=True) and not repo.merges() and not repo.posts()
+    assert 'also --where' in first and 'Say with --where whose yes' in repo('finish', '--agreed', code(first), fails=True) and not repo.merges() and not repo.posts()
     assert 'Merged' in repo('finish', '--agreed', code(first), '--where', 'the owner,\non a card for @ann')
     (said,) = repo.posts()
     assert why.split(' Once')[0] in said and said.endswith('says: the owner, on a card for @\u200bann')
     repo.box.reviews.append({'user': {'login': 'ann'}, 'body': said, 'state': 'COMMENTED', 'commit_id': repo.box.head, 'submitted_at': '2030-01-02T10:05:00Z'})
     assert 'Merged' in repo('finish', '--agreed', code(first), '--where', 'the owner,\non a card for @ann') and len(repo.posts()) == 1  # after a merge that failed
+    assert 'Merged' in repo('finish', '--agreed', code(first), '--where', 'the owner') and len(repo.posts()) == 2  # another place
 
 
 def test_the_limits_of_the_workflow_hold_when_its_approval_does_not_count_any_more(repo):
