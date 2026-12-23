@@ -34,7 +34,7 @@ python3 /path/to/leaks.py --mark https://github.com/acme/tools "$keep/marked" "$
 id=$(git hash-object "$keep/new") && mv "$keep/marked" "$keep/$id.txt" && ls "$keep/$id".*
 ```
 
-It names `<hash>.txt`, which the reader gets, and `<hash>.read` if exactly this was read before. In that file, `= ` stands before each line that is public already, because the same line stands in the main branch at the address that you give, here `https://github.com/acme/tools`. The reader passes over those. The guard still searches them, because a private term that is public already is a leak too. It refuses an address that asks for a password, and each repository that your list calls private. If a proxy signs in for you, only the list can tell. If the block names no file, a step failed, and nothing may go out. The files lie in `.git`, so they never go out themselves. After the first push, `origin/<your branch>..HEAD` is enough. A tag with a message needs a read of its own, `git cat-file -p <tag>`. Look at pictures and other files that aren't text yourself.
+It names `<hash>.txt`, which the reader gets, and `<hash>.read` if exactly this was read before. In that file, `= ` stands before each line that is public already, because the same line stands in the main branch at the address that you give, here `https://github.com/acme/tools`. The reader passes over those. The guard still searches them, because a private term that is public already is a leak too. It refuses an address that holds a name or a password or asks for one, and each address that your list knows. If a proxy signs in for you, only the list can tell. If the block names no file, a step failed, and nothing may go out. The files lie in `.git`, so they never go out themselves. After the first push, `origin/<your branch>..HEAD` is enough. A tag with a message needs a read of its own, `git cat-file -p <tag>`. Look at pictures and other files that aren't text yourself.
 
 **The reader is small.** [`examples/leak-reader.md`](../examples/leak-reader.md) says what to look for. Write your own list of what is private into it. In Claude Code, put it into `~/.claude/agents/` before the session starts: it then runs on a small model, with one tool and [without your project's instructions](https://code.claude.com/docs/en/sub-agents). Everywhere else, start a new agent on a small model with the same text first and the path of the file last, so that the part that never changes can be cached.
 
@@ -89,7 +89,7 @@ Then name this script in `leaks.check`:
 lists=${LEAKS_LISTS:-$(git config --type=path --get-all leaks.list | paste -s -d : -)}
 (IFS=:; cat -- ${lists:-/nowhere}) > /dev/null || { echo "A list of private terms is missing." >&2; exit 2; }
 sent=$(cat)
-[ -n "$sent" ] || exit 0  # nothing to push, where the verifier says that nothing was checked
+[ -n "$sent" ] || exec python3 /path/to/leaks.py "$@"  # nothing is new, or another program has read git's lines
 export AGENT_VERIFIER_DISCLOSURE="$lists"
 printf '%s\n' "$sent" | verify --config /path/to/that/folder run going-out --quiet "$@"
 ```

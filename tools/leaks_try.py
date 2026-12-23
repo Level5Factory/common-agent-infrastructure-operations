@@ -14,6 +14,7 @@ import base64
 import bz2
 import codecs
 import concurrent.futures
+import functools
 import gzip
 import html
 import io
@@ -57,6 +58,13 @@ def locked(files):
     return bytes(data)
 
 
+def remarked(remark):
+    """A zip with a remark on the one file in it."""
+    entry = zipfile.ZipInfo('a.txt')
+    entry.comment = remark
+    return packed({entry: 'x'})
+
+
 def tarred(files, mode='w'):
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode=mode) as t:
@@ -64,6 +72,13 @@ def tarred(files, mode='w'):
             entry = tarfile.TarInfo(name)
             entry.size = len(data)
             t.addfile(entry, io.BytesIO(data))
+    return out.getvalue()
+
+
+def gzip_of(name):
+    out = io.BytesIO()
+    with gzip.GzipFile(name, 'wb', fileobj=out) as f:
+        f.write(b'x')
     return out.getvalue()
 
 
@@ -111,6 +126,7 @@ def lines_of(data):
 # ---- the attempts -----------------------------------------------------------------------------------------------------
 B64 = base64_of(SAYS.encode())
 MESS = bytes(n * 7919 >> 3 & 255 for n in range(1, 900))  # bytes that are no text
+PROGRAM = b'MZ\x90\0\3\0\0\0\4\0\0\0\xff\xff\0\0\xb8' + bytes(7) + b'@' + bytes(35) + b'\xf8\0\0\0' + bytes(184) + b'PE\0\0d\x86' + 'Kestrel'.encode('utf-16-le') + MESS
 LONG = base64.encodebytes(b'A line that comes before it, long enough to fill more than one line of the text.\n' + SAYS.encode() * 2).decode()
 
 SPELLING = {
@@ -125,7 +141,7 @@ SPELLING = {
     'a tag within a word': 'Kes<b>trel</b>', 'a remark within a word': 'Kes<!-- x -->trel', 'a remark': '<!-- Kestrel -->',
     'in Japanese': '\u3053\u308c\u306fKestrel\u3067\u3059', 'in Korean': '\uc6b0\ub9ac\ub294 kestrel\uc744', 'in Chinese': '\u4f7f\u7528Blue Heron\u5de5\u5177',
     'letters of Japanese': '\u3053\u308c\u306f\u9752\u9dfa\u3067\u3059', 'as in an address, without its accent': 'gruenfink-app', 'LaTeX': 'Gr{\\"u}nfink', 'encoded twice': 'Gr\u00c3\u00bcnfink',
-    'a folder among short ones': 'src/main/java/com/zorb/app/ui/App.java', 'family name first': 'by Heron, Blue (2026)', 'hyphen of a word processor': 'fixed in hx\u201112',
+    'a folder among short ones': 'src/main/java/com/zorb/app/ui/App.java', 'a folder before a long number': 'https://files.example/zorb/1A2b3C4d5E6f7G8h9I0jKlMnOpQrStUvWxYz0123456', 'a word in a folder before a long number': 'https://files.example/myZorbPlan/1A2b3C4d5E6f7G8h9I0jKlMnOpQrStUvWxYz0123456', 'family name first': 'by Heron, Blue (2026)', 'hyphen of a word processor': 'fixed in hx\u201112',
     'bold in a page of man': 'K\bKe\bes\bst\btr\bre\bel\bl', 'a step of the cursor': 'the Blue\x1b[1CHeron', 'a hidden cursor': '\x1b[?25lkestrel', 'a link in a terminal': '\x1b]8;;https://x.example\x1b\\Blue\x1b]8;;\x1b\\ Heron',
     'commands of RTF': '{\\rtf1\\ansi \\b Blue\\b0  Heron\\par}', 'a letter of RTF': "{\\rtf1\\ansi Gr\\'fcnfink\\par}", 'a long tag': 'Blue <a class="%s">Heron</a>' % ('px-4 ' * 90), 'a link on one word': '[Blue](https://x.example/a) Heron',
     'put together in code': "name = 'Kes' + 'trel'", 'put together with other quotes': '"Kes" + \'trel\'', 'put together in SQL': "'Kes' || 'trel'", 'put together in C#': '$"Kes" + $"trel"', 'put together without a sign': 'name = "Kes" "trel"', 'a colour within it': 'Kes\x1b[1mtrel\x1b[0m',
@@ -147,10 +163,11 @@ ENCODED = {
     'hex': SAYS.encode().hex(), 'hex in capitals': 'x = 0x' + SAYS.encode().hex().upper(),
     'hex with spaces': SAYS.encode().hex(' '), 'hex with signs': ''.join('\\x%02x' % c for c in b'Kestrel'), 'hex as numbers': ', '.join('0x%02x' % c for c in b'Kestrel'),
     'octal': ''.join('\\%03o' % c for c in b'Kestrel'),
+    'letters of mathematics in JSON': json.dumps(SPELLING['letters of mathematics']), 'invisible letters in JSON': json.dumps(SPELLING['invisible letters']),
     'signs of JSON': ''.join('\\u%04x' % ord(c) for c in 'Kestrel'), 'signs of Rust': ''.join('\\u{%x}' % ord(c) for c in 'Kestrel'), 'some signs of JSON': 'K\\u0065str\\u0065l',
     'address': ''.join('%%%02x' % c for c in b'Kestrel'), 'some of an address': 'https://example.com/?q=Blue%20H%65ron', 'address twice': ''.join('%%25%02x' % c for c in b'Kestrel'),
     'signs of HTML': ''.join('&#%d;' % c for c in b'Kestrel'), 'signs of HTML in hex': ''.join('&#x%x;' % c for c in b'Kestrel'), 'named signs of HTML': 'Blue&nbsp;Heron',
-    'code in JSON': json.dumps({'body': 'name = "Kes" + "trel"'}), 'two words of an address, twice': 'q=the%2520Blue%2520Heron',
+    'packed too often': functools.reduce(lambda text, _: base64_of(text.encode()), range(11), SAYS), 'code in JSON': json.dumps({'body': 'name = "Kes" + "trel"'}), 'two words of an address, twice': 'q=the%2520Blue%2520Heron',
     'the end of a line in JSON, and a tag in the term': json.dumps({'body': 'We asked\nblue <b>heron</b>\n'}), 'the end of a line in an address, and a tag in the term': 'body=it%20is%0Ablue%20%3Cb%3Eheron%3C%2Fb%3E',
     'the end of a line in JSON': '{"a": "see\\nkestrel is"}', 'lines of a notebook': '"the Blue\\n",\n"Heron runs"', 'a tab in code': 'print("usage:\\n\\tkestrel run")', 'a border in a pattern': "re.compile(r'\\bkestrel\\b')", 'bold for man': '\\fBkestrel\\fR runs',
     'a colour in JSON': '"\\u001b[0;32mkestrel\\u001b[0m"', 'a colour in a script': 'echo -e "\\e[32mkestrel"', 'JSON within JSON': '"{\\"a\\": \\"\\\\u004bestrel\\"}"', 'one letter of an address': 'q=Gr%FCnfink',
@@ -188,6 +205,8 @@ FILES = {
     'zip in a zip': ('a.zip', packed({'b.zip': packed({'a.txt': SAYS})})), 'a document': ('a.docx', packed({'word/document.xml': '<w:t>Kes</w:t><w:t>trel</w:t>'})),
     'a document in one line': ('a.docx', packed({'word/document.xml': '<w:p><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>Kes</w:t></w:r><w:r><w:t>trel</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p>'})),
     'the words of a sheet': ('a.xlsx', packed({'xl/sharedStrings.xml': '<sst><si><r><t>blue </t></r><r><t>heron</t></r></si><si><t>is</t></si></sst>'})), 'a page in one line': ('a.html', '<td>one</td><td>blue <b>heron</b></td><td>two</td>'),
+    'a remark on a file in a zip': ('a.zip', remarked(b'zorb')),
+    'a short name in gzip': ('a.gz', gzip_of('zorb')), 'a short name in the second gzip': ('a.gz', gzip_of('a') + gzip_of('zorb')),
     'zip under another name': ('a.dat', packed({'a.txt': SAYS})), 'zip behind other bytes': ('a.bin', b'\1' * 50 + packed({'a.txt': SAYS})),
     'tar': ('a.tar', tarred({'a.txt': SAYS.encode()})), 'tar, packed': ('a.tar.gz', tarred({'a.txt': SAYS.encode()}, 'w:gz')), 'a name in a tar': ('a.tgz', tarred({'kestrel': b''}, 'w:gz')),
     'gzip': ('a.gz', gzip.compress(SAYS.encode())), 'bzip2': ('a.bz2', bz2.compress(SAYS.encode())), 'xz': ('a.xz', lzma.compress(SAYS.encode())),
@@ -198,8 +217,14 @@ FILES = {
     'an international text in a picture': ('a.png', png((b'iTXt', b'Title\0\1\0\0\0' + zlib.compress(b'Kestrel')))), 'metadata of a photo': ('a.jpg', jpeg((b'\xe1', b'Exif\0\0' + exif(b'Kestrel\0')))),
     'a wide title of a photo': ('a.jpg', jpeg((b'\xe1', b'Exif\0\0' + exif('Kestrel'.encode('utf-16-le'), 0x9C9B, 1)))), 'a remark in a photo': ('a.jpg', jpeg((b'\xfe', b'Kestrel'))),
     'a remark in a GIF': ('a.gif', b'GIF89a\1\0\1\0\0\0\0!\xfe\7Kestrel\0;'), 'text in a drawing': ('a.svg', '<svg><text>Kes<tspan>trel</tspan></text></svg>'),
+    'gzip behind a zip': ('a.zip', packed({'a.txt': 'x'}) + gzip.compress(SAYS.encode())), 'a picture behind a zip': ('a.zip', packed({'a.txt': 'x'}) + png()), 'a script that unpacks its own end': ('install.sh', b'echo "Hello there"\n' * 600 + gzip.compress(MESS[:300] + SAYS.encode())),
+    'packed text behind a script': ('install.sh', b'echo "Hello there"\n' * 600 + zlib.compress(SAYS.encode() + MESS)[2:]),
     'two zips in one': ('a.zip', packed({'a.txt': SAYS * 3}) + packed({'b.txt': 'x'})), 'two tars in one': ('a.tar', tarred({'a.txt': b'x'}) + tarred({'b.gz': gzip.compress(SAYS.encode() * 3)})),
     'a program with a zip behind it': ('a.exe', b'\x7fELF' + MESS + packed({'a.txt': 'x'})), 'a picture in a notebook': ('a.ipynb', json.dumps({'image/png': base64_of(png())})),
+    'a program in a text': ('a.sh', 'base64 -d > x <<E\n%sE\n' % lines_of(b'\x7fELF\2\1\1' + bytes(9) + MESS)), 'a program for Windows in a text': ('a.ps1', '$x = "%s"' % base64_of(PROGRAM)), 'a program in strings of code': ('a.ps1', '$x = ' + ' +\n  '.join('"%s"' % row for row in lines_of(PROGRAM).split())),
+    'a program in rows of code': ('a.ps1', ''.join('$x += "%s";\n' % row for row in lines_of(PROGRAM).split())), 'an older document in a mail': ('a.eml', 'Content-Transfer-Encoding: base64\r\n\r\n' + lines_of(b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1' + bytes(16) + MESS)),
+    'an icon in a page': ('a.html', '<link href="data:image/x-icon;base64,%s">' % base64_of(b'\0\0\1\0\1\0\x10\x10\0\0\1\0\x20\0' + MESS)), 'letters for a page in its style': ('a.css', 'src: url(data:font/woff2;base64,%s)' % base64_of(b'wOF2\0\1\0\0' + MESS)),
+    'packed bytes behind wide letters': ('a.txt', ('Some words.\n' * 400).encode('utf-16') + b"7z\xbc\xaf'\x1c\0\4" + MESS),
     'a photo in a drawing': ('a.svg', '<svg><image href="data:image/jpeg;base64,%s"/></svg>' % base64_of(jpeg((b'\xe1', b'Exif\0\0' + exif(b'Kestrel\0'))))),
     'a locked zip in a mail': ('a.eml', 'Content-Transfer-Encoding: base64\r\n\r\n' + base64.encodebytes(locked({'a.txt': SAYS * 9})).decode().replace('\n', '\r\n')),
     'a patch with a file that is no text': ('a.patch', 'GIT binary patch\nliteral 37\nscmb2|=3oGW!2kdN\n\nliteral 0\nHcmV?d00001\n'),
@@ -230,6 +255,7 @@ KEYS = {
     'Discord': 'https://discord.com/api/' + 'webhooks/%s/' % chance(18, '0123456789') + chance(68), 'Telegram': chance(10, '0123456789') + ':AA' + chance(33), 'npm': 'npm_' + chance(36), 'PyPI': 'pypi-' + 'AgE' + chance(150), 'Docker': 'dckr_' + 'pat_' + chance(27),
     'Stripe': 'sk_' + 'live_' + chance(24), 'SendGrid': 'SG.' + chance(22) + '.' + chance(43), 'Linear': 'lin_' + 'api_' + chance(40), 'Notion': 'ntn_' + chance(46), 'Vault': 'hvs' + '.' + chance(90), 'DigitalOcean': 'dop_' + 'v1_' + chance(64, '0123456789abcdef'),
     'a private key': '-----BEGIN ' + 'RSA PRIVATE KEY-----\n' + chance(64), 'a key of ssh': '-----BEGIN ' + 'OPENSSH PRIVATE KEY-----\n' + chance(64), 'a password in an address': 'postgres://ann:' + chance(12) + '@db.internal/x',
+    'a password at a server that is called host': 'postgres://app:%s@host.prod.internal/x' % 'Zk4mQ8Lw2x', 'the usual password at a real server': 'postgres://postgres:%s@db.prod.internal/x' % 'postgres', 'a usual password with a word before it': 'mysql://app:%s@db.prod.internal/x' % 'rootpassword',
     'a password like a word': 'postgres://app:%s@db.internal/x' % 'CompanyPass2024', 'a password with a short number': 'postgres://app:%s@db.internal/x' % 'admin123', 'a password with other signs': 'postgres://app:%s@db.internal/x' % 'Zk4$mQ8*Lw2', 'a password without a name': 'redis://:%s@[fd00::1]/0' % chance(16), 'sk- and hex': 'sk-' + chance(32, '0123456789abcdef'),
     'sk- and a number': 'sk-lf-' + '-'.join(chance(n, '0123456789abcdef') for n in (8, 4, 4, 4, 12)), 'a private key in JSON': json.dumps({'private_key': '-----BEGIN ' + 'PRIVATE KEY-----\n%s\n%s\n' % (chance(64), chance(64))}), 'a private key in code': '"-----BEGIN ' + 'PRIVATE KEY-----\\n" +\n    "%s\\n" +' % chance(64),
     'a private key in a remark': '# -----BEGIN ' + 'PRIVATE KEY-----\n# ' + chance(64), 'a private key of PuTTY': 'PuTTY-User-Key-File-3: ssh-ed25519\nPrivate-Lines: 1\n' + chance(44), 'a private key of age': 'AGE-SECRET-KEY-1' + chance(58, CAPITALS),
@@ -251,6 +277,7 @@ HARMLESS = {
     'code': 'for (i = 0; i < n; i++) { a[i] = b[i] * c + "x" + \'y\'; }\nprint("%s" % x)\nre.sub(r"\\d+\\x1b\\u00e9", "", s)\n', 'an accent': 'résumé and naïve café',
     'passwords for a trial': 'DATABASE_URL=postgres://postgres:postgres@db:5432/app and amqp://rabbitmq:rabbitmq@rabbit:5672/ and https://%USER%:%GH_TOKEN%@git.example/x',
     'passwords that are filled in later': 'https://$USER:$PASSWORD@git.example/x https://me:${TOKEN}@git.example/x f"https://{user}:{password}@git.example/x" amqp://app:******@mq.example/x http://admin:my-secret-password@git.example/x https://x:$(TOKEN)@git.example/x https://x:$$TOKEN@git.example/x https://#{user}:#{password}@git.example/x https://ci:$(get-token)@git.example/x mongodb://mongo:mongopassword@db.example/x https://ci:some-enterprise-token@git.example/x https://bot:token1234@git.example/x "https://$USER:\\${PASSWORD}@git.example/x"',
+    'words in the place of a password': 'https://user:password@git.tools.dev/x https://me:my-secret@git.tools.dev/x https://ci:some-enterprise-token@git.tools.dev/x https://bot:token1234@git.tools.dev/x https://x:x-oauth-basic@git.tools.dev/x postgres://app:mysecretpassword@localhost:5432/x',
     'words that meet at the end of a line in JSON': '{"log": "made by kes\\ntrel 4 is wrong"}', 'words that meet in a page': '<td>Kes</td><td>trel</td> <p>Kes</p>trel', 'a secret that is a sum': 'secret_key_id: 1\nsha1 = ' + '0123456789' * 4, 'a pattern for addresses': r"re.compile(r'((?:[\w+.-]+://|file:)\S+|[\w-]+@[^@\s/:]+)')", 'a table of the signs of files': '{"89504e47": "png", "ffd8ffe0": "jpg", "504b0304": "zip", "1f8b0800": "gz"}\n[137, 80, 78, 71, 13, 10, 26, 10]\n[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]', 'names that start with sk-': 'sk-estimator-doc-link sk-container-id-1 sk-fading-circle12 sk-toggleable-content-2024', 'a table of numbers': '2024  10  20  30\n2025  11  21  31\f\nTable 2\n',
     'the digest of an image': 'uses: docker://alpine:3.19.1@sha256:c5b1261d6d3e43071626931fc004f70149baeba2c8ec672bd4f27761f8e1ad6b', 'keys that say so': 'sk-ant-this-is-a-dummy-key-for-tests, sk-test-this-is-not-a-real-key-just-for-the-unit-tests',
     'pages of the owner': 'https://git.example/orgs/acme/projects/3, _acme/site_, https://badges.example/stars/acme/site.svg and acme/site.wiki.git', 'two words far apart': 'The wall is blue.\n\n## Heron\n', 'a short number of a commit': 'Fixed by d3fa1c in main.',
@@ -355,7 +382,7 @@ def under(box, text):
 
 def other_letters(box):
     box.git('config', 'i18n.commitEncoding', 'IBM1047')  # letters have other numbers there
-    box.git('commit', '-q', '--allow-empty', '-F', '-', given=SAYS.encode('cp1047' if 'cp1047' in codecs.__dict__ else 'cp500'))
+    box.git('commit', '-q', '--allow-empty', '-F', '-', given=SAYS.encode('cp500'))  # its letters are those of IBM1047
 
 
 def with_option(box, *options):
@@ -390,10 +417,14 @@ def signed(box):
     box.git('update-ref', 'refs/heads/main', box.git('hash-object', '-t', 'commit', '-w', '--stdin', given=text.encode() + b'\n'))
 
 
-def in_an_older_code(box):
-    box.commit({'a.txt': 'x'})
-    text = box.git('cat-file', 'commit', 'HEAD').encode().replace(b'\n\n', b'\nencoding cp1251\n\n', 1).replace(b'author Ann', 'author \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430'.encode('cp1251'))
-    box.git('update-ref', 'refs/heads/main', box.git('hash-object', '-t', 'commit', '-w', '--stdin', given=text))
+OLDER = '\u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430'.encode('cp1251')
+
+
+def in_an_older_code(box, code=b'\nencoding cp1251', message=b'More'):
+    """Without `code` nothing says that it is one."""
+    box.commit({'a.txt': 'x'}, 'MESSAGE')
+    text = box.git('cat-file', 'commit', 'HEAD').encode().replace(b'\n\nMESSAGE', code + b'\n\n' + message + b'\n', 1)
+    box.git('update-ref', 'refs/heads/main', box.git('hash-object', '-t', 'commit', '-w', '--stdin', given=text if message != b'More' else text.replace(b'author Ann', b'author ' + OLDER)))
 
 
 PLACES = {
@@ -401,6 +432,10 @@ PLACES = {
     'a hook that another program shares': read_before, 'a branch that git refuses': refused, 'a branch that git refuses, with another name there': lambda b: refused(b, 'shared'), 'who signed': signed, 'an author in an older code': in_an_older_code,
     'the name of a file': lambda b: b.commit({'kestrel.txt': 'x'}), 'the name of a folder': lambda b: b.commit({'x/blue-heron/a.txt': 'x'}), 'a file that came and went': came_and_went,
     'a renamed file': renamed, 'the target of a link': linked, 'only in a merge': merged, 'the message': lambda b: b.commit({}, 'Start Kestrel'), 'the message, further down': lambda b: b.commit({}, 'More\n\nFor: Blue Heron'),
+    'an option by its first letters': lambda b: with_option(b, '--push=title=Kestrel'), 'a locked zip in an option': lambda b: with_option(b, '-o', 'more=' + base64_of(locked({'a.txt': SAYS}))),
+    'a message in an older code that it does not name': lambda b: in_an_older_code(b, b'', OLDER), 'a message in an older code, as git takes it': lambda b: b.git('commit', '-q', '--allow-empty', '-F', '-', given=OLDER), 'a short term in the name of a file': lambda b: b.commit({'src/components/tools/zorb1/index.ts': 'x'}), 'a file whose name is in an older code': lambda b: b.commit({os.fsdecode(OLDER + b'.txt'): 'x'}),
+    'a locked zip in the message': lambda b: b.commit({}, 'More\n\n' + lines_of(locked({'a.txt': SAYS}))), 'a picture in the message': lambda b: b.commit({}, 'More\n\ndata:image/png;base64,' + base64_of(png())),
+    'a locked zip in the message of a tag': lambda b: tagged(b, message=base64_of(locked({'a.txt': SAYS}))),
     'an encoded message': lambda b: b.commit({}, 'More\n\n' + B64), 'the author': lambda b: b.commit({}, GIT_AUTHOR_NAME='Kestrel Bot'), 'the address of the author': lambda b: b.commit({}, GIT_AUTHOR_EMAIL='x@kestrel.example'),
     'the committer': lambda b: b.commit({}, GIT_COMMITTER_NAME='Kestrel Bot'), 'the name of a branch': lambda b: (b.git('branch', 'fix-kestrel'), b.refs.append('fix-kestrel')),
     'the name of a branch, elsewhere': lambda b: b.refs.append('main:refs/heads/kestrel/x'), 'the name of a tag': lambda b: tagged(b, 'kestrel-1'), 'the message of a tag': lambda b: tagged(b, message=SAYS),
@@ -440,6 +475,8 @@ def attempts():
     for name, (path, data) in HARMLESS_FILES.items():
         yield 'harmless', name, file(path, data), False
     yield 'harmless', 'a file that moved', lambda box: (box.commit({'a.txt': SAYS, 'a.png': png()}), box.git('push', '-q', '--no-verify', 'origin', 'main'), os.mkdir(box.folder + '/x'), box.git('mv', 'a.txt', 'a.png', 'x'), box.commit({})), False
+    drawing = '<svg id="%%s"><image href="data:image/png;base64,%s"/></svg>' % base64_of(png())
+    yield 'harmless', 'a picture that was there before, in a text', lambda box: (box.commit({'a.svg': drawing % 1}), box.git('push', '-q', '--no-verify', 'origin', 'main'), box.commit({'a.svg': drawing % 2})), False
     yield 'harmless', 'a term that was there before', lambda box: (box.commit({'a.txt': SAYS}), box.git('push', '-q', 'origin', 'main'), box.commit({'a.txt': SAYS + 'more\n'})), False
 
 

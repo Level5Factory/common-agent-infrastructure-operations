@@ -2,9 +2,9 @@
 
 Stops private terms and keys before they reach a repository or a page that others can read. It looks at what a push would add: lines, names of files, branches and tags, commit messages, notes, authors, time zones and the options of the push. What one commit adds and a later one removes counts too, because git keeps it. It can also check any text, such as the description of a pull request. It says where a term stands and never prints the term.
 
-**It also finds what nobody would see.** A term in other letters, with invisible signs in it, over two lines, in base64, hex or an address, in an archive, a document or the title of a photo is still a term. [`leaks_try.py`](#try-to-get-past-it) tries about 400 such ways.
+**It also finds what nobody would see.** A term in other letters, with invisible signs in it, over two lines, in base64, hex or an address, in an archive, a document or the title of a photo is still a term. [`leaks_try.py`](#try-to-get-past-it) tries over 400 such ways.
 
-**What it can't read doesn't pass silently.** A picture, a program or a locked archive [holds the push](#what-it-cannot-read) until somebody has looked. If the list is missing or wrong, if the guard itself fails, or if a text takes far too long, nothing passes either.
+**What it can't read doesn't pass silently.** A picture, a program or a locked archive, also one within a text or a commit message, [holds the push](#what-it-cannot-read) until somebody has looked. If the list is missing or wrong, if the guard itself fails, or if a text takes far too long, nothing passes either.
 
 ## Set it up
 
@@ -32,9 +32,9 @@ It is three files: `leaks.py`, `leaks_forms.py` and `leaks_keys.py`. If you copy
    | `term:` | A term exactly as it stands, also with brackets, quotes or a colon in it |
    | `zone:` | Commits may carry only the time zones named this way |
    | `author:` | Only such authors and committers, as `name <address>` |
-   | `owner:` | Every repository of this owner is private, also one that is newer than the list, unless a `public:` line names it. The name of the owner alone passes |
+   | `owner:` | Every repository of this owner is private, also one that is newer than the list, unless a `public:` line names it. The name of the owner alone passes, and so does a folder named like it in the path of a file |
    | `public:` | Such a repository, as `owner/name`. One named `.github` needs a line too |
-   | `private:` | A repository that this list doesn't guard, because its terms belong there. With the host in front, such as `git.example/acme/tools`, only there; without it, on every host |
+   | `private:` | A repository that this list doesn't guard, because its terms belong there. With the host in front, such as `git.example/acme/tools`, only there; without it, on every host. If every list has such a line for it, nothing looks at a push to it, also not for keys |
 
    A comment needs a line of its own. If links to chats or sessions with your agents are private, a `re:` line with the start of such an address finds them all.
 
@@ -88,7 +88,7 @@ python3 leaks.py --history            # all branches, tags and commits here, bef
 python3 leaks.py - < description.md   # any text
 ```
 
-One megabyte takes one to three seconds, and a packed file as long as what is in it. If a text takes longer than a minute and another ten seconds for each megabyte, it counts as one that [the guard cannot read](#what-it-cannot-read). Windows has no clock for this, so there it goes on.
+One megabyte takes one to three seconds, and a packed file as long as what is in it. If a text takes longer than a minute and another ten seconds for each megabyte, it counts as one that [the guard cannot read](#what-it-cannot-read), and what was found until then still counts. Windows has no clock for this, so there it goes on.
 
 It ends with 0 if nothing was found, with 1 if something was, and with 2 if it could not check. Git pushes only after a 0. `list 1, line 6` means line 6 of the first list. Where a name of a file holds a term, `***` stands in its place.
 
@@ -101,13 +101,22 @@ Before a push it asks the destination what it has already, and looks at the rest
 
 ## Keys and passwords
 
-It knows how the keys of about 50 services look, private keys, signed tokens, and addresses with a password in them. It finds them without a list line, and the line says whose key it looks like. Those that only show in a guide how one looks pass: they hold a word such as `example`, or the same few letters again and again. If a test needs a real one, somebody looks at the file or the commit message, and lets it pass by the name in brackets, as in the next part.
+It knows how the keys of about 50 services look, private keys, signed tokens, and addresses with a password in them. It finds them without a list line, and the line says whose key it looks like. If a test needs a real one, somebody looks at the file or the commit message, and lets it pass by the name in brackets, as in the next part.
+
+These pass, because guides and tests are full of them:
+
+- a key that holds a word such as `example`, or the same few letters again and again
+- a variable in the place of a password
+- a password that only says what stands there, such as `password`, `my-secret` or `some-token`
+- the usual ones, such as `postgres` or `admin123`, on this computer or at a host without a dot in its name; at any other host they are found
+- any password at a host that nobody can have, such as `git.example`
+- a password of fewer than six signs in an address, and a key that stands right behind another letter or digit
 
 For keys that have no form of their own, use the `secrets` kind of the [checks](checks.md) too.
 
 ## What it cannot read
 
-The words in a picture, a program, a file that Git LFS keeps elsewhere, a locked or broken archive: it reads what it can there, such as the title of a photo or the names in an archive, and names the file. It then ends with 2, so git doesn't push:
+The words in a picture, a program, a file that Git LFS keeps elsewhere, a locked or broken archive, or packed bytes behind a script: it reads what it can there, such as the title of a photo or the names in an archive, and names the file. It then ends with 2, so git doesn't push:
 
 ```text
 logo.png in commit 1f2e3d4c5b6a: cannot be read, a picture (8f94139338f9404f26296befa88755fc2598c289)
@@ -115,7 +124,7 @@ logo.png in commit 1f2e3d4c5b6a: cannot be read, a picture (8f94139338f9404f2629
 
 If the guard itself fails on a file, it names the file and the line of its own code. That holds the push too, until somebody has looked at the file, and `leaks.unread` doesn't change it.
 
-A picture that stands inside a text, as in a notebook or a web page, has a name of its own, so it counts as seen in the next version of the text too.
+A picture that stands inside a text, as in a notebook, a web page or a commit message, has a name of its own, so it counts as seen in the next version of the text too. One that was in the version before doesn't count again.
 
 Look at the file, or have an agent look at it. If it holds nothing private, say so for exactly this content, once in this clone:
 
@@ -141,8 +150,8 @@ It makes a repository for each attempt, hides an invented term or key in it, and
 ## What it cannot do
 
 - **It knows only the terms in the list**, not a private fact in other words. So it is the first of [three checks before anything becomes public](going-public.md).
-- **It undoes what tools do to a text by themselves, and no secret writing.** Letters in another order, a cipher, rarer codes, names of websites in the form `xn--`, and words that only a picture shows get past it. So does a term whose two words are far apart, such as `first: Blue, last: Heron`.
+- **It undoes what tools do to a text by themselves, and no secret writing.** Letters in another order, a cipher, rarer codes, names of websites in the form `xn--`, and words that only a picture shows get past it. So does a term whose two words are far apart, such as `first: Blue, last: Heron`. A few packed bytes amid a text, without the sign of their kind, can count as a part of the text. A file that stands in a text in base64 is known by its first bytes, as with the usual pictures, programs, documents and archives, or by `;base64,` before it.
 - **It sees the options of a push (`-o`) and the branches that git refuses only in the command that runs above it.** If the computer doesn't show that command, it says so.
 - **It looks at a submodule's address**, and not at what is in the submodule.
 - **`git push --no-verify` goes around it**, and so does everything that isn't a push, such as a comment written on GitHub. Check that text with `leaks.py -` first.
-- **A short term can come up by chance.** With four or five letters, choose `re:` if it stops you for nothing. In a file that is no text, a term with fewer than four letters doesn't count.
+- **A short term can come up by chance.** With four or five letters it doesn't count within a word of more than 20 letters and digits that looks like a hash. Choose `re:` if it stops you for nothing. In a file that is no text, a term with fewer than four letters doesn't count.

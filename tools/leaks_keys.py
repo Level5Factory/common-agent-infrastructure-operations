@@ -60,15 +60,34 @@ LOOKS = {  # whose, what stands in each of them, so that a text without it costs
         ('PRIVATE KEY', 'Private-Lines:', 'AGE-SECRET-KEY-1', '"kty"'),
         r'-----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----(?:(?:\s|\\[nr])*+(?:\w[\w-]*+: (?:(?!\\[nr]).)*+(?:\s|\\[nr])++)*+[A-Za-z0-9+/]{16,}|(?:[\s"\'`#+*>|,;/]|\\[nr\\])*+[A-Za-z0-9+/]{40,})'
         r'|Private-Lines: \d+\s+[A-Za-z0-9+/=]{16,}|AGE-SECRET-KEY-1[A-Z0-9]{50,}|"kty"\s*:\s*"\w{2,3}"[^{}]{0,4000}"d"\s*:\s*"[\w-]{30,}"|"d"\s*:\s*"[\w-]{30,}"[^{}]{0,4000}"kty"'),
-    'a password in an address': (('://',), r'://[^\s/:@"\'<>]*:(?!\\*\$\$?(?:\w+@|[{(])|\\*[#$]?\{|\*+@)[^\s/:@"\'<>]{6,}@(?:[\w.-]+|\[[\da-fA-F:.]+\])')}
+    'a password in an address': (('://',), r'://[^\s/:"\'<>]*:(?!\\*\$\$?(?:\w+@|[{(])|\\*[#$]?\{|\*+@)[^\s/@"\'<>]+(?:@[^\s/@?,;&"\'<>]+)*@(?:[\w.-]+|\[[\da-fA-F:.]+\])')}
 SIGNS = [(sign, whose) for whose, (signs, _) in LOOKS.items() for sign in signs]
 KEYS = {whose: re.compile(pattern) for whose, (_, pattern) in LOOKS.items()}
-FOR_SHOW = re.compile(  # words that say so, the same name for user and password, a variable, the digest of an image, and keys that the guides of their services show
-    r'(?i)example|placeholder|redacted|fake|dummy|not-?a-?real|your[-_]|xxxx|abcdefgh|1234567890|@(?:localhost|host|127\.0\.0\.1)\b'
-    r'|://([^/:@]+):\1@|\[password\]@|%[a-z_]+%@|@sha(?:256|512)\b'
-    r'|://[^/]*:(?:(?:my|your|the|a|db|dev|local|demo|user|guest|some|super|app|admin|root|postgres|mysql|mongo|redis|rabbitmq|minio|change|me|it|x|foo|bar|baz|oauth|basic|git|gitlab|github'
-    r'|repo|registry|proxy|api|access|enterprise|links|tags|pw|passwd|passw0rd|pwd|s3cr3t|(?:password|pass|secret|token|test|abc)(?:\d{1,3}|1234\d*)?)[-_.]?)+@'
+FOR_SHOW = re.compile(  # words that say so, and keys that the guides of their services show
+    r'(?i)example|placeholder|redacted|fake|dummy|not-?a-?real|your[-_]|xxxx|abcdefgh|1234567890'
     r'|SflKxwRJSMeKKF2QT4fwpMeJf36POk6|Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50u|4eC39HqLyjWDarjtT1z|16C7e42F292c6912E77|1B4a2e77838347a7E42')
+ADDRESS = re.compile(r'://([^/:]*):(.*)')
+HOST = re.compile(r'@(\[[\da-fA-F:.]+\]|[\w.-]*)')
+NOWHERE = re.compile(r'(?i)(?:.*\.)?(?:example(?:\.(?:com|net|org|edu))?|test|invalid)\.*|sha(?:256|512)')  # names that nobody can have, and the digest of an image
+NEAR = re.compile(r'(?i)(?:[\w-]+|.*\.localhost)\.*|127(?:\.\d+){3}|0\.0\.0\.0|\[::1\]')  # this computer, or a container beside this one
+SAYS_SO = re.compile(r'(?i)%[a-z_]+%|\[password\]|(?:(?:my|your|the|an?|some|new|old|user|another|super)[-_.]?)*(?:password|passwd|passw0rd|pass|pwd|pw|secret|s3cr3t|token|x-oauth-basic)|(?:[a-z]+[-_])*token\d{0,4}')
+USUAL = re.compile(r'(?i)(?:(?:db|dev|local|demo|user|guest|some|super|app|admin|root|postgres|mysql|mongo|redis|rabbitmq|minio|change|me|it|test|foo|bar|baz|git|my|the|a'
+                   r'|password|passwd|pass|pwd|pw|secret|token|abc)(?:\d{1,3}|1234\d*)?[-_.]?)+')
+
+
+def for_show(found):
+    """Whether this only shows how a key looks.  A password in an address does if it is a word in the place of one, if no such server can
+    be, or if it is one of the usual ones on this computer.  What is too short for one counts as a word too."""
+    address = ADDRESS.fullmatch(found)
+    if not address:
+        return bool(FOR_SHOW.search(found))
+    name, rest = address.groups()
+    for at in HOST.finditer(rest):  # each may be the end of the password
+        word, host = rest[:at.start()], at[1]
+        port = ':' in word and not re.search(r'[A-Za-z]\d|\d[A-Za-z]', word)  # or a version, or a way to ask
+        if not (len(word) < 6 or port or FOR_SHOW.search(word) or SAYS_SO.fullmatch(word) or NOWHERE.fullmatch(host) or NEAR.fullmatch(host) and (word == name or USUAL.fullmatch(word))):
+            return False
+    return True
 
 
 def keys(text):
@@ -76,5 +95,5 @@ def keys(text):
     for whose in dict.fromkeys([whose for sign, whose in SIGNS if sign in text]):
         for found in KEYS[whose].finditer(text):
             inside = found[0][0].isalnum() and re.match('[A-Za-z0-9]', text[max(0, found.start() - 1)]) and found.start()  # of a longer word
-            if not inside and len(set(found[0][-24:])) > 7 and not FOR_SHOW.search(found[0]):
+            if not inside and len(set(found[0][-24:])) > 7 and not for_show(found[0]):
                 yield found.start(), found.end(), whose

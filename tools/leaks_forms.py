@@ -159,6 +159,7 @@ ESCAPES = [  # a sign that stands in each, the whole, and what it stands for
     ('\\"', re.compile(r'(?<!\\)\\++"'), '"'),
     ('%', re.compile(r'%(?![0-9a-fA-F]{2})[-+ 0-9.]*[sdvrq](?=\w)'), ' ')]
 TWICE = re.compile('[\xc2-\xf4][\x80-\xbf\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013-\u203a\u20ac\u2122]{1,3}')
+HALVES = re.compile('[\ud800-\udfff]')  # JSON writes a sign beyond the first 65536 as two
 BASE64 = re.compile(r'[A-Za-z0-9+/_-]{8,}|[A-Za-z0-9+/]{6,7}(?==)|(?<=["\'`=])[A-Za-z0-9+/]{6,7}(?=["\'`])')
 FOLDED = re.compile(r'(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{40,}\\?["\',]*[ \t]*\+?\n{1,3}(?:[ \t>"\'#*+]*+[A-Za-z0-9+/_-]{40,}\\?["\',]*[ \t]*\+?\n{1,3})*[ \t>"\'#*+]*[A-Za-z0-9+/_-]+')
 INLINE = re.compile(r'(?:\\n(?<=[A-Za-z0-9+/]{40}\\n)|\\r\\n(?<=[A-Za-z0-9+/]{40}\\r\\n)|\v(?<=[A-Za-z0-9+/]{40}\v))(?=[A-Za-z0-9+/=])')  # base64 over lines, within a string of JSON
@@ -173,6 +174,8 @@ def unescaped(text):
     for sign_of_it, pattern, instead in ESCAPES:
         if sign_of_it in text:
             text = pattern.sub(instead, text)
+    if HALVES.search(text):
+        text = text.encode('utf-16', 'surrogatepass').decode('utf-16', 'replace')
     return text
 
 
@@ -270,7 +273,7 @@ def forms(text, unread=None, depth=0, met=None):
             found = '\n'.join(part.text for part in opened(data))
         if not found and len(data) > 24:  # among other bytes, as in a certificate, only what can hardly come up by chance
             found = telling(inflated(data)) or b'\n'.join(run for run in re.findall(rb'[\x20-\x7e]{5,}', data) if re.search(rb'[A-Za-z]{4}', run)).decode()
-        if other and len(data) > 29 and data.startswith(SURE) and new(data):  # and not only the sign of its kind, as in a table of them
+        if other and len(data) > 29 and SURE.match(data) and new(data):  # and not only the sign of its kind, as in a table of them
             unread += [(line, part.why, part.data) for part in closed(data)]
         if found:
             pieces.append(found)
@@ -297,12 +300,27 @@ codecs.register_error('or-latin-1', latin_1)
 RUNS = re.compile(rb'(?:[\t\x20-\x7e]|[\xc3-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}){6,}|\n')
 
 
-UNSEEN = bytes([*range(1, 9), 11, 12, *range(14, 27), *range(28, 32), 127])  # but for a zero
+ODD = re.compile(rb'[\1-\7\x0e-\x1a\x1c-\x1f]')  # what no text has, but for a zero
 
 
 def readable(text, but=0):
     """Whether nearly all of it can be seen; `but` is how many signs don't count."""
     return sum(c.isprintable() or c in '\n\r\t\x1b\ufeff' for c in text) - text.count('\ufffd') >= (len(text) - but) * 0.95 - 1
+
+
+def text_all_through(odd):
+    """Whether no part of it is packed or a program: there, odd signs come up again and again.  `odd` says where they stand."""
+    last = collections.deque(maxlen=4)
+    for place in odd:
+        last.append(place)
+        if len(last) == 4 and last[3] - last[0] < 64:
+            return False
+    return True
+
+
+def odd_ones(text):
+    """Where a text has signs that no letters or marks are, as packed bytes give when two of them count as one."""
+    return (n for n, c in enumerate(text) if not c.isascii() and (c == '\ufffd' or unicodedata.category(c) in ('Cc', 'Cn', 'Co', 'Cs')))
 
 
 def as_text(data):
@@ -311,7 +329,7 @@ def as_text(data):
         if data.startswith(mark):
             text = data.decode(code, 'replace')
             more = b'\n'.join(re.findall(rb'[\t\r\n\x20-\x7e]{6,}', data)).decode()  # a program that knows no UTF-16 may have added to it
-            return (text + '\n' + more if more else text), readable(text)
+            return (text + '\n' + more if more else text), readable(text) and text_all_through(odd_ones(text))
     if not re.search(rb'[\0-\x07\x0e-\x1a\x1c-\x1f]', data):
         return data.removeprefix(codecs.BOM_UTF8).decode('utf-8', 'or-latin-1'), True
     for code in ('utf-16-le', 'utf-16-be') if data.count(0) * 4 > len(data) else ():  # half of the letters or more are plain ones
@@ -319,9 +337,9 @@ def as_text(data):
             text = data.decode(code)
         except UnicodeDecodeError:
             continue
-        if readable(text) and sum(c.isascii() for c in text) > len(text) * 0.5:
+        if readable(text) and sum(c.isascii() for c in text) > len(text) * 0.5 and text_all_through(odd_ones(text)):
             return text, True
-    if (len(data) - len(data.translate(None, UNSEEN)) - 1) * 20 <= len(data) and not data.startswith(tuple(mark for mark, _ in KINDS)):
+    if text_all_through(found.start() for found in ODD.finditer(data)) and not data.startswith(tuple(mark for mark, _ in KINDS)):
         text = data.decode('utf-8', 'or-latin-1')
         if readable(text, text.count('\0')):  # a text with some odd signs, such as names with a zero between them
             return text, True
@@ -347,30 +365,50 @@ class Closed(Exception):
 
 PACKED = ((b'\x1f\x8b', lambda: zlib.decompressobj(31)), (b'BZh', bz2.BZ2Decompressor), (b'\xfd7zXZ\0', lzma.LZMADecompressor),
           (b'\x5d\0\0', lzma.LZMADecompressor), (b'\x78\x01', zlib.decompressobj), (b'\x78\x5e', zlib.decompressobj), (b'\x78\x9c', zlib.decompressobj), (b'\x78\xda', zlib.decompressobj))
-KINDS = ((b'%PDF-', 'a PDF'), (b'\x89PNG', 'a picture'), (b'\xff\xd8\xff', 'a picture'), (b'GIF8', 'a picture'), (b'RIFF', 'a picture or a sound'), (b'BM', 'a picture'),
-         (b'II*\0', 'a picture'), (b'MM\0*', 'a picture'), (b'\0\0\1\0', 'a picture'), (b"7z\xbc\xaf'\x1c", 'a 7z archive'), (b'Rar!', 'a rar archive'), (b'\x28\xb5\x2f\xfd', 'packed with zstd'))
+KINDS = ((b'%PDF-', 'a PDF'), (b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1', 'a document of an older kind'), (b'\x89PNG', 'a picture'), (b'\xff\xd8\xff', 'a picture'), (b'GIF8', 'a picture'), (b'RIFF', 'a picture or a sound'), (b'BM', 'a picture'),
+         (b'II*\0', 'a picture'), (b'MM\0*', 'a picture'), (b'\0\0\1\0', 'a picture'), (b'\x7fELF', 'a program'), (b'MZ', 'a program'), (b'\xcf\xfa\xed\xfe', 'a program'),
+         (b'\xce\xfa\xed\xfe', 'a program'), (b'\xca\xfe\xba\xbe\0\0\0', 'a program'), (b'\0asm', 'a program'), (b"7z\xbc\xaf'\x1c", 'a 7z archive'), (b'Rar!', 'a rar archive'), (b'\x28\xb5\x2f\xfd', 'packed with zstd'))
 ELSEWHERE = re.compile(rb'version https://git-lfs\.github\.com/spec/v1\n(?:ext-.*\n)*oid \w+:\w+\nsize \d+\n?')
 
 
-IN_TEXT = re.compile(  # a file in base64: a sign of its kind, the letters of its first bytes, and all of it, also over lines
-    r'(?<![A-Za-z0-9+/])(?=iVBORw0KGgo|/9j/|R0lGOD|UklGR|SUkqA|TU0AK|JVBERi0|UEsDB|H4sI|QlpoO|/Td6WFo|N3q8rycc|UmFyIR|KLUv/)'
-    r'[A-Za-z0-9+/]{40,}(?:(?<=[A-Za-z0-9+/]{40})(?:(?:\\r)?\\n|["\',\\]*\r?\n[ \t>"\'#*+]*)[A-Za-z0-9+/]+)*')
+QUOTED = r'["\'](?: ?[+&.,])?[ \t\\]*\r?\n[ \t+&.]*b?["\']'  # between two strings of one text in code
+IN_TEXT = re.compile(  # a file in base64: a sign of its kind, the letters of its first bytes or what stands before it, and all of it, also over lines
+    r'(?<![A-Za-z0-9+/])(?=iVBORw0KGgo|/9j/|R0lGOD|UklGR|SUkqA|TU0AK|JVBERi0|UEsDB|H4sI|QlpoO|/Td6WFo|N3q8rycc|UmFyIR|KLUv/|f0VMR|TV[o-r]|z/rt/|zvrt/|yv66vgAA|0M8R4KGx|AGFzb|Qk[0-3].{5}AAAA[A-P]|AAABAA|(?<=;base64,))'
+    r'[A-Za-z0-9+/]{40,}(?:(?<=[A-Za-z0-9+/]{40})(?:(?:\\r)?\\n|%s|["\',\\]*\r?\n[ \t>"\'#*+]*)[A-Za-z0-9+/]+)*' % QUOTED)
 PATCHED = re.compile(r'(?m)^(?:literal|delta) \d+\n[A-Za-z]\S+$')  # how `git diff --binary` writes a file
 
 
 MARKS = tuple(mark for mark, _ in PACKED)
-SURE = (b'\x1f\x8b\x08', b'PK\3\4', *(mark for mark, _ in (*KINDS, *PACKED) if len(mark) > 2 and mark[0]))  # these hardly come up by chance
+SURE = re.compile(rb'(?s)%s|MZ(?:.{58,4000}?PE\0\0|.{26}\0{8}.{4}\0{10})|BM.{4}\0{4}..\0\0[\x0c\x28\x38\x6c\x7c]\0{3}|\0\0\x01\0[\x01-\x0f]\0..[\0-\x10]\0[\0\x01]\0' % b'|'.join(  # these hardly come up by chance
+    re.escape(mark) for mark in (b'\x1f\x8b\x08', b'PK\3\4', *(mark for mark, _ in (*KINDS, *PACKED) if len(mark) > 2 and mark != b'\0\0\1\0'))))
+
+
+BEHIND = re.compile(rb'(?s)(?<=.)(?:\x1f\x8b\x08[\0-\x1f]|BZh[1-9]1AY&SY|\xfd7zXZ\0|PK\x03\x04)')  # a packed file behind a script or a program
 
 
 def wrapped(data):
     return data.startswith(MARKS) or data[257:262] == b'ustar' or b'PK\5\6' in data[-70000:] or data[:4] in (b'PK\3\4', b'%PDF', b'\x89PNG')
 
 
-def unpack(make, data):
-    """All that a packed stream holds, also where several stand one after the other."""
+def head_of(data):
+    """What gzip keeps before the packed bytes: a remark of its maker, the name of the file, and another remark."""
+    flags, rest, out = data[3], data[10:], []
+    if flags & 4:
+        size = int.from_bytes(rest[:2], 'little')
+        out, rest = [rest[2:2 + size]], rest[2 + size:]
+    for flag in (8, 16):
+        if flags & flag:
+            text, _, rest = rest.partition(b'\0')
+            out.append(text)
+    return out
+
+
+def unpack(make, data, heads):
+    """All that a packed stream holds, also where several stand one after the other.  `heads` gets what stands before each."""
     out = b''
     try:
         while data:
+            heads += head_of(data) if data.startswith(b'\x1f\x8b') and len(data) > 10 else []
             tool = make()
             out += tool.decompress(data, LARGEST - len(out) + 1)
             if len(out) > LARGEST:
@@ -395,18 +433,26 @@ def without(data, spans):
 
 
 # Each of these gives what stands around the parts of a file, and (name, bytes) or (name, why it cannot be read) for each part.
+STREAM = re.compile(rb'(?<!end)stream\r?\n')
+
+
 def inside_pdf(data):
-    streams = list(re.finditer(rb'stream\r?\n(.*?)\r?\n?endstream', data, re.S))
+    streams, at = [], 0
+    while begin := STREAM.search(data, at):
+        at = data.find(b'endstream', begin.end())
+        if at < 0:
+            break
+        streams.append((begin.end(), at))
 
     def parts():
-        for found in streams:
+        for start, end in streams:
             try:
-                text = zlib.decompressobj().decompress(found[1], LARGEST)
+                text = zlib.decompressobj().decompress(data[start:end], LARGEST)
             except zlib.error:
-                text = found[1]
+                text = data[start:end]
             strings = [re.sub(rb'\\(.)', rb'\1', s) for s in re.findall(rb'\(((?:\\.|[^\\()])*)\)', text, re.S)]
             yield '', text + b'\n' + b''.join(strings) + b'\n' + b' '.join(strings)
-    return without(data, [found.span(1) for found in streams]), parts()
+    return without(data, streams), parts()
 
 
 def inside_png(data):
@@ -427,9 +473,11 @@ def inside_png(data):
 def inside_text(text):
     """(line, bytes) for each file that stands in a text in base64."""
     for found in IN_TEXT.finditer(text):
-        run = re.sub(r'\\[rn]|[^A-Za-z0-9+/]', '', found[0])
+        run = re.sub(QUOTED + r'|\\[rn]|[^A-Za-z0-9+/]', '', found[0])
         run = run[:-1] if len(run) % 4 == 1 else run
-        yield text.count('\n', 0, found.start()) + 1, binascii.a2b_base64(run + '=' * (-len(run) % 4))
+        data = binascii.a2b_base64(run + '=' * (-len(run) % 4))
+        if SURE.match(data) or text.startswith(';base64,', found.start() - 8):
+            yield text.count('\n', 0, found.start()) + 1, data
     if found := PATCHED.search(text):
         yield text.count('\n', 0, found.start()) + 1, Closed('a patch with a file that is no text', found.string.encode())
 
@@ -451,17 +499,19 @@ def inside_zip(data):
 
     def parts():
         at = 0
-        for start, end in [*sorted((entry.header_offset, span(entry)[1]) for entry in z.infolist()), (z.start_dir, 0)]:
-            if start - at > 24:  # another archive or a program stands there; a little may say how large the last file was
+        end = data.rfind(b'PK\5\6')
+        for start, end in [*sorted((entry.header_offset, span(entry)[1]) for entry in z.infolist()), (z.start_dir, end + 22 + len(z.comment)), (len(data), 0)]:
+            if start - at > (24 if end else 0):  # another archive or a program stands there; a little may say how large the last file was
                 yield '', data[at:start]
             at = max(at, end)
-        if z.comment:
-            yield '', z.comment
+        yield '', b'\n'.join([z.comment, *(entry.comment for entry in z.infolist())])
         for entry in z.infolist():
+            # without the flag it may be in any code: zipfile takes it for cp437, and most tools write UTF-8
+            name = entry.orig_filename if entry.flag_bits & 0x800 else entry.orig_filename.encode('cp437', 'replace').decode('utf-8', 'surrogateescape')
             if entry.flag_bits & 1:
-                yield entry.filename, Closed('it is locked')
+                yield name, Closed('it is locked')
             else:
-                yield entry.filename, z.read(entry) if entry.file_size <= LARGEST else Closed('it holds too much')
+                yield name, z.read(entry) if entry.file_size <= LARGEST else Closed('it holds too much')
     return without(data, map(span, z.infolist())), parts()
 
 
@@ -469,15 +519,21 @@ def inside_tar(data):
     t = tarfile.open(fileobj=io.BytesIO(data), mode='r:')
     entries = t.getmembers()
     more = data[t.offset:].lstrip(b'\0')  # another archive behind its end
-    return (without(data, [(e.offset_data, e.offset_data + e.size) for e in entries if e.isreg()]),
-            [*((e.name, (t.extractfile(e).read() if e.size <= LARGEST else Closed('it holds too much')) if e.isreg() else b'') for e in entries), *([('', more)] if more else [])])
+
+    def parts():
+        for e in entries:
+            yield e.name, (t.extractfile(e).read() if e.size <= LARGEST else Closed('it holds too much')) if e.isreg() else b''
+        yield '', more
+    return without(data, [(e.offset_data, e.offset_data + e.size) for e in entries if e.isreg()]), parts()
 
 
 def inside(data):
     """What stands around the parts, the parts, and whether that is all there is to know of the file."""
     for mark, make in PACKED:
         if data.startswith(mark) and not (mark.isascii() and as_text(data)[1]):
-            return data[:70000] if mark == b'\x1f\x8b' else b'', [('', unpack(make, data))], True  # its name and a remark may stand first
+            heads = []
+            out = unpack(make, data, heads)
+            return b'\n'.join(heads), [('', out)], True
     if data.startswith(b'%PDF-'):
         return *inside_pdf(data), False
     if data.startswith(b'\x89PNG'):
@@ -488,7 +544,8 @@ def inside(data):
         return *inside_tar(data), True
     if data.startswith(b'PK\3\4'):
         raise Closed('it is broken')
-    return data, [], False
+    starts = [found.start() for found in BEHIND.finditer(data)]
+    return data, (('', data[start:end]) for start, end in zip(starts, [*starts[1:], len(data)])), False
 
 
 Part = collections.namedtuple('Part', 'name text why data raw')  # its text, why that is not all of it or '', what somebody has to look at then, and its bytes
@@ -508,6 +565,8 @@ def opened(data, name='', depth=0, spent=None, whole=None):
                 found.append(Part(inner, '', str(more), whole, b''))
             else:
                 found += opened(more, inner, depth + 1, spent, whole)
+            if spent[0] > LARGEST or spent[1] > MOST:  # before the next one is unpacked
+                raise Closed('it holds too much')
     except Closed as e:
         rest, why = data, str(e)
     except (OSError, EOFError, ValueError, RuntimeError, NotImplementedError, KeyError, struct.error, zlib.error, lzma.LZMAError, zipfile.BadZipFile, tarfile.TarError):
@@ -516,7 +575,7 @@ def opened(data, name='', depth=0, spent=None, whole=None):
     mark, kind = next(((mark, kind) for mark, kind in KINDS if data.startswith(mark)), (b'', ''))
     if not why and ELSEWHERE.fullmatch(data):
         why = 'Git LFS keeps it elsewhere'
-    elif not why and not known and (kind and (not mark.isascii() or mark == b'%PDF-') or not all_of_it):
+    elif not why and not known and (kind and (not mark.isascii() or mark == b'%PDF-' or len(mark) == 2 and SURE.match(data)) or not all_of_it):
         why = kind or 'no text'
     yield Part(name, text, why, whole, rest)
     yield from found

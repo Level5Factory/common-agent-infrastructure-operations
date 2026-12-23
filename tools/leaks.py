@@ -5,7 +5,8 @@
     leaks.py --history              all branches, tags and commits here: added lines, names, messages, authors and time zones
     leaks.py --push REMOTE URL      the same for what a push would add; for git's pre-push hook
     leaks.py --mark URL OUT PATH    one text; if nothing is found, OUT gets it with `= ` before each line that stands in the
-                                    default branch of that public repository already, so that a reader can pass over it
+                                    default branch of that public repository already, so that a reader can pass over it;
+                                    an older OUT is taken away first
 
 The private lists come from --list FILE, from LEAKS_LISTS (a path, or several as in PATH), or from `git config leaks.list`.
 Ends with 0 when nothing was found, with 1 when something was, and with 2 when it could not check.
@@ -16,6 +17,7 @@ import bisect
 import contextlib
 import copy
 import hashlib
+import itertools
 import os
 import re
 import signal
@@ -28,7 +30,7 @@ import traceback
 import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from leaks_forms import ELSEWHERE, NOISE, as_text, folded, forms, in_other_letters, mixed, opened  # noqa: E402
+from leaks_forms import ELSEWHERE, NOISE, Part, as_text, folded, forms, in_other_letters, mixed, opened  # noqa: E402
 from leaks_keys import keys  # noqa: E402
 
 KEY = 'what looks like a key, '
@@ -115,7 +117,7 @@ def command_of_push():
         except OSError:
             exact = False
             try:  # no Linux; here the borders between the words are lost
-                row = subprocess.run(['ps', '-o', 'ppid=,args=', '-p', str(number)], capture_output=True).stdout.split(None, 1)
+                row = subprocess.run(['ps', '-ww', '-o', 'ppid=,args=', '-p', str(number)], capture_output=True).stdout.split(None, 1)
                 number, words = int(row[0]), row[1].split()
             except (OSError, ValueError, IndexError):
                 break
@@ -131,7 +133,7 @@ def settings(name):
     return text_of(r.stdout).split('\n')[:-1]
 
 
-OPTION = re.compile(r'(?s)--push-o[a-z]*(?:=(.*))?|-[a-zA-Z46]*?o(.*)')
+OPTION = re.compile(r'(?s)--pu[a-z-]*(?:=(.*))?|-[a-zA-Z46]*?o(.*)')  # git knows a long one by its first letters
 WHOLE = (('--all', 'refs/heads/*'), ('--branches', 'refs/heads/*'), ('--tags', 'refs/tags/*'), ('--mirror', 'refs/*'))
 
 
@@ -143,7 +145,7 @@ def wishes(words, remote):
         option = OPTION.fullmatch(word)
         if option:
             options.append(option[1] or option[2] or next(rest, ''))
-        elif word in ('--repo', '--exec', '--receive-pack'):
+        elif len(word) > 3 and any(name.startswith(word) for name in ('--repo', '--exec', '--receive-pack', '--recurse-submodules')):
             next(rest, '')
         elif word == 'tag':
             places.append('refs/tags/' + next(rest, ''))
@@ -170,6 +172,11 @@ def fits(pattern, name):
 
 def text_of(data):
     return tidy(as_text(data)[0])
+
+
+def bytes_of(text):
+    """A name that `text_of` read, in the two ways in which it may have stood there: `as_text` takes a byte that is no UTF-8 for a letter of Latin-1."""
+    return {text.encode('utf-8', 'surrogateescape'), b''.join(c.encode('latin-1' if '\x7f' < c < '\u0100' else 'utf-8', 'surrogateescape') for c in text)}
 
 
 def tidy(text):
@@ -303,13 +310,11 @@ def names_of(data):
 
 
 def by_chance(text, start, end):
-    """Whether a short term stands within letters that look random, such as a hash, where each of them comes up now and then."""
+    """Whether a short term stands within a long word that looks random, as in a hash.  There each of them comes up now and then."""
     if end - start > 5:
         return False
-    before, after = re.search(r'[A-Za-z0-9+/]*\Z', text[max(0, start - 60):start]), re.match(r'[A-Za-z0-9+/]*', text[end:end + 60])
-    row = before[0] + text[start:end] + after[0]
-    alone = EDGE.match(text, start) and EDGE.match(text, end)  # as a folder in a path; so it must be a long row with letters of each kind
-    return len(row) > (40 if alone else 20) and mixed(row) and (not alone or all(re.search(kind, row) for kind in ('[a-z]', '[A-Z]', r'\d')))
+    word = re.search(r'[A-Za-z0-9]*\Z', text[max(0, start - 60):start])[0] + text[start:end] + re.match(r'[A-Za-z0-9]*', text[end:end + 60])[0]
+    return len(word) > 20 and mixed(word)
 
 
 def lists(given, needed=True):
@@ -325,8 +330,11 @@ def lists(given, needed=True):
 
 
 def unfit(text, known):
-    """Where a text that is about to be published holds a term of these lists, or what looks like a key.  Other tools call this."""
-    return ['the text:%d: %s' % (line, term) for line, term, _ in Search(known).hits(tidy(text))]
+    """Where a text that is about to be published holds a term of these lists, what looks like a key, or what cannot be read.
+    Other tools call this."""
+    found, closed = [], []
+    Search(known).parts(text.encode('utf-8', 'replace'), found, closed)
+    return list(dict.fromkeys(['the text%s: %s' % (place, term) for place, term, _ in found] + ['the text%s: cannot be read, %s' % (place, why) for place, why, _ in closed]))
 
 
 # ---- what is found ----------------------------------------------------------------------------------------------------
@@ -334,7 +342,7 @@ class Search:
     def __init__(self, known, url=None):
         self.all = known  # none of their terms is shown, also where a list does not hold
         self.rules = [ls for ls in known if not (url and ls.keeps(url))]
-        self.accented = [ls for ls in map(List.accented, self.rules) if ls.terms]
+        self.accented, self.hidden = ([ls for ls in map(List.accented, some) if ls.terms] for some in (self.rules, self.all))
         self.found, self.closed, self.objects, self.known = {}, {}, None, {}  # a dict keeps the order, and each finding once
         self.met, self.near = set(), {}  # the words of all texts so far, and the terms that each of a few may belong to
         self.ways, self.seen = {}, None  # where folders lie in their repository, and the files that somebody has looked at
@@ -354,11 +362,16 @@ class Search:
     def hits(self, text, rules=None, binary=False, unread=None):
         """(line, which term, the whole line or lines) for each place where a private term or a key stands; once for each line.
         In a file that is no text a code of three letters comes up by chance.  Somebody has to look at such a file anyway.
-        `unread` gets what `forms` cannot read."""
+        `unread` gets what `forms` cannot read, and that the time was up.  What was found until then counts."""
         text = unicodedata.normalize('NFC', text)
         rules, found = self.rules if rules is None else rules, set()
-        with no_longer(LONGEST[0] + len(text) // LONGEST[1]):
-            self.compare(text, rules, found, binary, unread)
+        try:
+            with no_longer(LONGEST[0] + len(text) // LONGEST[1]):
+                self.compare(text, rules, found, binary, unread)
+        except TooLong as e:
+            if unread is None:
+                raise
+            unread.append((1, str(e), None))
         rows, before = text.split('\n'), None
         for order, n, first, last, term in sorted(found):
             if (order, n, first) != before:
@@ -366,13 +379,13 @@ class Search:
                 yield first, term, '\n'.join(rows[first - 1:last])
 
     def compare(self, text, rules, found, binary, unread):
-        for form, lines in [(text, None), *forms(text, unread)]:  # the text as it is only for the regular expressions
+        for form, lines in itertools.chain([(text, None)], forms(text, unread)):  # the text as it is only for the regular expressions
             low, ends = form.replace('\u0130', 'I').lower(), None  # the only letter that becomes two
             near = self.likely(low)
-            places = [(a, n, *m.span(), '%s, line %d' % (ls.name, n)) for a, ls in enumerate(rules) for n, term, word, edge in ls.terms
-                      if (not word or word in near) and not (binary and edge is EDGE) for m in term.finditer(low if edge else form)
-                      if not edge or edge.match(form, m.start()) and edge.match(form, m.end()) and not by_chance(form, *m.span())]
-            for order, n, start, end, term in places + [(len(rules), 0, start, end, KEY + whose) for start, end, whose in keys(form)]:
+            terms = ((a, n, *m.span(), '%s, line %d' % (ls.name, n)) for a, ls in enumerate(rules) for n, term, word, edge in ls.terms
+                     if (not word or word in near) and not (binary and edge is EDGE) for m in term.finditer(low if edge else form)
+                     if not edge or edge.match(form, m.start()) and edge.match(form, m.end()) and not by_chance(form, *m.span()))
+            for order, n, start, end, term in itertools.chain(terms, ((len(rules), 0, start, end, KEY + whose) for start, end, whose in keys(form))):
                 ends = [m.start() for m in re.finditer('\n', form)] if ends is None else ends
                 first, last = (bisect.bisect_left(ends, place) for place in (start, end))
                 found.add((order, n, *((lines[first], lines[last]) if lines else (first + 1, last + 1)), term))
@@ -398,9 +411,10 @@ class Search:
             self.told += 1
             print('leaks: still reading, %d of %d done' % (done, of), file=sys.stderr, flush=True)
 
-    def look(self, data):
+    def look(self, data, *names):
         """What stands in a file and in all that is packed into it: (place, which term, the whole line of the file itself or None),
-        and (place, why) for what cannot be read.  Neither that nor a key counts if somebody has looked at the file."""
+        and (place, why) for what cannot be read.  Neither that nor a key counts if somebody has looked at the file, which goes by
+        its hash, or by these names."""
         found, closed = [], []
         try:
             self.parts(data, found, closed)
@@ -409,27 +423,29 @@ class Search:
         except Exception as e:  # nobody thought of such a file; somebody has to look at it
             closed.append(('', FAULT % fault(e), data))
         if closed or any(term.startswith(KEY) for _, term, _ in found):
-            whole = names_of(data)
+            whole = [*names, *names_of(data)]
             if self.looked(whole):
                 return [(place, term, line) for place, term, line in found if not term.startswith(KEY)], []
             found = [(place, '%s (%s)' % (term, whole[0]) if term.startswith(KEY) else term, line) for place, term, line in found]
-            closed = [(place, '%s (%s)' % (why, names[0])) for place, why, names in ((place, why, names_of(what)) for place, why, what in closed) if not self.looked(names)]
+            closed = [(place, '%s (%s)' % (why, names[0])) for place, why, names in ((place, why, whole if what is data else names_of(what)) for place, why, what in closed) if not self.looked(names)]
         return found, closed
 
     def parts(self, data, found, closed):
-        for number, part in enumerate(opened(data)):
-            name = text_of(os.fsencode(part.name))
+        try:
+            with no_longer(LONGEST[0] + len(data) // LONGEST[1]):
+                parts = [*opened(data)]
+        except TooLong as e:
+            parts = [Part('', as_text(data)[0], str(e), data, data)]
+        for number, part in enumerate(parts):
+            name = text_of(part.name.encode('utf-8', 'surrogateescape'))
             within = ', in %s' % (self.shown(name, 'a file with such a name') or 'what is packed there') if number else ''
-            found += [(within, term, None) for _, term, _ in self.hits(name)] if name else []
             unread = []
-            try:
-                found += [('%s:%d' % (within, line), term, None if number else whole) for line, term, whole in self.hits(tidy(part.text), binary=bool(part.why), unread=unread)]
-                if self.accented and not (part.raw.isascii() and b'\x1b$' not in part.raw):
-                    found += [('%s:%d' % (within, line), term, None) for text in in_other_letters(part.raw) for line, term, _ in self.hits(tidy(text), self.accented)]
-            except TooLong as e:
-                unread = [(1, str(e), part.data)]
+            found += [(within, term, None) for _, term, _ in self.hits(name, unread=unread)] if name else []
+            found += [('%s:%d' % (within, line), term, None if number else whole) for line, term, whole in self.hits(tidy(part.text), binary=bool(part.why), unread=unread)]
+            if self.accented and not (part.raw.isascii() and b'\x1b$' not in part.raw):
+                found += [('%s:%d' % (within, line), term, None) for text in in_other_letters(part.raw) for line, term, _ in self.hits(tidy(text), self.accented, unread=unread)]
             closed += [(within, part.why, part.data)] if part.why else []
-            closed += [('%s:%d' % (within, line), why, more) for line, why, more in unread]
+            closed += [('%s:%d' % (within, line), why, part.data if more is None else more) for line, why, more in unread]
 
     def read(self, name):
         """The kind and the content of a git object."""
@@ -448,16 +464,17 @@ class Search:
 
     def name(self, path, where=None):
         """The path as it may be shown.  With `where` it is a new name, so a term in it is a finding."""
-        shown = path if not any(self.hits(path, self.all)) else self.shown('/'.join(self.shown(part, '***') for part in path.split('/')), '(a file with such a name)')
+        shown = self.shown(path, '') or self.shown('/'.join(self.shown(part, '***') for part in path.split('/')), '(a file with such a name)')
         if where is not None:
             # a folder is often named like the owner, so only behind a host that is a repository
             owners = {'%s, line %d' % (ls.name, n) for ls in self.rules for n, _ in ls.owners} if not re.search(r'\w\.[a-z]+/', path) else ()
-            for term in sorted({term for _, term, _ in self.hits(path)} - set(owners)):
-                self.note('%s, its name%s: %s' % (shown, where, term))
+            self.say(bytes_of(path), '%s, its name%s' % (shown, where), but=owners)
         return shown
 
     def shown(self, text, instead):
-        return instead if any(self.hits(text, self.all)) else text
+        """The text, if no term stands in it, also none that only shows in the letters of another code."""
+        others = [tidy(way) for data in bytes_of(text) for way in in_other_letters(data)] if self.hidden and not text.isascii() else []
+        return instead if any(self.hits(text, self.all)) or any(any(self.hits(way, self.hidden)) for way in others) else text
 
     def data(self, data, path):
         found, closed = self.look(data)
@@ -466,19 +483,27 @@ class Search:
         for place, why in closed:
             self.closed['%s%s: cannot be read, %s' % (path, place, why)] = True
 
-    def object(self, data, where, name=''):
+    def say(self, ways, where, *names, but=()):
+        """Look at what stands in no file, such as a message or a name, in each of the ways in which its bytes can be read."""
+        for data in sorted(ways):
+            found, closed = self.look(data, *names)
+            for term in dict.fromkeys(term for _, term, _ in found if term not in but):
+                self.note('%s: %s' % (where, term))
+            for _, why in closed:
+                self.closed['%s: cannot be read, %s' % (where, why)] = True
+
+    def object(self, data, where, name):
         """A commit or an annotated tag as git keeps it: who, when, and the message."""
         head, _, message = data.partition(b'\n\n')
         code = re.search(rb'(?m)^encoding (.+)$', head)
         try:
-            text = text_of(data) + ('\n%s\n%s' % (head.decode(code[1].decode(), 'replace'), message.decode(code[1].decode())) if code else '')
-        except (LookupError, UnicodeDecodeError) as e:
+            ways = {data, ('%s\n\n%s' % (head.decode(code[1].decode(), 'replace'), message.decode(code[1].decode()))).encode()} if code else {data}
+        except (LookupError, UnicodeError) as e:
             raise Unchecked('%s is in letters that cannot be read' % where) from e
-        for _, term, _ in self.hits(text):
-            if not (name and term.startswith(KEY) and self.looked([name])):
-                self.note('%s, its message or who made it: %s%s' % (where, term, ' (%s)' % name if name and term.startswith(KEY) else ''))
+        # and git takes what is no UTF-8 for Latin-1
+        self.say(ways.union(*(bytes_of(text_of(way)) for way in ways)), where + ', its message or who made it', name)
         # the merge of a signed tag keeps that tag too, with a space before each line; its message starts after a line of one space
-        head = re.sub(r'(?m)^ $(\n .*)*', '', text.partition('\n\n')[0])
+        head = re.sub(r'(?m)^ $(\n .*)*', '', text_of(head))
         for who, zone in re.findall(r'(?m)^(?:author|committer| ?tagger) (.*?)(?: -?\d+ ([+-]\d+))?$', head):
             for ls in self.rules:
                 if ls.zones and zone not in ls.zones:
@@ -543,27 +568,33 @@ class Search:
                 self.change(thing, before + (gone.get(commit, []) if added else []), path, ' in commit ' + commit)
 
     def change(self, new, old, path, where):
-        """A term counts if its line is in none of the versions before."""
+        """A term counts if its line is in none of the versions before, and what cannot be read if none of them holds the same."""
         if new in old:
             return
-        if new not in self.known:
-            self.known[new] = self.look(self.read(new)[1])
-        found, closed = self.known[new]
+        found, closed = self.known_look(new)
         before = ['\n%s\n' % text_of(self.read(t)[1]) for t in old] if found else []
+        seen = {why for t in old for _, why in self.known_look(t)[1]} if closed else ()
         for place, term, whole in found:
             if whole is None or not any('\n%s\n' % whole in text for text in before):
                 self.note('%s%s%s: %s' % (self.name(path), place, where, term))
         for place, why in closed:
-            self.closed['%s%s%s: cannot be read, %s' % (self.name(path), place, where, why)] = True
+            if why not in seen:
+                self.closed['%s%s%s: cannot be read, %s' % (self.name(path), place, where, why)] = True
+
+    def known_look(self, thing):
+        if thing not in self.known:
+            self.known[thing] = self.look(self.read(thing)[1])
+        return self.known[thing]
 
     def reference(self, name, thing):
         """A branch or tag by its name; the commit that it leads to."""
-        for _, term, _ in self.hits(name):
-            self.note('the name of a branch or tag: %s' % term)
-        kind, data = self.read(thing)
+        self.say(bytes_of(name), 'the name of a branch or tag')
+        inner = thing
+        kind, data = self.read(inner)
         while kind == 'tag':
-            self.object(data, 'a tag')
-            kind, data = self.read(data.split(None, 2)[1].decode())
+            self.object(data, 'a tag', inner)
+            inner = data.split(None, 2)[1].decode()
+            kind, data = self.read(inner)
         if kind != 'commit':
             raise Unchecked('a branch or tag leads to no commit, but to a %s' % kind)
         return thing
@@ -598,14 +629,13 @@ class Search:
         if options and not exact:  # nobody knows where a text ends
             options = [' '.join(words[next(n for n, word in enumerate(words) if OPTION.fullmatch(word)):])]
         for text in settings('push.pushOption') + options:
-            for _, term, _ in self.hits(text):
-                self.note('an option of the push (-o): %s' % term)
+            self.say(bytes_of(text), 'an option of the push (-o)')
         if words is None and not exact:
             self.gaps.append('this computer does not show the command that pushes, so nothing looked at what stands behind its -o')
         sent = [row.rsplit(' ', 3) for row in rows if row]  # the first may be `HEAD^{/some words}`, as it was typed
         there = branches_of(url)
         at = {text_of(name): thing.decode() for thing, name in there}
-        others = [] if places is None else self.untold(places, at, sent)
+        others = [] if places is None else self.untold(places, at, sent, exact)
         if places is not None and not sent:  # nothing is new, or another program in the hook has read git's lines before this one
             self.notes.append('git named nothing that it sends, so every branch and tag that is only here was looked at')
         elif others:
@@ -617,7 +647,7 @@ class Search:
                 self.notes.append('the destination has newer commits than this clone knows.  After `git fetch` only yours count')
             self.commits(wanted + ['^' + commit.decode() for commit in self.here])
 
-    def untold(self, places, at, sent):
+    def untold(self, places, at, sent, exact):
         """[name, object] for what the push was asked to send and git said nothing about: it is there already, or git refuses it.
         If git said nothing at all, for every branch and tag."""
         found, own, told = [], self.own(''), {name for _, _, name, _ in sent}
@@ -628,9 +658,14 @@ class Search:
             elif not source and colon and not goal:  # and nothing before the colon, but something behind it, takes a branch away
                 found += [(name, thing) for thing, name in own if name in at and name not in told and run('merge-base', '--is-ancestor', at[name], thing).returncode]
             elif source and source[0] != '^':
-                r = run('rev-parse', '-q', '--verify', '--end-of-options', source)  # git has looked at it before; else the words are not the ones that were typed
+                thing, _, kind = text_of(git('cat-file', '--batch-check=%(objectname) %(objecttype)', given=source.encode() + b'\n')).strip().rpartition(' ')
                 here = run('symbolic-ref', '-q', 'HEAD').stdout.decode().strip() if source == 'HEAD' else ''
-                found += [(goal or here or source, r.stdout.decode().strip())] if r.returncode == 0 else []
+                if kind != 'missing':
+                    found.append((goal or here or source, thing))
+                elif exact:  # git has looked at it before
+                    raise Unchecked('the push names a branch that is not here')
+                else:  # the words are not the ones that were typed
+                    self.gaps.append('this computer does not show where a word of the command ends, so nothing looked at %s, which it seems to name' % self.shown(source, 'a branch'))
         if not sent:
             found += [(name, thing) for thing, name in own if name.startswith(('refs/heads/', 'refs/tags/'))]
         known = {*at.values(), *(ours for _, ours, _, _ in sent)}
@@ -649,12 +684,14 @@ class Search:
 
     def mark(self, url, text):
         """The text with two signs more before each line: `= ` if the same line, or the same behind the sign of a diff, is public already."""
-        if any(ls.keeps(url) or ls.hides(url) for ls in self.all) or not re.match(r'https?://|file://|/', url):
-            raise Unchecked('--mark needs the https address of a public repository')
+        if any(ls.keeps(url) or ls.hides(url) for ls in self.all) or any(self.hits(url, self.all)) or not re.match(r'(?:https?|file)://[^/@]*/|/', url):
+            raise Unchecked('--mark needs the https address, or the folder, of a public repository, without a name or a password in it')
         with tempfile.TemporaryDirectory() as empty:  # as somebody whom it doesn't know: without a password, and at this very address
-            env = {k: v for k, v in os.environ.items() if not k.startswith(('GIT_CONFIG', 'GIT_ASKPASS', 'GIT_DIR'))}
-            more = [word for name in ('http.proxy', 'http.sslCAInfo') for value in settings(name)[-1:] for word in ('-c', '%s=%s' % (name, value))]
-            asked = subprocess.run(['git', *more, 'ls-remote', '--', url, 'HEAD'], cwd=empty, capture_output=True, env={
+            env = {k: v for k, v in os.environ.items() if not k.startswith(('GIT_CONFIG', 'GIT_ASKPASS', 'SSH_ASKPASS', 'GIT_DIR'))}
+            more = [(name, value) for name in ('http.proxy', 'http.sslCAInfo') for value in settings(name)[-1:]]
+            for n, (name, value) in enumerate(more):  # not as words of the command, which others on this computer can see
+                env.update({'GIT_CONFIG_COUNT': str(len(more)), 'GIT_CONFIG_KEY_%d' % n: name, 'GIT_CONFIG_VALUE_%d' % n: value})
+            asked = subprocess.run(['git', 'ls-remote', '--', url, 'HEAD'], cwd=empty, capture_output=True, env={
                 **env, 'HOME': empty, 'XDG_CONFIG_HOME': empty, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CEILING_DIRECTORIES': os.path.dirname(empty),
                 'GIT_TERMINAL_PROMPT': '0', 'LC_ALL': 'C'})
         main = asked.stdout.decode().split()[:1]
@@ -680,15 +717,20 @@ def main(argv=None):
             stream.reconfigure(errors='backslashreplace')
     if sum(map(bool, (a.history, a.push, a.paths))) != 1:
         ap.error('give paths, --history or --push')
-    if a.mark and (len(a.paths) != 1 or os.path.isdir(a.paths[0])):
-        ap.error('--mark needs one text')
+    if a.mark and (len(a.paths) != 1 or os.path.isdir(a.paths[0]) or os.path.realpath(a.paths[0]) == os.path.realpath(a.mark[1])):
+        ap.error('--mark needs one text, and another file for OUT')
     search = Search([])
     try:
+        if a.mark and os.path.isfile(a.mark[1]):  # nobody is to take an older one for this one
+            if not all(line[:2] in (b'', b'= ', b'  ') for line in content(a.mark[1]).split(b'\n')):
+                raise Unchecked('--mark puts nothing in the place of a file that it did not write')
+            if not os.path.islink(a.mark[1]):
+                os.remove(a.mark[1])
         search = Search(lists(a.list), a.push and a.push[1])
         if a.mark:
             data = sys.stdin.buffer.read() if a.paths == ['-'] else content(a.paths[0])
             search.data(data, 'the text')
-            if not search.found and not search.closed:
+            if not search.found and (not search.closed or only_named(search)):
                 marked = search.mark(a.mark[0], text_of(data))
                 with open(a.mark[1], 'w', encoding='utf-8') as f:
                     f.write(marked)
@@ -706,6 +748,11 @@ def main(argv=None):
     finally:
         search.close()
     return code
+
+
+def only_named(search):
+    """Whether what cannot be read holds nothing up here.  If the guard itself failed on it, it always does."""
+    return not any(FAULT % '' in what for what in search.closed) and run('config', 'leaks.unread').stdout.strip() == b'name'
 
 
 def tell(search, texts):
@@ -730,8 +777,7 @@ def tell(search, texts):
         notes.append('look at what cannot be read.  If it holds nothing private: git config --add leaks.seen NAME, for the name in brackets')
     for note in notes:
         print('leaks: %s.' % note, file=sys.stderr)
-    failed = any(FAULT % '' in what for what in search.closed)
-    return 1 if search.found else 2 if failed or search.closed and run('config', 'leaks.unread').stdout.strip() != b'name' else 0
+    return 1 if search.found else 2 if search.closed and not only_named(search) else 0
 
 
 if __name__ == '__main__':
