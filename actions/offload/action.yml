@@ -1,0 +1,49 @@
+name: Offload
+description: For GitHub Actions. Run a long command on the machine of this job (a GitHub-hosted runner, a hosted one of another provider, or one of your own), keep its outputs even when it stops partway, and tell an issue or pull request the result, so that nobody has to wait or poll (docs/offload.md).
+inputs:
+  command:
+    description: What to run, from the repository's root. Its output goes to offload-out/output.log as well.
+    required: true
+  keep:
+    description: The paths to keep as the artifact, one per line.
+    default: offload-out/
+  tell:
+    description: The issue or pull request that hears the result (a number), or empty for none.
+    default: ''
+  show:
+    description: How many of the last lines of output the comment shows (at most 50). 0, the default, shows none, because GitHub hides secrets only in the job's log, not in a comment.
+    default: '0'
+  name:
+    description: The artifact's name, where a job keeps more than one or a matrix runs the action.
+    default: offload
+  github-token:
+    description: A token that may comment on that issue or pull request. The workflow's own may.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Run
+      id: run
+      shell: bash
+      env:
+        COMMAND: ${{ inputs.command }}
+        SCRIPT: ${{ github.action_path }}/offload.py
+      run: python3 "$SCRIPT" run
+    - name: Keep the outputs
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ inputs.keep }}
+        if-no-files-found: warn
+    - name: Tell
+      if: always() && inputs.tell != ''
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        TELL: ${{ inputs.tell }}
+        SHOW: ${{ inputs.show }}
+        RESULT: ${{ steps.run.outcome }}
+        RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        SCRIPT: ${{ github.action_path }}/offload.py
+      run: python3 "$SCRIPT" tell
