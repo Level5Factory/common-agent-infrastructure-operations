@@ -112,7 +112,7 @@ def plan(settings, avoid=(), only=()):
         raise SplitError('no part to run')
     units = _units(parts, slot)
     # waves: a unit runs in the wave after the last of the parts it waits for; pieces of a long part, one wave each
-    done_in, pending, waves = {}, list(units), []
+    done_in, pending = {}, list(units)
     while pending:
         ready = [u for u in pending if all(a in done_in for a in u['after'])]
         if not ready:
