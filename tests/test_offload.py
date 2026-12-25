@@ -147,6 +147,7 @@ def test_the_setup_script_runs_as_root_nothing_that_the_jobs_user_can_change():
     s = text(SETUP)
     assert '"$R/bin/installdependencies.sh"' not in s and '"$tmp/root/bin/installdependencies.sh"' in s
     assert 'sudo -u runner -H tar -xzf' in s and 'chown -R runner' not in s     # root writes nothing in the runner's folder
+    assert 'sudo -u runner -H mkdir -p "$R"' in s and 'install -d' not in s     # nor makes it, through a link a job left
     assert '/home/runner/.tools' not in s and 'UV_PYTHON_INSTALL_DIR=/opt/offload-python' in s
     assert 'is the system\'s own; left as it is' in s                          # the system's Python is never shadowed
 
@@ -158,3 +159,26 @@ def test_the_command_runs_through_main_and_a_wrong_tell_stops_it_before_it_start
     assert offload.main(['run'], {'COMMAND': 'echo again > again.txt', 'TELL': 'twelve'}) == 2
     assert 'names no issue' in capsys.readouterr().err and not (tmp_path / 'again.txt').exists()
     assert offload.main(['run'], {'COMMAND': 'true', 'TELL': ''}) == 0                 # no issue to tell is fine
+
+
+def test_the_setup_scripts_ssh_ports_survive_a_failing_sshd_and_skip_the_loopback(tmp_path):
+    import subprocess
+    s = text(SETUP)
+    block = s[s.index('ssh_ports=""'):s.index('if [ -n "$ssh_ports" ]')]
+    bins = tmp_path / 'bin'
+    bins.mkdir()
+    for name, body in {'systemctl': 'case "$*" in *"is-active --quiet ssh.socket"*) exit 1;; *"is-active --quiet ssh"*) exit 0;; esac; exit 1',
+                       'sshd': 'echo "Missing privilege separation directory" >&2; exit 255',
+                       'mkdir': 'exit 0',
+                       'ss': 'echo "LISTEN 0 128 0.0.0.0:2222 0.0.0.0:* users:((\\"sshd\\"))"; '
+                             'echo "LISTEN 0 128 127.0.0.1:6010 0.0.0.0:* users:((\\"sshd\\"))"'}.items():
+        (bins / name).write_text('#!/bin/bash\n' + body + '\n')
+        (bins / name).chmod(0o755)
+    run = subprocess.run(['bash', '-c', 'set -euo pipefail\n' + block + 'echo "ports=$ssh_ports"'], capture_output=True, text=True,
+                         env={'PATH': '%s:/usr/bin:/bin' % bins})
+    assert run.returncode == 0 and run.stdout.strip() == 'ports=2222', (run.stdout, run.stderr)
+
+
+def test_the_setup_script_keeps_the_offload_label_and_takes_pythons_as_x_y():
+    s = text(SETUP)
+    assert 'LABELS=(offload "${LABELS[@]}")' in s and "^3\\.[0-9]+$" in s

@@ -2,7 +2,7 @@
 # Makes a fresh Ubuntu 24.04 machine (x86-64 or Arm) ready to be a self-hosted runner of GitHub Actions for long jobs
 # (docs/offload.md).  Run it once, as root, on the machine itself:
 #     sudo bash runner_setup.sh [--label NAME]... [--python X.Y]...
-#   --label NAME    a label that workflows ask for (default: offload); repeat for more
+#   --label NAME    a further label that workflows ask for, beside offload; repeat for more
 #   --python X.Y    a further Python beside the system's, such as 3.9 or 3.11, linked as pythonX.Y on the PATH
 # It installs git, Python with venv and pip, build tools and the runner's own files, at the version and with the
 # checksum written below, and turns on security updates.  Where an SSH server listens, it turns on a firewall that lets
@@ -23,7 +23,10 @@ while [ $# -gt 0 ]; do
     *) echo "unknown argument: $1 (see --help)" >&2; exit 2 ;;
   esac
 done
-[ ${#LABELS[@]} -gt 0 ] || LABELS=(offload)
+LABELS=(offload "${LABELS[@]}")                    # offload, which the example workflow asks for, always stays
+for v in "${PYTHONS[@]}"; do
+  [[ "$v" =~ ^3\.[0-9]+$ ]] || { echo "--python takes a version as X.Y, such as 3.11, not $v" >&2; exit 2; }
+done
 [ "$(id -u)" -eq 0 ] || { echo "run it as root: sudo bash $0" >&2; exit 1; }
 . /etc/os-release
 [ "${ID:-}" = ubuntu ] || { echo "this script is for Ubuntu; this is ${PRETTY_NAME:-unknown}" >&2; exit 1; }
@@ -41,8 +44,12 @@ dpkg-reconfigure -f noninteractive unattended-upgrades
 # activation, so before the first connection only systemd listens), else what a process named sshd listens on beyond the
 # loopback (sshd also listens for a signed-in user's forwarded ports, on 127.0.0.1 or ::1)
 ssh_ports=""
-if systemctl is-active --quiet ssh.socket 2>/dev/null || systemctl is-active --quiet ssh 2>/dev/null; then
-  ssh_ports=$(sshd -T 2>/dev/null | awk '$1 == "port" {print $2}' | sort -u)
+if systemctl is-active --quiet ssh.socket 2>/dev/null; then
+  ssh_ports=$(systemctl show -p Listen --value ssh.socket 2>/dev/null | tr ' ' '\n' | sed -n 's/.*:\([0-9][0-9]*\)$/\1/p; s/^\([0-9][0-9]*\)$/\1/p' | sort -u || true)
+fi
+if [ -z "$ssh_ports" ] && systemctl is-active --quiet ssh 2>/dev/null; then
+  mkdir -p /run/sshd                                # sshd -T stops without it, as before the first connection
+  ssh_ports=$( { sshd -T 2>/dev/null || true; } | awk '$1 == "port" {print $2}' | sort -u)
 fi
 [ -n "$ssh_ports" ] || ssh_ports=$(ss -Hltnp 2>/dev/null | awk '/sshd/ && $4 !~ /^(127\.|\[::1\]|::1)/ {n = split($4, a, ":"); print a[n]}' | sort -u)
 if [ -n "$ssh_ports" ]; then
@@ -62,7 +69,7 @@ if [ ! -f "$R/.installed-$RUNNER_VERSION" ]; then
   echo "$SUM  $tmp/$FILE" | sha256sum -c --quiet - || { echo "the checksum of $FILE does not match; stopping" >&2; exit 1; }
   mkdir "$tmp/root" && tar -xzf "$tmp/$FILE" -C "$tmp/root"
   "$tmp/root/bin/installdependencies.sh"           # as root, from root's extraction, never from the runner's folder
-  install -d -o runner -g runner "$R"
+  sudo -u runner -H mkdir -p "$R"                 # by the runner itself: root follows no link that a job put there
   chmod 0644 "$tmp/$FILE"; chmod 0755 "$tmp"
   sudo -u runner -H tar -xzf "$tmp/$FILE" -C "$R" # the runner's copy is written by the runner, so root writes nothing there
   rm -r "$tmp"
