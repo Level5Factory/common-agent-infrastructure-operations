@@ -18,6 +18,12 @@ on:
       tell:
         description: The issue or pull request that hears the result (a number), or empty
         default: ''
+      keep:
+        description: The paths to keep as the artifact, one per line, or empty for none (offload-out/output.log is the raw output, with nothing hidden)
+        default: ''
+      show:
+        description: How many of the last lines of output the comment shows (0 to 50)
+        default: '0'
 
 permissions:
   contents: read
@@ -36,3 +42,5 @@ jobs:
         with:
           command: ${{ inputs.command }}
           tell: ${{ inputs.tell }}
+          keep: ${{ inputs.keep }}
+          show: ${{ inputs.show }}

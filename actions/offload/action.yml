@@ -27,6 +27,8 @@ runs:
       shell: bash
       env:
         COMMAND: ${{ inputs.command }}
+        TELL: ${{ inputs.tell }}
+        SHOW: ${{ inputs.show }}
         SCRIPT: ${{ github.action_path }}/offload.py
       run: python3 "$SCRIPT" run
     - name: Keep the outputs

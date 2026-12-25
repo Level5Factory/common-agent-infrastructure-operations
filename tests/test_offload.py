@@ -134,3 +134,27 @@ def test_a_process_left_running_does_not_hold_the_step(tmp_path, monkeypatch):
     assert offload.run('sleep 30 & echo started; exit 4', grace=0.5) == 4
     assert time.monotonic() - t < 10
     assert (tmp_path / 'offload-out' / 'output.log').read_text() == 'started\n'
+
+
+def test_the_workflow_lets_its_caller_keep_outputs_and_show_lines():
+    s = text(FLOW)
+    on = s[s.index('\non:'):s.index('\npermissions:')]
+    assert '\n      keep:\n' in on and '\n      show:\n' in on
+    assert 'keep: ${{ inputs.keep }}' in s and 'show: ${{ inputs.show }}' in s
+
+
+def test_the_setup_script_runs_as_root_nothing_that_the_jobs_user_can_change():
+    s = text(SETUP)
+    assert '"$R/bin/installdependencies.sh"' not in s and '"$tmp/root/bin/installdependencies.sh"' in s
+    assert 'sudo -u runner -H tar -xzf' in s and 'chown -R runner' not in s     # root writes nothing in the runner's folder
+    assert '/home/runner/.tools' not in s and 'UV_PYTHON_INSTALL_DIR=/opt/offload-python' in s
+    assert 'is the system\'s own; left as it is' in s                          # the system's Python is never shadowed
+
+
+def test_the_command_runs_through_main_and_a_wrong_tell_stops_it_before_it_starts(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert offload.main(['run'], {'COMMAND': 'echo hi; exit 5', 'TELL': '#12', 'SHOW': '3'}) == 5
+    assert (tmp_path / 'offload-out' / 'output.log').read_text() == 'hi\n'
+    assert offload.main(['run'], {'COMMAND': 'echo again > again.txt', 'TELL': 'twelve'}) == 2
+    assert 'names no issue' in capsys.readouterr().err and not (tmp_path / 'again.txt').exists()
+    assert offload.main(['run'], {'COMMAND': 'true', 'TELL': ''}) == 0                 # no issue to tell is fine

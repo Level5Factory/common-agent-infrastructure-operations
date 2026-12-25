@@ -100,19 +100,31 @@ def tell(number, text, env=os.environ):
         conn.close()
 
 
+def settings(env):
+    """TELL (a number, with or without '#', or empty) and SHOW (a number of lines), or a message that says what is wrong:
+    checked before the command runs, so that a long run does not end with no comment."""
+    number = env.get('TELL', '').strip().lstrip('#')
+    if number and not number.isdigit():
+        return 'TELL names no issue or pull request: %r' % env.get('TELL')
+    show = env.get('SHOW', '0').strip() or '0'
+    if not show.isdigit():
+        return 'SHOW is no number of lines: %r' % show
+    return number, int(show)
+
+
 def main(argv, env=os.environ):
+    got = settings(env)
+    if isinstance(got, str):
+        print(got, file=sys.stderr)
+        return 2
+    number, show = got
     if argv == ['run']:
         return run(env['COMMAND'])
     if argv == ['tell']:
-        number = env.get('TELL', '').strip()
-        if not number.isdigit():
-            print('TELL names no issue or pull request: %r' % number, file=sys.stderr)
+        if not number:
+            print('TELL names no issue or pull request', file=sys.stderr)
             return 2
-        show = env.get('SHOW', '0').strip() or '0'
-        if not show.isdigit():
-            print('SHOW is no number of lines: %r' % show, file=sys.stderr)
-            return 2
-        print(tell(number, report(env.get('RESULT', ''), env.get('RUN', ''), int(show), env), env))
+        print(tell(number, report(env.get('RESULT', ''), env.get('RUN', ''), show, env), env))
         return 0
     print(__doc__, file=sys.stderr)
     return 2
