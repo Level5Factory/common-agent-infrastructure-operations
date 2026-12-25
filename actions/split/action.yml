@@ -1,0 +1,53 @@
+name: Split
+description: For GitHub Actions. Cut a long build or test run into slots of 50 minutes or less, each on a machine of its own choosing; run one slot; or check that every slot ran and passed (docs/split.md).
+inputs:
+  do:
+    description: plan, run or check.
+    required: true
+  settings:
+    description: The settings file (TOML or JSON), for plan.
+    default: split.toml
+  plan:
+    description: The plan file that plan writes and run and check read.
+    default: plan.json
+  slot:
+    description: The slot to run, for run.
+    default: ''
+  avoid:
+    description: Machines to keep off, separated by spaces, for plan (out of free minutes, or they do not start).
+    default: ''
+  only:
+    description: The slots to keep, separated by spaces, for plan (to run again those that did not report).
+    default: ''
+  gathered:
+    description: The folder that holds every slot's artifact, for check.
+    default: gathered
+  waves:
+    description: How many waves the workflow has a job for; plan refuses a plan with more.
+    default: '2'
+outputs:
+  wave0:
+    description: The matrix of the first wave's slots.
+    value: ${{ steps.split.outputs.wave0 }}
+  wave1:
+    description: The matrix of the second wave's slots.
+    value: ${{ steps.split.outputs.wave1 }}
+  wave2:
+    description: The matrix of the third wave's slots.
+    value: ${{ steps.split.outputs.wave2 }}
+runs:
+  using: composite
+  steps:
+    - id: split
+      shell: bash
+      env:
+        DO: ${{ inputs.do }}
+        SETTINGS: ${{ inputs.settings }}
+        PLAN: ${{ inputs.plan }}
+        SLOT: ${{ inputs.slot }}
+        AVOID: ${{ inputs.avoid }}
+        ONLY: ${{ inputs.only }}
+        GATHERED: ${{ inputs.gathered }}
+        WAVES: ${{ inputs.waves }}
+        SCRIPT: ${{ github.action_path }}/split.py
+      run: python3 "$SCRIPT" action

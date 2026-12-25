@@ -1,0 +1,279 @@
+"""Split: cut a long build or test run into slots of about 50 minutes or less, each on a machine of its own choosing, and
+check at the end that every slot ran and passed (docs/split.md).
+
+    split.py plan SETTINGS [--avoid MACHINE]... [--only SLOT]...
+        prints the plan as JSON: the slots, each with its wave, its machine and the parts it runs, and the minutes that the
+        split costs beside one whole run.  --avoid moves every slot off a machine (out of free minutes, or it does not
+        start) to the next that its parts accept; --only keeps the slots named (to run again those that are missing).
+    split.py run PLAN SLOT [--out DIR]
+        runs one slot's parts in order, from the repository's root, and writes DIR/slot-<SLOT>.json with how each ended
+    split.py check PLAN DIR
+        reads every slot-*.json under DIR (the artifacts of every run, gathered) and fails unless each slot of the plan
+        ran and passed, and each result that must match exactly does, across the machines and processors that made it
+
+SETTINGS is a TOML or JSON file:
+
+    slot_minutes = 50            # the most that one slot runs
+    setup_minutes = 4            # what each slot adds to set itself up (checkout, packages)
+    machines = ["service", "hosted", "self-hosted"]    # the order in which slots take them
+    [machine.hosted]
+    runs_on = "ubuntu-latest"
+    arch = "x64"
+    [[part]]
+    name = "suite"               # unique
+    minutes = 41                 # from an earlier run's timings
+    command = "make test"
+    after = []                   # parts that must have run first (in an earlier wave)
+    together = ""                # parts with the same name here run in one slot, in the order given (timings compared)
+    resume = false               # a part longer than a slot that carries on from a saved point: cut into pieces, one a
+                                 # slot, each told SPLIT_PIECE and SPLIT_PIECES, in waves one after the other
+    machines = []                # the machines it may run on, in order; empty for any
+    cross = []                   # further machines that run it again: its digest ($SPLIT_DIGEST) must match on each
+
+As an action (actions/split/action.yml) it takes its inputs from the environment.  The standard library only (tomllib
+from Python 3.11)."""
+import glob
+import json
+import math
+import os
+import subprocess
+import sys
+
+DEFAULTS = {'slot_minutes': 50, 'setup_minutes': 4}
+
+
+class SplitError(Exception):
+    pass
+
+
+def load(path):
+    with open(path, 'rb') as f:
+        data = f.read()
+    if path.endswith('.json'):
+        return json.loads(data)
+    import tomllib
+    return tomllib.loads(data.decode('utf-8'))
+
+
+def _units(parts, slot):
+    """Parts grouped into the units that cannot be parted: those with the same `together` are one unit."""
+    names = [p['name'] for p in parts]
+    if len(set(names)) != len(names):
+        raise SplitError('a part is named twice')
+    known = set(names)
+    units, by_group = [], {}
+    for p in parts:
+        for a in p.get('after', []):
+            if a not in known:
+                raise SplitError('%s runs after %s, which is no part' % (p['name'], a))
+        if p.get('minutes', 0) <= 0:
+            raise SplitError('%s has no minutes: give the time it took last' % p['name'])
+        g = p.get('together') or ''
+        if g and g in by_group:
+            u = by_group[g]
+        else:
+            u = {'parts': [], 'minutes': 0.0, 'after': set(), 'machines': None, 'resume': False}
+            units.append(u)
+            if g:
+                by_group[g] = u
+        u['parts'].append(p)
+        u['minutes'] += p['minutes']
+        u['after'] |= set(p.get('after', []))
+        ms = list(p.get('machines') or [])
+        if ms:
+            u['machines'] = [m for m in (u['machines'] or ms) if m in ms]
+            if not u['machines']:
+                raise SplitError('the parts of %s accept no machine in common' % (g or p['name']))
+        u['resume'] = u['resume'] or bool(p.get('resume'))
+    for u in units:
+        if u['minutes'] > slot and (len(u['parts']) > 1 or not u['resume']):
+            raise SplitError('%s takes %g minutes, more than a slot (%g), and cannot carry on from a saved point: give it '
+                             'resume = true, or cut it' % ('+'.join(p['name'] for p in u['parts']), u['minutes'], slot))
+        u['after'] -= {p['name'] for p in u['parts']}
+    return units
+
+
+def _machine(accepted, order, avoid):
+    for m in order:
+        if m not in avoid and (accepted is None or m in accepted):
+            return m
+    raise SplitError('no machine is left for a slot that accepts %s' % (', '.join(accepted) if accepted else 'any'))
+
+
+def plan(settings, avoid=(), only=()):
+    s = dict(DEFAULTS, **settings)
+    slot, setup = float(s['slot_minutes']), float(s['setup_minutes'])
+    order = list(s.get('machines') or [])
+    if not order:
+        raise SplitError('machines names none')
+    info = s.get('machine', {})
+    parts = list(s.get('part', []))
+    if not parts:
+        raise SplitError('no part to run')
+    units = _units(parts, slot)
+    # waves: a unit runs in the wave after the last of the parts it waits for; pieces of a long part, one wave each
+    done_in, pending, waves = {}, list(units), []
+    while pending:
+        ready = [u for u in pending if all(a in done_in for a in u['after'])]
+        if not ready:
+            raise SplitError('the parts wait for one another in a circle')
+        for u in ready:
+            u['wave'] = max([done_in[a] + 1 for a in u['after']] + [0])
+            pieces = max(1, math.ceil(u['minutes'] / slot)) if u['resume'] and len(u['parts']) == 1 else 1
+            u['pieces'] = pieces
+            for p in u['parts']:
+                done_in[p['name']] = u['wave'] + pieces - 1
+            pending.remove(u)
+    slots = []
+    for w in range(max(u['wave'] + u['pieces'] for u in units)):
+        # first fit, longest first, among the units of this wave on the same machine
+        todo = []
+        for u in units:
+            for i in range(u['pieces']):
+                if u['wave'] + i == w:
+                    todo.append((u, i))
+        todo.sort(key=lambda x: -x[0]['minutes'] / x[0]['pieces'])
+        mine = []
+        for u, i in todo:
+            m = _machine(u['machines'], order, avoid)
+            share = u['minutes'] / u['pieces']
+            box = next((b for b in mine if b['machine'] == m and b['minutes'] + share <= slot + 1e-9 and u['pieces'] == 1
+                        and not b['piece']), None)
+            run = [dict(name=p['name'], command=p['command'], piece=i + 1, pieces=u['pieces']) for p in u['parts']]
+            if box is None:
+                box = {'wave': w, 'machine': m, 'minutes': 0.0, 'parts': [], 'piece': u['pieces'] > 1}
+                mine.append(box)
+            box['minutes'] += share
+            box['parts'] += run
+        slots += mine
+        for u, i in todo:                                   # the runs again on other machines, for a digest to compare
+            for p in u['parts']:
+                for m in p.get('cross', []):
+                    if i == u['pieces'] - 1 and m not in avoid:
+                        slots.append({'wave': w, 'machine': m, 'minutes': u['minutes'] / u['pieces'], 'piece': False,
+                                      'parts': [dict(name=p['name'], command=p['command'], piece=1, pieces=1)],
+                                      'cross': True})
+    for n, b in enumerate(slots, 1):
+        b['slot'] = '%02d' % n
+        m = info.get(b['machine'], {})
+        b['runs_on'] = m.get('runs_on', b['machine'])
+        b['arch'] = m.get('arch', '')
+        b['minutes'] = round(b['minutes'], 1)
+    if only:
+        slots = [b for b in slots if b['slot'] in only]
+    whole = sum(p['minutes'] for p in parts) + setup
+    split = sum(b['minutes'] + setup for b in slots)
+    return {'slot_minutes': slot, 'waves': max([b['wave'] for b in slots], default=-1) + 1, 'slots': slots,
+            'minutes': {'whole': round(whole, 1), 'split': round(split, 1), 'longest_wait': round(
+                sum(max([b['minutes'] for b in slots if b['wave'] == w], default=0) + setup
+                    for w in {b['wave'] for b in slots}), 1)}}
+
+
+def run(plan_, slot, out='split-out'):
+    """Runs the slot's parts in order; a part that fails ends the slot.  Gives the slot's status."""
+    b = next((x for x in plan_['slots'] if x['slot'] == slot), None)
+    if b is None:
+        raise SplitError('the plan has no slot %s' % slot)
+    os.makedirs(out, exist_ok=True)
+    got = {'slot': slot, 'machine': b['machine'], 'arch': os.environ.get('SPLIT_ARCH', b.get('arch', '')),
+           'status': 'passed', 'parts': {}}
+    for p in b['parts']:
+        digest = os.path.abspath(os.path.join(out, 'digest-%s-%s' % (slot, p['name'])))
+        env = dict(os.environ, SPLIT_PIECE=str(p['piece']), SPLIT_PIECES=str(p['pieces']), SPLIT_DIGEST=digest)
+        code = subprocess.call(['bash', '-eo', 'pipefail', '-c', p['command']], env=env)
+        rec = {'status': 'passed' if code == 0 else 'failed', 'piece': p['piece'], 'pieces': p['pieces']}
+        if os.path.exists(digest):
+            with open(digest, encoding='utf-8') as f:
+                rec['digest'] = f.read().strip()
+        got['parts'][p['name']] = rec
+        if code:
+            got['status'] = 'failed'
+            break
+    with open(os.path.join(out, 'slot-%s.json' % slot), 'w', encoding='utf-8') as f:
+        json.dump(got, f, indent=1)
+    return 0 if got['status'] == 'passed' else 1
+
+
+def check(plan_, folder):
+    """What is wrong, as lines: a slot missing or failed, a part not run, digests that differ."""
+    seen = {}
+    for path in glob.glob(os.path.join(folder, '**', 'slot-*.json'), recursive=True):
+        with open(path, encoding='utf-8') as f:
+            r = json.load(f)
+        old = seen.get(r['slot'])
+        if old is None or old['status'] != 'passed':        # a slot run again: the passed run counts
+            seen[r['slot']] = r
+    wrong, digests = [], {}
+    for b in plan_['slots']:
+        r = seen.get(b['slot'])
+        if r is None:
+            wrong.append('slot %s (%s) did not report: it was cancelled, never started or lost' % (b['slot'], b['machine']))
+            continue
+        if r['status'] != 'passed':
+            wrong.append('slot %s (%s) failed' % (b['slot'], r.get('machine')))
+        for p in b['parts']:
+            got = r['parts'].get(p['name'])
+            if got is None or got['status'] != 'passed':
+                wrong.append('part %s did not pass in slot %s' % (p['name'], b['slot']))
+            elif 'digest' in got:
+                digests.setdefault(p['name'], []).append((got['digest'], r.get('machine'), r.get('arch')))
+    for name, ds in digests.items():
+        if len({d for d, _, _ in ds}) > 1:
+            wrong.append('part %s gave different results: %s' % (name, ', '.join('%s on %s %s' % (d[:12], m, a)
+                                                                            for d, m, a in ds)))
+    return wrong
+
+
+def action(env=os.environ):
+    """The action's step: the inputs come from the environment, never into a script, and plan writes the waves' matrices
+    to $GITHUB_OUTPUT (a wave with no slot gets one that does nothing, as a matrix may not be empty)."""
+    do = env.get('DO', '')
+    if do == 'plan':
+        p = plan(load(env.get('SETTINGS') or 'split.toml'), env.get('AVOID', '').split(), env.get('ONLY', '').split())
+        waves = int(env.get('WAVES') or 2)
+        if p['waves'] > waves:
+            raise SplitError('the plan has %d waves and the workflow runs %d: add a job for each further wave'
+                             % (p['waves'], waves))
+        with open(env.get('PLAN') or 'plan.json', 'w', encoding='utf-8') as f:
+            json.dump(p, f, indent=1)
+        print(json.dumps(p['minutes']))
+        with open(env['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+            for w in range(3):
+                slots = [b for b in p['slots'] if b['wave'] == w] or [{'slot': 'none', 'runs_on': 'ubuntu-latest'}]
+                f.write('wave%d=%s\n' % (w, json.dumps({'include': slots}, separators=(',', ':'))))
+        return 0
+    if do == 'run':
+        return run(load(env.get('PLAN') or 'plan.json'), env.get('SLOT', ''), 'split-out')
+    if do == 'check':
+        return main(['check', env.get('PLAN') or 'plan.json', env.get('GATHERED') or 'gathered'])
+    raise SplitError('do is plan, run or check, not %r' % do)
+
+
+def main(argv):
+    try:
+        if argv == ['action']:
+            return action()
+        if argv[:1] == ['plan'] and len(argv) >= 2:
+            avoid = [argv[i + 1] for i, a in enumerate(argv) if a == '--avoid']
+            only = [argv[i + 1] for i, a in enumerate(argv) if a == '--only']
+            print(json.dumps(plan(load(argv[1]), avoid, only), indent=1))
+            return 0
+        if argv[:1] == ['run'] and len(argv) >= 3:
+            out = argv[argv.index('--out') + 1] if '--out' in argv else 'split-out'
+            return run(load(argv[1]), argv[2], out)
+        if argv[:1] == ['check'] and len(argv) == 3:
+            wrong = check(load(argv[1]), argv[2])
+            for w in wrong:
+                print(w)
+            if not wrong:
+                print('every slot ran and passed')
+            return 1 if wrong else 0
+    except SplitError as e:
+        print('split: %s' % e, file=sys.stderr)
+        return 2
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
