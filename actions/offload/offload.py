@@ -36,16 +36,29 @@ def run(command, grace=GRACE):
     with open(LOG, 'wb') as log:
         p = subprocess.Popen(['bash', '-eo', 'pipefail', '-c', command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
+        done = threading.Event()
+
         def copy():
-            for line in p.stdout:
-                log.write(line)
-                log.flush()
-                sys.stdout.buffer.write(line)
-                sys.stdout.flush()
+            # chunks as they come, not lines: output without a newline still reaches the log while a background process
+            # keeps the pipe open; once the step has ended, nothing more is written
+            while not done.is_set():
+                chunk = p.stdout.read1(65536)
+                if not chunk:
+                    return
+                with lock:
+                    if done.is_set():
+                        return
+                    log.write(chunk)
+                    log.flush()
+                    sys.stdout.buffer.write(chunk)
+                    sys.stdout.flush()
+        lock = threading.Lock()
         t = threading.Thread(target=copy, daemon=True)
         t.start()
         status = p.wait()
         t.join(grace)
+        with lock:
+            done.set()
         return status
 
 

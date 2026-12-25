@@ -100,7 +100,8 @@ The machine is ready. Registering it as a runner is your step, with a token that
   2. Copy what follows ./config.sh on the line that it shows: the address and the token, good for one hour.
   3. Here, run:
        sudo -u runner -H bash -c 'cd $R && ./config.sh <what you copied> --labels $label --unattended'
-  4. Make it start with the machine:
+  4. Make it start with the machine, before the runner has taken any job (root runs svc.sh from the runner's folder,
+     which a job can change; on a machine that has run jobs, use a fresh folder or machine):
        sudo bash -c 'cd $R && ./svc.sh install runner && ./svc.sh start'
      On a machine without systemd, such as some sandboxes, start it instead with:
        sudo -u runner -H bash -c 'cd $R && nohup ./run.sh > runner.log 2>&1 &'

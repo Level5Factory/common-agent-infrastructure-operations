@@ -182,3 +182,9 @@ def test_the_setup_scripts_ssh_ports_survive_a_failing_sshd_and_skip_the_loopbac
 def test_the_setup_script_keeps_the_offload_label_and_takes_pythons_as_x_y():
     s = text(SETUP)
     assert 'LABELS=(offload "${LABELS[@]}")' in s and "^3\\.[0-9]+$" in s
+
+
+def test_output_without_a_newline_beside_a_background_process_is_kept(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert offload.run("sleep 30 & printf 'result: 42'", grace=1.0) == 0
+    assert (tmp_path / 'offload-out' / 'output.log').read_text() == 'result: 42'
