@@ -48,17 +48,22 @@ def run(command, grace=GRACE):
                 with lock:
                     if done.is_set():
                         return
-                    log.write(chunk)
-                    log.flush()
-                    sys.stdout.buffer.write(chunk)
-                    sys.stdout.flush()
+                    for out in (log, sys.stdout.buffer):
+                        try:                     # a full disk or a closed stream: the pipe is still drained,
+                            out.write(chunk)     # so the command never blocks on its output
+                            out.flush()
+                        except (OSError, ValueError) as e:
+                            failed.append(e)
         lock = threading.Lock()
+        failed = []
         t = threading.Thread(target=copy, daemon=True)
         t.start()
         status = p.wait()
         t.join(grace)
         with lock:
             done.set()
+        if failed:
+            print('offload: some output was not kept: %s' % failed[0], file=sys.stderr)
         return status
 
 
@@ -73,6 +78,8 @@ def tail(count, env=os.environ):
         return ['(no output was kept)']
     if start:
         data = data.partition('\n')[2]          # the first line read may start inside a secret: it is left out
+        if not data:
+            return ['(the last line is too long to show)']
     # the whole text first, so that a value of several lines (a key, a JSON credential) is taken out whole; then each of
     # its lines alone, for output that shows only a part of it
     values = [v for k, v in env.items() if SECRET.search(k) and len(v) >= 6]
@@ -127,6 +134,14 @@ def settings(env):
 
 def main(argv, env=os.environ):
     got = settings(env)
+    if isinstance(got, str) and argv == ['tell'] and settings(dict(env, SHOW='0')) != got:
+        # only SHOW is wrong: the comment still goes, with no lines, so that whoever waits for it hears
+        print(got, file=sys.stderr)
+        number, show = settings(dict(env, SHOW='0'))
+        if number:
+            text = report(env.get('RESULT', ''), env.get('RUN', ''), 0, env) + ' (SHOW was no number of lines.)'
+            print(tell(number, text, env))
+            return 0
     if isinstance(got, str):
         print(got, file=sys.stderr)
         return 2
