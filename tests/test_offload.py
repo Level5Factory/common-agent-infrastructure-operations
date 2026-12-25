@@ -47,7 +47,8 @@ def test_the_action_keeps_its_outputs_and_tells_even_when_the_command_fails():
     s = text(ACTION)
     keep = s[s.index('- name: Keep the outputs'):s.index('- name: Tell')]
     tell = s[s.index('- name: Tell'):]
-    assert 'if: always()' in keep and 'upload-artifact@' in keep
+    assert "if: always() && inputs.keep != ''" in keep and 'upload-artifact@' in keep
+    assert re.search(r"\n  keep:\n    description: [^\n]*\n    default: ''\n", s)       # the raw log is kept only where asked
     assert 'if: always()' in tell and '"$SCRIPT" tell' in tell
 
 
@@ -116,3 +117,20 @@ def test_tell_posts_one_comment_by_the_api(monkeypatch):
 def test_tell_needs_numbers(capsys):
     assert offload.main(['tell'], {'TELL': 'all of them'}) == 2 and 'names no issue' in capsys.readouterr().err
     assert offload.main(['tell'], {'TELL': '7', 'SHOW': 'many'}) == 2 and 'no number of lines' in capsys.readouterr().err
+
+
+def test_a_secret_of_several_lines_is_taken_out_whole_and_line_by_line(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    value = 'BEGIN-planted-sample\nfirst-planted-line\nlast-planted-line'
+    offload.run("printf 'BEGIN-planted-sample\\nfirst-planted-line\\nlast-planted-line\\n'; echo only last-planted-line")
+    said = offload.report('failure', 'x', show=10, env={'SAMPLE_PRIVATE_KEY': value})
+    assert 'planted' not in said and said.count('***') == 2, said
+
+
+def test_a_process_left_running_does_not_hold_the_step(tmp_path, monkeypatch):
+    import time
+    monkeypatch.chdir(tmp_path)
+    t = time.monotonic()
+    assert offload.run('sleep 30 & echo started; exit 4', grace=0.5) == 4
+    assert time.monotonic() - t < 10
+    assert (tmp_path / 'offload-out' / 'output.log').read_text() == 'started\n'

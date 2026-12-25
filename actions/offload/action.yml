@@ -5,8 +5,8 @@ inputs:
     description: What to run, from the repository's root. Its output goes to offload-out/output.log as well.
     required: true
   keep:
-    description: The paths to keep as the artifact, one per line.
-    default: offload-out/
+    description: The paths to keep as the artifact, one per line, or empty (the default) for none. offload-out/output.log is the raw output with nothing hidden, because GitHub hides secrets only in the job's log, so name it only where the output holds no secret, and remember that whoever can read the repository can download an artifact.
+    default: ''
   tell:
     description: The issue or pull request that hears the result (a number), or empty for none.
     default: ''
@@ -30,7 +30,7 @@ runs:
         SCRIPT: ${{ github.action_path }}/offload.py
       run: python3 "$SCRIPT" run
     - name: Keep the outputs
-      if: always()
+      if: always() && inputs.keep != ''
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ inputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}

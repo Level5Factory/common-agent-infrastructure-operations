@@ -2,11 +2,12 @@
 issue or pull request how it ended, so that whoever started it hears of it without waiting or polling.
 
     offload.py run     runs $COMMAND with `bash -eo pipefail -c` from the repository's root; its output goes to the job's
-                       log and to offload-out/output.log, and its status is the step's
+                       log and to offload-out/output.log, and its status is the step's.  That file is the raw output, with
+                       nothing hidden: it is kept as the artifact only where the input `keep` names it
     offload.py tell    writes a comment on issue or pull request $TELL: the outcome $RESULT and the run's address $RUN.
                        Its last $SHOW lines of output too, where $SHOW is more than 0: GitHub hides secrets only in the
                        job's log, so these lines are posted only where asked, each cut short, with the values of the
-                       environment's tokens, keys and passwords taken out
+                       environment's tokens, keys and passwords taken out (by the names of its variables only)
 
 It posts with GitHub's REST API and the job's own token ($GITHUB_TOKEN), so the machine needs no other tool.  The
 standard library only."""
@@ -15,6 +16,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import http.client
 import urllib.parse
 
@@ -22,37 +24,50 @@ OUT = 'offload-out'
 LOG = os.path.join(OUT, 'output.log')
 LINE = 300                       # signs of one shown line
 MOST = 50                        # lines shown at most
+GRACE = 5.0                      # seconds the output is still copied after bash has ended
 SECRET = re.compile(r'TOKEN|SECRET|PASSWORD|PASSWD|KEY|CREDENTIAL', re.I)
 
 
-def run(command):
-    """The command's status. Its output is copied line by line to the log file and to standard output."""
+def run(command, grace=GRACE):
+    """The command's status. Its output is copied line by line to the log file and to standard output, by a thread, so that
+    a process the command leaves running in the background, which keeps the pipe open, cannot hold the step: once bash
+    has ended, its output is copied for `grace` seconds more, and the step ends with bash's status."""
     os.makedirs(OUT, exist_ok=True)
     with open(LOG, 'wb') as log:
         p = subprocess.Popen(['bash', '-eo', 'pipefail', '-c', command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        for line in p.stdout:
-            log.write(line)
-            log.flush()
-            sys.stdout.buffer.write(line)
-            sys.stdout.flush()
-        return p.wait()
+
+        def copy():
+            for line in p.stdout:
+                log.write(line)
+                log.flush()
+                sys.stdout.buffer.write(line)
+                sys.stdout.flush()
+        t = threading.Thread(target=copy, daemon=True)
+        t.start()
+        status = p.wait()
+        t.join(grace)
+        return status
 
 
 def tail(count, env=os.environ):
     """The last `count` lines of the output, each cut short, with every secret value of the environment taken out."""
     try:
         with open(LOG, 'rb') as f:
-            f.seek(max(0, os.path.getsize(LOG) - 65536))
-            lines = f.read().decode('utf-8', 'replace').splitlines()[-count:]
+            start = max(0, os.path.getsize(LOG) - 65536)
+            f.seek(start)
+            data = f.read().decode('utf-8', 'replace')
     except OSError:
         return ['(no output was kept)']
-    hidden = sorted((v for k, v in env.items() if SECRET.search(k) and len(v) >= 6), key=len, reverse=True)
-    out = []
-    for line in lines:
-        for v in hidden:
-            line = line.replace(v, '***')
-        out.append(line if len(line) <= LINE else line[:LINE] + ' ...')
-    return out
+    if start:
+        data = data.partition('\n')[2]          # the first line read may start inside a secret: it is left out
+    # the whole text first, so that a value of several lines (a key, a JSON credential) is taken out whole; then each of
+    # its lines alone, for output that shows only a part of it
+    values = [v for k, v in env.items() if SECRET.search(k) and len(v) >= 6]
+    hidden = sorted(set(values + [ln.strip() for v in values for ln in v.splitlines() if len(ln.strip()) >= 6]),
+                    key=len, reverse=True)
+    for v in hidden:
+        data = data.replace(v, '***')
+    return [line if len(line) <= LINE else line[:LINE] + ' ...' for line in data.splitlines()[-count:]]
 
 
 def report(result, address, show=0, env=os.environ):
