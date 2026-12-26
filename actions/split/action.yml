@@ -44,14 +44,14 @@ runs:
     - id: split
       shell: bash
       env:
-        DO: ${{ inputs.do }}
-        SETTINGS: ${{ inputs.settings }}
-        PLAN: ${{ inputs.plan }}
-        SLOT: ${{ inputs.slot }}
-        AVOID: ${{ inputs.avoid }}
-        ONLY: ${{ inputs.only }}
-        GATHERED: ${{ inputs.gathered }}
-        WAVES: ${{ inputs.waves }}
-        CONTROL: ${{ inputs.control }}
+        SPLIT_IN_DO: ${{ inputs.do }}
+        SPLIT_IN_SETTINGS: ${{ inputs.settings }}
+        SPLIT_IN_PLAN: ${{ inputs.plan }}
+        SPLIT_IN_SLOT: ${{ inputs.slot }}
+        SPLIT_IN_AVOID: ${{ inputs.avoid }}
+        SPLIT_IN_ONLY: ${{ inputs.only }}
+        SPLIT_IN_GATHERED: ${{ inputs.gathered }}
+        SPLIT_IN_WAVES: ${{ inputs.waves }}
+        SPLIT_IN_CONTROL: ${{ inputs.control }}
         SCRIPT: ${{ github.action_path }}/split.py
       run: python3 "$SCRIPT" action

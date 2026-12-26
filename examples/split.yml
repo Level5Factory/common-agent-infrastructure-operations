@@ -157,3 +157,6 @@ jobs:
           do: check
           plan: gathered-${{ github.run_id }}-${{ github.run_attempt }}/split-plan-${{ github.run_id }}/plan.json
           gathered: gathered-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Take the gathered results off a machine of your own
+        if: always()
+        run: rm -rf "gathered-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

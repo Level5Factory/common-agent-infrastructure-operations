@@ -160,6 +160,10 @@ def plan(settings, avoid=(), only=()):
         if m not in order:
             raise SplitError('--avoid names the machine %s, which machines does not list' % m)
     units = _units(parts, slot)
+    want = set(only)
+
+    def kept(u, i):                     # a run again with --only: only its slots must find a machine off --avoid
+        return not want or any(p['name'] in want or '%s:%d' % (p['name'], i + 1) in want for p in u['parts'])
     # waves: a unit runs in the wave after the last of the parts it waits for; pieces of a long part, one wave each
     done_in, pending = {}, list(units)
     while pending:
@@ -184,10 +188,11 @@ def plan(settings, avoid=(), only=()):
         todo.sort(key=lambda x: -x[0]['minutes'] / x[0]['pieces'])
         mine = []
         for u, i in todo:
-            m = _machine(u['machines'], order, avoid)
+            keep = kept(u, i)
+            m = _machine(u['machines'], order, avoid if keep else ())
             for p in u['parts']:
                 for c in p.get('cross', []):
-                    if c in avoid:
+                    if c in avoid and keep:
                         raise SplitError('%s must be compared on %s, which is avoided: the comparison cannot be made'
                                          % (p['name'], c))
                     if not info.get(c, {}).get('arch') or not info.get(m, {}).get('arch'):
@@ -240,7 +245,6 @@ def plan(settings, avoid=(), only=()):
                                 and c['parts'][0]['piece'] == x['piece'] - 1)
     whole_needs = list(needs)
     if only:
-        want = set(only)
         known = {x['part'] for x in needs} | {'%s:%d' % (x['part'], x['piece']) for x in needs}
         if not want <= known:
             raise SplitError('--only names what the plan has not: %s' % ', '.join(sorted(want - known)))
@@ -277,7 +281,8 @@ def run(plan_, slot, out='split-out'):
         os.makedirs(state, exist_ok=True)
         if os.path.exists(digest):
             os.remove(digest)                            # a digest of an earlier run here is no digest of this one
-        env = dict(os.environ, SPLIT_PIECE=str(p['piece']), SPLIT_PIECES=str(p['pieces']), SPLIT_DIGEST=digest,
+        own = {k: v for k, v in os.environ.items() if not k.startswith('SPLIT_IN_') and k != 'SCRIPT'}  # not the action's
+        env = dict(own, SPLIT_PIECE=str(p['piece']), SPLIT_PIECES=str(p['pieces']), SPLIT_DIGEST=digest,
                    SPLIT_STATE=state)
         code = subprocess.call(['bash', '-eo', 'pipefail', '-c', p['command']], env=env)
         rec = {'status': 'passed' if code == 0 else 'failed', 'piece': p['piece'], 'pieces': p['pieces'],
@@ -310,7 +315,8 @@ def check(plan_, folder):
     if not needs:
         return ['the plan holds nothing to check']
     sha, here = plan_.get('sha', ''), plan_.get('run', '')
-    got, wrong = {}, []         # (part, piece, pieces, on): this run's last attempt first, then an earlier run's pass
+    got, wrong = {}, []         # (part, piece, pieces, on): this run's last attempt, else an earlier run's latest pass,
+    # else its latest attempt; an earlier attempt of this run fills in only for a result that its last attempt lacks
     for path in sorted(glob.glob(os.path.join(folder, '**', 'slot-*.json'), recursive=True)):
         with open(path, encoding='utf-8') as f:
             r = json.load(f)
@@ -322,7 +328,7 @@ def check(plan_, folder):
         for name, rec in (r.get('parts') or {}).items():
             key = (name, rec.get('piece', 1), rec.get('pieces', 1), rec.get('on', ''))
             old = got.get(key)
-            mine = (rank[0], rank[1] if rank[0] else rec.get('status') == 'passed')
+            mine = (rank[0], rank[1]) if rank[0] else (False, rec.get('status') == 'passed', rank[1])
             if old is None or mine > old[3] or (mine == old[3] and rec.get('status') != 'passed'):  # a tie: the failure
                 got[key] = (rec, r.get('machine'), r.get('arch'), mine)
     digests = {}
@@ -351,28 +357,28 @@ def check(plan_, folder):
 def action(env=os.environ):
     """The action's step: the inputs come from the environment, never into a script, and plan writes the waves' matrices
     to $GITHUB_OUTPUT (a wave with no slot gets one that does nothing, as a matrix may not be empty)."""
-    do = env.get('DO', '')
+    do = env.get('SPLIT_IN_DO', '')
     if do == 'plan':
-        p = plan(load(env.get('SETTINGS') or 'split.toml'), env.get('AVOID', '').split(), env.get('ONLY', '').split())
-        waves = int(env.get('WAVES') or 2)
+        p = plan(load(env.get('SPLIT_IN_SETTINGS') or 'split.toml'), env.get('SPLIT_IN_AVOID', '').split(), env.get('SPLIT_IN_ONLY', '').split())
+        waves = int(env.get('SPLIT_IN_WAVES') or 2)
         if waves > MOST_WAVES:
             raise SplitError('the action runs at most %d waves, not %d' % (MOST_WAVES, waves))
         if p['waves'] > waves:
             raise SplitError('the plan has %d waves and the workflow runs %d: add a job for each further wave'
                              % (p['waves'], waves))
-        with open(env.get('PLAN') or 'plan.json', 'w', encoding='utf-8') as f:
+        with open(env.get('SPLIT_IN_PLAN') or 'plan.json', 'w', encoding='utf-8') as f:
             json.dump(p, f, indent=1)
         print(json.dumps(p['minutes']))
         with open(env['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
             for w in range(MOST_WAVES):
-                slots = [b for b in p['slots'] if b['wave'] == w] or [{'slot': 'none', 'runs_on': env.get('CONTROL') or
+                slots = [b for b in p['slots'] if b['wave'] == w] or [{'slot': 'none', 'runs_on': env.get('SPLIT_IN_CONTROL') or
                                                                        'ubuntu-latest', 'timeout': 10}]
                 f.write('wave%d=%s\n' % (w, json.dumps({'include': slots}, separators=(',', ':'))))
         return 0
     if do == 'run':
-        return run(load(env.get('PLAN') or 'plan.json'), env.get('SLOT', ''), 'split-out')
+        return run(load(env.get('SPLIT_IN_PLAN') or 'plan.json'), env.get('SPLIT_IN_SLOT', ''), 'split-out')
     if do == 'check':
-        return main(['check', env.get('PLAN') or 'plan.json', env.get('GATHERED') or 'gathered'])
+        return main(['check', env.get('SPLIT_IN_PLAN') or 'plan.json', env.get('SPLIT_IN_GATHERED') or 'gathered'])
     raise SplitError('do is plan, run or check, not %r' % do)
 
 

@@ -157,19 +157,19 @@ def test_the_example_workflow_checks_every_slot_even_when_one_fails():
 def test_the_action_plans_writes_the_waves_and_refuses_more_waves_than_the_workflow_runs(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / 's.json').write_text(json.dumps(settings(dict(name='a', minutes=5), dict(name='b', minutes=5, after=['a']))))
-    env = {'DO': 'plan', 'SETTINGS': 's.json', 'PLAN': 'p.json', 'GITHUB_OUTPUT': str(tmp_path / 'out'), 'WAVES': '2'}
+    env = {'SPLIT_IN_DO': 'plan', 'SPLIT_IN_SETTINGS': 's.json', 'SPLIT_IN_PLAN': 'p.json', 'GITHUB_OUTPUT': str(tmp_path / 'out'), 'SPLIT_IN_WAVES': '2'}
     assert split.action(env) == 0
     out = dict(line.split('=', 1) for line in (tmp_path / 'out').read_text().splitlines())
     assert [json.loads(out['wave%d' % w])['include'][0]['slot'] for w in range(3)] == ['a', 'b', 'none']
     assert json.loads(out['wave0'])['include'][0]['timeout'] == 19            # 5 minutes, 4 of setup, 10 to spare
-    assert split.action(dict(env, DO='run', SLOT='a')) == 0 and split.action(dict(env, DO='run', SLOT='b')) == 0
-    assert split.action(dict(env, DO='check', GATHERED='split-out')) == 0
+    assert split.action(dict(env, SPLIT_IN_DO='run', SPLIT_IN_SLOT='a')) == 0 and split.action(dict(env, SPLIT_IN_DO='run', SPLIT_IN_SLOT='b')) == 0
+    assert split.action(dict(env, SPLIT_IN_DO='check', SPLIT_IN_GATHERED='split-out')) == 0
     with pytest.raises(split.SplitError, match='add a job'):
-        split.action(dict(env, WAVES='1'))
+        split.action(dict(env, SPLIT_IN_WAVES='1'))
     with pytest.raises(split.SplitError, match='at most 3 waves'):
-        split.action(dict(env, WAVES='4'))
+        split.action(dict(env, SPLIT_IN_WAVES='4'))
     with pytest.raises(split.SplitError, match='plan, run or check'):
-        split.action(dict(env, DO='build'))
+        split.action(dict(env, SPLIT_IN_DO='build'))
 
 
 def test_settings_that_do_not_hold_are_refused_in_words():
@@ -258,3 +258,30 @@ def test_a_failure_wins_a_tie_and_a_together_group_keeps_its_order(tmp_path, mon
     assert split.check(p, '.') == ['a failed']
     with pytest.raises(split.SplitError, match='comes later in its together group'):
         split.plan(settings(dict(name='x', minutes=5, together='g', after=['y']), dict(name='y', minutes=5, together='g')))
+
+
+def test_a_run_again_needs_a_machine_off_avoid_only_for_the_parts_it_runs():
+    s = settings(dict(name='a', minutes=10, machines=['hosted']), dict(name='b', minutes=10),
+                 dict(name='c', minutes=10, cross=['arm']))
+    s['machines'] = ['hosted', 'service', 'arm']
+    s['machine'] = {'hosted': {'arch': 'x64'}, 'service': {'arch': 'x64'}, 'arm': {'arch': 'arm64'}}
+    with pytest.raises(split.SplitError):
+        split.plan(s, avoid=['hosted'])                     # a, run again, would have no machine
+    p = split.plan(s, avoid=['hosted', 'arm'], only=['b'])  # a and c are not run again
+    assert [b['machine'] for b in p['slots']] == ['service']
+    assert {(n['part'], n['on']) for n in p['needs']} == {('a', ''), ('b', ''), ('c', ''), ('c', 'arm')}
+
+
+def test_an_earlier_runs_latest_attempt_counts_and_the_commands_do_not_see_the_actions_inputs(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('SPLIT_IN_PLAN', 'mine')
+    p = split.plan(settings(dict(name='a', minutes=5)))
+    p['slots'][0]['parts'][0]['command'] = 'test -z "${SPLIT_IN_PLAN:-}"'
+    assert split.run(p, 'a', 'out') == 0
+    os.makedirs('g')
+    for attempt, status in ((1, 'passed'), (2, 'failed')):
+        with open('g/slot-a-%d.json' % attempt, 'w') as f:
+            json.dump({'slot': 'a', 'run': 'old', 'attempt': attempt, 'status': status,
+                       'parts': {'a': {'status': status, 'piece': 1, 'pieces': 1, 'on': ''}}}, f)
+    p['run'] = 'new'
+    assert split.check(p, 'g') == []                          # an earlier run's pass is taken
