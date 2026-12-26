@@ -20,8 +20,8 @@ Small tools for repositories where several agents and people work at once. They 
 | Model choice | Says which model and effort a step gets, from how hard it is to work out and to do. Vendors, models, levels and steps are your settings | Command, `tools/models.py` | [docs/models.md](docs/models.md) |
 | Git mend | Shows in one call whether work is in the main branch and which commit brought it, even after a squash, and who else changes the same files | Command, `tools/git_mend.py` | [docs/git-mend.md](docs/git-mend.md) |
 | Coordination | Lets agents claim issues, hand them over and take a number that nobody else can take, without a server | Command, `coordination/agent_claims.py` | [docs/coordination.md](docs/coordination.md) |
-| Offload | Runs a long job on a GitHub-hosted machine or on a runner of your own, keeps its outputs when it stops and tells an issue when it ends, so an agent neither waits nor polls | Workflow and setup script, `examples/offload.yml` and `tools/runner_setup.sh` | [docs/offload.md](docs/offload.md) |
-| Split | Cuts a long build or test run into slots of 50 minutes or less, each on a machine of its own choosing, and checks that every slot ran and passed | GitHub action and workflow, `examples/split.yml` | [docs/split.md](docs/split.md) |
+| Offload | Runs a long job on a GitHub-hosted machine or on a runner of your own, keeps its outputs when it stops and tells an issue when it ends, so an agent neither waits nor polls | GitHub action `actions/offload`, with the workflow `examples/offload.yml` and the setup script `tools/runner_setup.sh` | [docs/offload.md](docs/offload.md) |
+| Split | Cuts a long build or test run into slots of 50 minutes or less, each on a machine of its own choosing, and checks that every slot ran and passed | GitHub action `actions/split`, with the workflow `examples/split.yml` | [docs/split.md](docs/split.md) |
 
 **Do several repositories of one organization use these?** Then they do not call this repository. They call one of the organization's own, which holds its choice of tools and settings: see [A layer for your organization](docs/organization-layer.md).
 

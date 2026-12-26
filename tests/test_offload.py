@@ -1,7 +1,10 @@
 """The offload workflow and the setup script of a runner (docs/offload.md), read and run without touching the machine."""
 import json
+import os
 import re
 import subprocess
+
+import pytest
 
 from conftest import ROOT, load
 
@@ -114,9 +117,10 @@ def test_tell_posts_one_comment_by_the_api(monkeypatch):
         raise AssertionError('an API over plain http was used')
 
 
-def test_tell_needs_numbers(capsys):
+def test_tell_needs_numbers(capsys, monkeypatch):
+    monkeypatch.setattr(offload, 'tell', lambda number, text, env: 'https://x/1')
     assert offload.main(['tell'], {'TELL': 'all of them'}) == 2 and 'names no issue' in capsys.readouterr().err
-    assert offload.main(['tell'], {'TELL': '7', 'SHOW': 'many'}) == 2 and 'no number of lines' in capsys.readouterr().err
+    assert offload.main(['tell'], {'TELL': '7', 'SHOW': 'many'}) == 0 and 'no number of lines' in capsys.readouterr().err
 
 
 def test_a_secret_of_several_lines_is_taken_out_whole_and_line_by_line(tmp_path, monkeypatch):
@@ -188,3 +192,81 @@ def test_output_without_a_newline_beside_a_background_process_is_kept(tmp_path, 
     monkeypatch.chdir(tmp_path)
     assert offload.run("sleep 30 & printf 'result: 42'", grace=1.0) == 0
     assert (tmp_path / 'offload-out' / 'output.log').read_text() == 'result: 42'
+
+
+def test_the_ports_come_from_ssh_socket_where_it_listens(tmp_path):
+    s = text(SETUP)
+    block = s[s.index('ssh_ports=""'):s.index('if [ -n "$ssh_ports" ]')]
+    bins = tmp_path / 'bin'
+    bins.mkdir()
+    for name, body in {'systemctl': 'case "$*" in *"is-active --quiet ssh.socket"*) exit 0;; *"show -p Listen"*) '
+                                    'echo "[::]:2200 0.0.0.0:2200";; esac; exit 0',
+                       'sshd': 'exit 255', 'ss': 'exit 0'}.items():
+        (bins / name).write_text('#!/bin/bash\n' + body + '\n')
+        (bins / name).chmod(0o755)
+    run = subprocess.run(['bash', '-c', 'set -euo pipefail\n' + block + 'echo "ports=$ssh_ports"'], capture_output=True, text=True,
+                         env={'PATH': '%s:/usr/bin:/bin' % bins})
+    assert run.returncode == 0 and run.stdout.strip() == 'ports=2200', (run.stdout, run.stderr)
+
+
+def test_at_most_fifty_lines_are_shown_and_a_secret_cut_by_the_window_is_left_out(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    offload.run('seq 1 200')
+    said = offload.report('success', 'x', show=500, env={})
+    assert '\n151\n' in said and '\n150\n' not in said and '\n200\n' in said
+    os.makedirs('offload-out', exist_ok=True)
+    secret = 'planted-sample-secret-value'
+    with open(offload.LOG, 'w') as f:                  # the 64 KiB window starts at the secret's tenth sign
+        f.write(secret + '\n' + 'y' * (65536 + 10 - len(secret) - 1 - 6) + '\nlast\n')
+    assert os.path.getsize(offload.LOG) - 65536 == 10
+    shown = offload.tail(5, {'SAMPLE_TOKEN': 'unrelated-value'})
+    assert not any('secret-value' in line for line in shown) and shown[-1] == 'last'
+
+
+def test_a_last_line_too_long_for_the_window_is_said_not_shown_empty(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    os.makedirs('offload-out', exist_ok=True)
+    with open(offload.LOG, 'w') as f:
+        f.write('z' * 70000)
+    assert offload.tail(5, {}) == ['(the last line is too long to show)']
+
+
+def test_a_wrong_show_still_posts_the_result_without_lines(monkeypatch, capsys):
+    posted = []
+    monkeypatch.setattr(offload, 'tell', lambda number, text, env: posted.append((number, text)) or 'https://x/1')
+    assert offload.main(['tell'], {'TELL': '12', 'SHOW': 'ten', 'RESULT': 'failure', 'RUN': 'https://x/run'}) == 0
+    assert posted == [('12', 'Offloaded run: failure (https://x/run). (SHOW was no number of lines.)')]
+    assert offload.main(['tell'], {'TELL': 'twelve', 'SHOW': 'ten'}) == 2 and posted[1:] == []
+    capsys.readouterr()
+    assert offload.main(['tell'], {'TELL': '', 'SHOW': 'ten'}) == 2 and posted[1:] == []
+    err = capsys.readouterr().err
+    assert err.count('SHOW is no number of lines') == 1 and 'TELL names no issue or pull request' in err
+
+
+def test_the_command_s_status_stands_when_the_log_cannot_be_written_or_closed(tmp_path, monkeypatch, capsys):
+    import signal
+    monkeypatch.chdir(tmp_path)
+    real = open
+
+    class Full:                                         # a full disk: the writes fail, and so does the close
+        def __init__(self, f):
+            self.f = f
+
+        def write(self, b):
+            raise OSError(28, 'No space left on device')
+
+        def flush(self):
+            raise OSError(28, 'No space left on device')
+
+        def close(self):
+            self.f.close()
+            raise OSError(28, 'No space left on device')
+    monkeypatch.setattr('builtins.open', lambda path, mode='r', *a, **k: Full(real(path, mode, *a, **k))
+                        if str(path).endswith('output.log') and 'w' in mode else real(path, mode, *a, **k))
+    signal.signal(signal.SIGALRM, lambda *a: pytest.fail('the copy held the step'))
+    signal.alarm(30)
+    try:
+        assert offload.run('head -c 300000 /dev/zero; exit 3', grace=1.0) == 3      # more than a pipe holds
+    finally:
+        signal.alarm(0)
+    assert 'the log file did not keep all the output' in capsys.readouterr().err
