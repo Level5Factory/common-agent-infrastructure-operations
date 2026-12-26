@@ -33,7 +33,9 @@ def run(command, grace=GRACE):
     a process the command leaves running in the background, which keeps the pipe open, cannot hold the step: once bash
     has ended, its output is copied for `grace` seconds more, and the step ends with bash's status."""
     os.makedirs(OUT, exist_ok=True)
-    with open(LOG, 'wb') as log:
+    log = open(LOG, 'wb', buffering=0)  # unbuffered: a full disk fails at the write, and nothing waits for the close
+    lock, failed = threading.Lock(), {}
+    try:
         p = subprocess.Popen(['bash', '-eo', 'pipefail', '-c', command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
         done = threading.Event()
@@ -48,23 +50,33 @@ def run(command, grace=GRACE):
                 with lock:
                     if done.is_set():
                         return
-                    for out in (log, sys.stdout.buffer):
+                    for name, out in (('the log file', log), ('standard output', sys.stdout.buffer)):
                         try:                     # a full disk or a closed stream: the pipe is still drained,
-                            out.write(chunk)     # so the command never blocks on its output
-                            out.flush()
+                            _put(out, chunk)     # so the command never blocks on its output
                         except (OSError, ValueError) as e:
-                            failed.append(e)
-        lock = threading.Lock()
-        failed = []
+                            failed.setdefault(name, e)   # the first error of each, not one a chunk
         t = threading.Thread(target=copy, daemon=True)
         t.start()
         status = p.wait()
         t.join(grace)
         with lock:
             done.set()
-        if failed:
-            print('offload: some output was not kept: %s' % failed[0], file=sys.stderr)
-        return status
+    finally:
+        try:
+            log.close()
+        except OSError as e:
+            failed.setdefault('the log file', e)
+    for name, e in failed.items():
+        print('offload: %s did not keep all the output: %s' % (name, e), file=sys.stderr)
+    return status
+
+
+def _put(out, data):
+    view = memoryview(data)
+    while view:                         # an unbuffered file may take part of it
+        n = out.write(view)
+        view = view[n if n is not None else len(view):]
+    out.flush()
 
 
 def tail(count, env=os.environ):
@@ -134,10 +146,14 @@ def settings(env):
 
 def main(argv, env=os.environ):
     got = settings(env)
-    if isinstance(got, str) and argv == ['tell'] and settings(dict(env, SHOW='0')) != got:
+    shown_none = settings(dict(env, SHOW='0'))
+    if isinstance(got, str) and argv == ['tell'] and not isinstance(shown_none, str):
         # only SHOW is wrong: the comment still goes, with no lines, so that whoever waits for it hears
         print(got, file=sys.stderr)
-        number, show = settings(dict(env, SHOW='0'))
+        number = shown_none[0]
+        if not number:
+            print('TELL names no issue or pull request', file=sys.stderr)
+            return 2
         if number:
             text = report(env.get('RESULT', ''), env.get('RUN', ''), 0, env) + ' (SHOW was no number of lines.)'
             print(tell(number, text, env))
