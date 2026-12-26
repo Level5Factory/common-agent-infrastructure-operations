@@ -60,6 +60,7 @@ jobs:
       # a machine of your own keeps its folders between jobs: what a slot uploads must be its own
       - name: Clear what an earlier job left
         if: matrix.slot != 'none'
+        shell: bash
         run: rm -rf split-out split-state split-state-out
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: matrix.slot != 'none'
@@ -105,6 +106,7 @@ jobs:
       # a machine of your own keeps its folders between jobs: what a slot uploads must be its own
       - name: Clear what an earlier job left
         if: matrix.slot != 'none'
+        shell: bash
         run: rm -rf split-out split-state split-state-out
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: matrix.slot != 'none'

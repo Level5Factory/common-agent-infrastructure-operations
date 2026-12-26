@@ -288,4 +288,9 @@ def test_after_standard_output_fails_it_is_let_go_so_its_buffer_cannot_change_th
     monkeypatch.setattr(sys, 'stdout', gone)
     assert offload.run('seq 1 1000; exit 3', grace=1.0) == 3
     assert sys.stdout is not gone                      # Python flushes sys.stdout at exit, and would fail on it
+    also = io.TextIOWrapper(io.BufferedWriter(Broken(), buffer_size=16), write_through=True)
+    monkeypatch.setattr(sys, 'stdout', gone)
+    monkeypatch.setattr(sys, 'stderr', also)            # as with `2>&1 | head`: the message has nowhere to go
+    assert offload.run('seq 1 1000; exit 4', grace=1.0) == 4
+    assert sys.stderr is not also
     assert (tmp_path / 'offload-out' / 'output.log').read_text().endswith('1000\n')

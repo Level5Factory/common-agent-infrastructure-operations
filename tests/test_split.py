@@ -4,6 +4,7 @@ import os
 import sys
 
 import pytest
+import yaml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT + '/actions/split')
@@ -307,12 +308,13 @@ def test_a_comparison_on_one_processor_fails_whatever_the_system_calls_it(tmp_pa
     s['machines'] = ['fast', 'arm']
     s['machine'] = {'fast': {'arch': 'x64'}, 'arm': {'arch': 'arm64'}}
     p = split.plan(s)
-    for b, cpu in zip(p['slots'], ['x86_64', 'AMD64']):      # Linux and Windows names of one family
-        b['parts'][0]['command'] = 'echo same > "$SPLIT_DIGEST"'
-        monkeypatch.setattr(split.platform, 'machine', lambda cpu=cpu: cpu)
-        assert split.run(p, b['slot'], 'out') == 0
-    assert split.check(p, 'out') == ['part a was compared on one processor (x86_64) only: give each machine its true '
-                                     'arch']
+    for pair, family in ((('x86_64', 'AMD64'), 'x86_64'), (('aarch64', 'arm64'), 'aarch64')):   # Linux, Windows, macOS
+        for b, cpu in zip(p['slots'], pair):
+            b['parts'][0]['command'] = 'echo same > "$SPLIT_DIGEST"'
+            monkeypatch.setattr(split.platform, 'machine', lambda cpu=cpu: cpu)
+            assert split.run(p, b['slot'], 'out') == 0
+        assert split.check(p, 'out') == ['part a was compared on one processor (%s) only: give each machine its true '
+                                         'arch' % family]
 
 
 def test_a_link_in_the_state_is_kept_and_run_refuses_what_it_does_not_know(tmp_path, monkeypatch):
@@ -322,3 +324,15 @@ def test_a_link_in_the_state_is_kept_and_run_refuses_what_it_does_not_know(tmp_p
     assert split.run(q, q['slots'][0]['slot'], 'out') == 0
     assert os.path.islink('split-state-out/f/link')
     assert split.main(['run', 'p.json', 'a', '--out']) == 2 and split.main(['run', 'p.json', 'a', '--to', 'x']) == 2
+
+
+def test_every_wave_job_of_the_example_clears_what_an_earlier_job_left_before_it_fetches_anything():
+    flow = yaml.safe_load(open(os.path.join(ROOT, 'examples', 'split.yml'), encoding='utf-8'))
+    waves = [j for name, j in flow['jobs'].items() if name.startswith('wave')]
+    assert len(waves) >= 2
+    for job in waves:
+        steps = job['steps']
+        clear = next(i for i, st in enumerate(steps) if 'rm -rf' in st.get('run', ''))
+        assert set(steps[clear]['run'].split()[2:]) == {'split-out', 'split-state', 'split-state-out'}
+        assert steps[clear].get('shell') == 'bash'
+        assert all(i > clear for i, st in enumerate(steps) if st.get('uses', '').startswith('actions/'))
