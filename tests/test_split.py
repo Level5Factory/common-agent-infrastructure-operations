@@ -281,7 +281,7 @@ def test_an_earlier_runs_latest_attempt_counts_and_the_commands_do_not_see_the_a
     os.makedirs('g')
     for attempt, status in ((1, 'passed'), (2, 'failed')):
         with open('g/slot-a-%d.json' % attempt, 'w') as f:
-            json.dump({'slot': 'a', 'run': 'old', 'attempt': attempt, 'status': status,
+            json.dump({'slot': 'a', 'run': 'old', 'attempt': attempt, 'status': status, 'sha': p['sha'],
                        'parts': {'a': {'status': status, 'piece': 1, 'pieces': 1, 'on': ''}}}, f)
     p['run'] = 'new'
     assert split.check(p, 'g') == []                          # an earlier run's pass is taken
