@@ -1,0 +1,162 @@
+# Runs a long build or test run as slots of 50 minutes or less (docs/split.md): one job plans the slots from
+# split.toml, each wave of slots runs side by side, each slot on the machine that the plan gave it, and a last job checks
+# that every part of the run reported and passed. Started by hand or by an agent (`workflow_dispatch`); nothing starts it
+# by itself. Copy it into .github/workflows/ and put the commit of this repository that you use in place of COMMIT. It
+# runs two waves; for a third, copy the wave1 job as wave2 (needs: [plan, wave1]), add wave2 to the plan job's outputs
+# and to the check job's needs, and set waves to '3'.
+# The plan, check and empty-wave jobs run on the repository variable SPLIT_CONTROL, or on ubuntu-latest without it: set
+# it to a machine of your own where GitHub's hosted minutes may run out.
+name: Split run
+
+on:
+  workflow_dispatch:
+    inputs:
+      avoid:
+        description: Machines to keep off, separated by spaces, for example one out of free minutes (empty for none)
+        default: ''
+      only:
+        description: The parts to run again (a part, or part:piece), separated by spaces, after a run where they did not report (empty for all)
+        default: ''
+      earlier:
+        description: With only, the id of one run of the same commit whose results count beside this run's
+        default: ''
+
+permissions:
+  contents: read
+  actions: read                 # the check reads the artifacts of an earlier run
+
+jobs:
+  plan:
+    runs-on: ${{ vars.SPLIT_CONTROL || 'ubuntu-latest' }}
+    outputs:
+      wave0: ${{ steps.plan.outputs.wave0 }}
+      wave1: ${{ steps.plan.outputs.wave1 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        uses: Level5Factory/common-agent-infrastructure-operations/actions/split@COMMIT
+        with:
+          do: plan
+          avoid: ${{ inputs.avoid }}
+          only: ${{ inputs.only }}
+          waves: '2'
+          control: ${{ vars.SPLIT_CONTROL || 'ubuntu-latest' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: split-plan-${{ github.run_id }}
+          path: plan.json
+          overwrite: true
+
+  wave0:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.wave0) }}
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: matrix.slot != 'none'
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: matrix.slot != 'none'
+        with:
+          name: split-plan-${{ github.run_id }}
+      # a later piece of a part that carries on from a saved point: what the piece before it saved ($SPLIT_STATE)
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: matrix.slot != 'none' && matrix.restore != ''
+        with:
+          name: split-state-${{ matrix.restore }}-${{ github.run_id }}
+          path: split-state
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/split@COMMIT
+        if: matrix.slot != 'none'
+        with:
+          do: run
+          slot: ${{ matrix.slot }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.slot != 'none'
+        with:
+          name: split-slot-${{ matrix.slot }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: split-out/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.slot != 'none'
+        with:
+          name: split-state-${{ matrix.slot }}-${{ github.run_id }}
+          path: split-state-out/
+          if-no-files-found: ignore
+          overwrite: true
+          include-hidden-files: true      # a checkpoint in a dotfile is part of what the piece saved
+
+  wave1:
+    needs: [plan, wave0]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.wave1) }}
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: matrix.slot != 'none'
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: matrix.slot != 'none'
+        with:
+          name: split-plan-${{ github.run_id }}
+      # a later piece of a part that carries on from a saved point: what the piece before it saved ($SPLIT_STATE)
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: matrix.slot != 'none' && matrix.restore != ''
+        with:
+          name: split-state-${{ matrix.restore }}-${{ github.run_id }}
+          path: split-state
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/split@COMMIT
+        if: matrix.slot != 'none'
+        with:
+          do: run
+          slot: ${{ matrix.slot }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.slot != 'none'
+        with:
+          name: split-slot-${{ matrix.slot }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: split-out/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.slot != 'none'
+        with:
+          name: split-state-${{ matrix.slot }}-${{ github.run_id }}
+          path: split-state-out/
+          if-no-files-found: ignore
+          overwrite: true
+          include-hidden-files: true      # a checkpoint in a dotfile is part of what the piece saved
+
+  check:
+    needs: [plan, wave0, wave1]
+    if: always()
+    runs-on: ${{ vars.SPLIT_CONTROL || 'ubuntu-latest' }}
+    steps:
+      # a machine of your own keeps its folders between runs: the check reads a folder of this run and attempt alone
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: split-plan-${{ github.run_id }}
+          path: gathered-${{ github.run_id }}-${{ github.run_attempt }}/split-plan-${{ github.run_id }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: split-slot-*
+          path: gathered-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: inputs.earlier != ''
+        with:
+          pattern: split-slot-*
+          path: gathered-${{ github.run_id }}-${{ github.run_attempt }}/earlier
+          run-id: ${{ inputs.earlier }}
+          github-token: ${{ github.token }}
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/split@COMMIT
+        with:
+          do: check
+          plan: gathered-${{ github.run_id }}-${{ github.run_attempt }}/split-plan-${{ github.run_id }}/plan.json
+          gathered: gathered-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Take the gathered results off a machine of your own
+        if: always()
+        run: rm -rf "gathered-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
