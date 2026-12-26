@@ -41,7 +41,7 @@ def test_an_example_calls_an_action_that_is_here(path):
     flow = yaml.safe_load(read(path))
     assert 'pull_request_target' not in flow[True]
     assert flow['permissions'] or all(j['permissions'] for j in flow['jobs'].values())
-    ours = [s for j in flow['jobs'].values() for s in j['steps'] if s['uses'].startswith('Level5Factory/')]
+    ours = [s for j in flow['jobs'].values() for s in j['steps'] if s.get('uses', '').startswith('Level5Factory/')]
     assert ours
     for step in ours:
         folder, ref = re.fullmatch(r'Level5Factory/common-agent-infrastructure-operations/(actions/[\w-]+)@(\w+)', step['uses']).groups()
