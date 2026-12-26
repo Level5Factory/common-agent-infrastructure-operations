@@ -46,6 +46,7 @@ import json
 import shutil
 import math
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -244,21 +245,22 @@ def plan(settings, avoid=(), only=()):
         if b['piece'] and x['piece'] > 1:
             b['restore'] = next((c['slot'] for c in slots if c['piece'] and c['parts'][0]['name'] == x['name']
                                  and c['parts'][0]['piece'] == x['piece'] - 1), '')  # --only of it is refused below
-    whole_needs = list(needs)
     if only:
         known = {x['part'] for x in needs} | {'%s:%d' % (x['part'], x['piece']) for x in needs}
         if not want <= known:
             raise SplitError('--only names what the plan has not: %s' % ', '.join(sorted(want - known)))
-        later = sorted(w for w in want if ':' in w and int(w.split(':')[1]) > 1)
-        if later:
-            raise SplitError('--only names a later piece (%s): it needs what the pieces before saved in that run; run '
-                             'the part again whole' % ', '.join(later))
+        cut = {x['part'] for x in needs if x['pieces'] > 1}
+        piece = sorted(w for w in want if ':' in w and w.split(':')[0] in cut)
+        if piece:
+            raise SplitError('--only names a piece (%s) of a part that carries on from a saved point: each piece '
+                             'needs what the pieces before saved in the same run; run the part again whole'
+                             % ', '.join(piece))
     if not slots:
         raise SplitError('the plan holds no slot')
     whole = sum(p['minutes'] for p in parts) + setup
     split = sum(b['minutes'] + setup for b in slots)
     return {'slot_minutes': slot, 'waves': max([b['wave'] for b in slots], default=-1) + 1, 'slots': slots,
-            'needs': whole_needs, 'partial': bool(only), 'sha': os.environ.get('GITHUB_SHA', ''),
+            'needs': needs, 'partial': bool(only), 'sha': os.environ.get('GITHUB_SHA', ''),
             'run': os.environ.get('GITHUB_RUN_ID', ''),
             'minutes': {'whole': round(whole, 1), 'split': round(split, 1), 'longest_wait': round(
                 sum(max([b['minutes'] for b in slots if b['wave'] == w], default=0) + setup
@@ -272,6 +274,7 @@ def run(plan_, slot, out='split-out'):
         raise SplitError('the plan has no slot %s' % slot)
     os.makedirs(out, exist_ok=True)
     got = {'slot': slot, 'machine': b['machine'], 'arch': os.environ.get('SPLIT_ARCH', b.get('arch', '')),
+           'processor': platform.machine(),
            'status': 'passed', 'parts': {}, 'sha': os.environ.get('GITHUB_SHA', ''),
            'run': os.environ.get('GITHUB_RUN_ID', ''), 'attempt': int(os.environ.get('GITHUB_RUN_ATTEMPT') or 0)}
     for p in b['parts']:
@@ -293,7 +296,7 @@ def run(plan_, slot, out='split-out'):
         if b.get('piece'):                               # what this piece saved, alone, for the next piece's slot
             keep = os.path.join(os.environ.get('SPLIT_STATE_OUT') or 'split-state-out', p['name'])
             shutil.rmtree(keep, ignore_errors=True)
-            shutil.copytree(state, keep)
+            shutil.copytree(state, keep, symlinks=True)   # a link is kept as a link, not followed
         if code:
             got['status'] = 'failed'
             break
@@ -327,9 +330,8 @@ def check(plan_, folder):
         for name, rec in (r.get('parts') or {}).items():
             key = (name, rec.get('piece', 1), rec.get('pieces', 1), rec.get('on', ''))
             old = got.get(key)
-            mine = rank
-            if old is None or mine > old[3] or (mine == old[3] and rec.get('status') != 'passed'):  # a tie: the failure
-                got[key] = (rec, r.get('machine'), r.get('arch'), mine)
+            if old is None or rank > old[3] or (rank == old[3] and rec.get('status') != 'passed'):  # a tie: the failure
+                got[key] = (rec, r.get('machine'), (r.get('arch'), r.get('processor', '')), rank)
     digests = {}
     for n in needs:
         where = '%s%s%s' % (n['part'], ' piece %d of %d' % (n['piece'], n['pieces']) if n['pieces'] > 1 else '',
@@ -348,8 +350,12 @@ def check(plan_, folder):
                 digests.setdefault(n['part'], []).append((rec['digest'], machine, arch))
     for name, ds in digests.items():
         if len({d for d, _, _ in ds}) > 1:
-            wrong.append('part %s gave different results: %s' % (name, ', '.join('%s on %s %s' % (d[:12], m, a)
+            wrong.append('part %s gave different results: %s' % (name, ', '.join('%s on %s %s' % (d[:12], m, a[0])
                                                                             for d, m, a in ds)))
+        seen = [a[1] for _, _, a in ds]
+        if len(ds) > 1 and all(seen) and len(set(seen)) == 1:   # the processor the runner reported, not the settings
+            wrong.append('part %s was compared on one processor (%s) only: give each machine its true arch'
+                         % (name, seen[0]))
     return wrong
 
 
@@ -396,9 +402,10 @@ def main(argv):
             avoid, only = got['--avoid'], got['--only']
             print(json.dumps(plan(load(argv[1]), avoid, only), indent=1))
             return 0
-        if argv[:1] == ['run'] and len(argv) >= 3:
-            out = argv[argv.index('--out') + 1] if '--out' in argv else 'split-out'
-            return run(load(argv[1]), argv[2], out)
+        if argv[:1] == ['run'] and len(argv) in (3, 5):
+            if len(argv) == 5 and argv[3] != '--out':
+                raise SplitError('run takes PLAN SLOT and --out FOLDER, not %s' % ' '.join(argv[3:]))
+            return run(load(argv[1]), argv[2], argv[4] if len(argv) == 5 else 'split-out')
         if argv[:1] == ['check'] and len(argv) == 3:
             wrong = check(load(argv[1]), argv[2])
             for w in wrong:
