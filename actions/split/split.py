@@ -183,16 +183,15 @@ def plan(settings, avoid=(), only=()):
         todo = []
         for u in units:
             for i in range(u['pieces']):
-                if u['wave'] + i == w:
+                if u['wave'] + i == w and kept(u, i):       # with --only, the parts named alone are packed
                     todo.append((u, i))
         todo.sort(key=lambda x: -x[0]['minutes'] / x[0]['pieces'])
         mine = []
         for u, i in todo:
-            keep = kept(u, i)
-            m = _machine(u['machines'], order, avoid if keep else ())
+            m = _machine(u['machines'], order, avoid)
             for p in u['parts']:
                 for c in p.get('cross', []):
-                    if c in avoid and keep:
+                    if c in avoid:
                         raise SplitError('%s must be compared on %s, which is avoided: the comparison cannot be made'
                                          % (p['name'], c))
                     if not info.get(c, {}).get('arch') or not info.get(m, {}).get('arch'):
@@ -217,7 +216,14 @@ def plan(settings, avoid=(), only=()):
                     slots.append({'wave': w, 'machine': m, 'minutes': p['minutes'], 'piece': False,
                                   'parts': [dict(name=p['name'], command=p['command'], piece=1, pieces=1)],
                                   'cross': True})
-    needs = []
+    needs = []                  # the whole run's, whatever --only packs
+    for u in units:
+        for i in range(u['pieces']):
+            for p in u['parts']:
+                needs.append({'part': p['name'], 'piece': i + 1, 'pieces': u['pieces'], 'on': '',
+                              'digest': bool(p.get('cross')) and i + 1 == u['pieces']})
+                needs += [{'part': p['name'], 'piece': 1, 'pieces': 1, 'on': c, 'digest': True}
+                          for c in (p.get('cross') or []) if i + 1 == u['pieces']]
     for b in slots:
         # a slot's name is what it runs (check holds results to parts and pieces, whatever slot ran them); a long one
         # keeps its first part's name and a digest of the rest, as it names files and artifacts
@@ -233,16 +239,11 @@ def plan(settings, avoid=(), only=()):
         b['arch'] = m.get('arch', '')
         b['minutes'] = round(b['minutes'], 1)
         b['timeout'] = int(math.ceil(b['minutes'] + setup)) + 10
-        for x in b['parts']:
-            crossed = any(p.get('cross') for p in parts if p['name'] == x['name'])
-            needs.append({'part': x['name'], 'piece': x['piece'], 'pieces': x['pieces'],
-                          'on': b['machine'] if b.get('cross') else '',
-                          'digest': crossed and x['piece'] == x['pieces']})
     for b in slots:                                     # a later piece restores what the piece before saved
         x = b['parts'][0]
         if b['piece'] and x['piece'] > 1:
-            b['restore'] = next(c['slot'] for c in slots if c['piece'] and c['parts'][0]['name'] == x['name']
-                                and c['parts'][0]['piece'] == x['piece'] - 1)
+            b['restore'] = next((c['slot'] for c in slots if c['piece'] and c['parts'][0]['name'] == x['name']
+                                 and c['parts'][0]['piece'] == x['piece'] - 1), '')  # --only of it is refused below
     whole_needs = list(needs)
     if only:
         known = {x['part'] for x in needs} | {'%s:%d' % (x['part'], x['piece']) for x in needs}
@@ -252,8 +253,6 @@ def plan(settings, avoid=(), only=()):
         if later:
             raise SplitError('--only names a later piece (%s): it needs what the pieces before saved in that run; run '
                              'the part again whole' % ', '.join(later))
-        slots = [b for b in slots if any(x['name'] in want or '%s:%d' % (x['name'], x['piece']) in want
-                                         for x in b['parts'])]
     if not slots:
         raise SplitError('the plan holds no slot')
     whole = sum(p['minutes'] for p in parts) + setup
@@ -315,8 +314,8 @@ def check(plan_, folder):
     if not needs:
         return ['the plan holds nothing to check']
     sha, here = plan_.get('sha', ''), plan_.get('run', '')
-    got, wrong = {}, []         # (part, piece, pieces, on): this run's last attempt, else an earlier run's latest pass,
-    # else its latest attempt; an earlier attempt of this run fills in only for a result that its last attempt lacks
+    got, wrong = {}, []         # (part, piece, pieces, on): this run's result first, then the earlier run's; within a
+    # run, the latest attempt, so that an older attempt fills in only for a result that the latest lacks
     for path in sorted(glob.glob(os.path.join(folder, '**', 'slot-*.json'), recursive=True)):
         with open(path, encoding='utf-8') as f:
             r = json.load(f)
@@ -328,7 +327,7 @@ def check(plan_, folder):
         for name, rec in (r.get('parts') or {}).items():
             key = (name, rec.get('piece', 1), rec.get('pieces', 1), rec.get('on', ''))
             old = got.get(key)
-            mine = (rank[0], rank[1]) if rank[0] else (False, rec.get('status') == 'passed', rank[1])
+            mine = rank
             if old is None or mine > old[3] or (mine == old[3] and rec.get('status') != 'passed'):  # a tie: the failure
                 got[key] = (rec, r.get('machine'), r.get('arch'), mine)
     digests = {}
@@ -387,8 +386,14 @@ def main(argv):
         if argv == ['action']:
             return action()
         if argv[:1] == ['plan'] and len(argv) >= 2:
-            avoid = [argv[i + 1] for i, a in enumerate(argv) if a == '--avoid']
-            only = [argv[i + 1] for i, a in enumerate(argv) if a == '--only']
+            got = {'--avoid': [], '--only': []}
+            rest = argv[2:]
+            while rest:
+                if rest[0] not in got or len(rest) < 2:
+                    raise SplitError('plan takes --avoid MACHINE and --only PART, not %s' % ' '.join(rest[:2]))
+                got[rest[0]].append(rest[1])
+                rest = rest[2:]
+            avoid, only = got['--avoid'], got['--only']
             print(json.dumps(plan(load(argv[1]), avoid, only), indent=1))
             return 0
         if argv[:1] == ['run'] and len(argv) >= 3:

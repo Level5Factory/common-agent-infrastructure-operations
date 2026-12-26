@@ -284,4 +284,16 @@ def test_an_earlier_runs_latest_attempt_counts_and_the_commands_do_not_see_the_a
             json.dump({'slot': 'a', 'run': 'old', 'attempt': attempt, 'status': status, 'sha': p['sha'],
                        'parts': {'a': {'status': status, 'piece': 1, 'pieces': 1, 'on': ''}}}, f)
     p['run'] = 'new'
-    assert split.check(p, 'g') == []                          # an earlier run's pass is taken
+    assert split.check(p, 'g') == ['a failed']                # the earlier run's latest attempt counts
+    os.remove('g/slot-a-2.json')
+    assert split.check(p, 'g') == []                          # an older attempt fills in for a missing result
+
+
+def test_a_run_again_packs_the_parts_named_alone_and_the_command_line_refuses_what_it_does_not_know(capsys):
+    s = settings(dict(name='a', minutes=30), dict(name='b', minutes=20))
+    assert len(split.plan(s)['slots']) == 1                   # a and b share a slot
+    p = split.plan(s, only=['b'])
+    assert [[x['name'] for x in b['parts']] for b in p['slots']] == [['b']]
+    assert {n['part'] for n in p['needs']} == {'a', 'b'}
+    assert split.main(['plan', 'x.toml', '--only']) == 2 and split.main(['plan', 'x.toml', '--onyl', 'b']) == 2
+    assert 'plan takes --avoid MACHINE and --only PART' in capsys.readouterr().err
