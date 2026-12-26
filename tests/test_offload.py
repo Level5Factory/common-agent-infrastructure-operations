@@ -263,10 +263,11 @@ def test_the_command_s_status_stands_when_the_log_cannot_be_written_or_closed(tm
             raise OSError(28, 'No space left on device')
     monkeypatch.setattr('builtins.open', lambda path, mode='r', *a, **k: Full(real(path, mode, *a, **k))
                         if str(path).endswith('output.log') and 'w' in mode else real(path, mode, *a, **k))
-    signal.signal(signal.SIGALRM, lambda *a: pytest.fail('the copy held the step'))
+    before = signal.signal(signal.SIGALRM, lambda *a: pytest.fail('the copy held the step'))
     signal.alarm(30)
     try:
         assert offload.run('head -c 300000 /dev/zero; exit 3', grace=1.0) == 3      # more than a pipe holds
     finally:
         signal.alarm(0)
+        signal.signal(signal.SIGALRM, before)
     assert 'the log file did not keep all the output' in capsys.readouterr().err
