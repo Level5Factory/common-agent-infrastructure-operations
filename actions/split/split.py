@@ -5,8 +5,9 @@ check at the end that every slot ran and passed (docs/split.md).
         prints the plan as JSON: the slots, each with its wave, its machine and the parts it runs, and the minutes that the
         split costs beside one whole run.  --avoid moves every slot off a machine (out of free minutes, or it does not
         start) to the next that its parts accept; --only keeps the parts named, or a piece of one (to run again those
-        that did not report).  A slot's name comes from what it runs, so it does not change with --avoid; the plan also
-        holds the whole run's list of what must report ("needs"), which check holds the results to.
+        that did not report).  A slot is named for what it runs, which --avoid can change by packing parts onto one
+        machine; the plan also holds the whole run's list of what must report ("needs"), which check holds the results
+        to, whatever slot ran them.
     split.py run PLAN SLOT [--out DIR]
         runs one slot's parts in order, from the repository's root, and writes DIR/slot-<SLOT>.json with how each ended
     split.py check PLAN DIR
@@ -119,7 +120,13 @@ def _units(parts, slot):
         if u['minutes'] > slot and (len(u['parts']) > 1 or not u['resume']):
             raise SplitError('%s takes %g minutes, more than a slot (%g), and cannot carry on from a saved point: give it '
                              'resume = true, or cut it' % ('+'.join(p['name'] for p in u['parts']), u['minutes'], slot))
-        u['after'] -= {p['name'] for p in u['parts']}
+        inside = [p['name'] for p in u['parts']]
+        for k, p in enumerate(u['parts']):
+            later = set(p.get('after', [])) & set(inside[k:])
+            if later:
+                raise SplitError('%s runs after %s, which comes later in its together group: put them in that order'
+                                 % (p['name'], ', '.join(sorted(later))))
+        u['after'] -= set(inside)
     return units
 
 
@@ -316,7 +323,7 @@ def check(plan_, folder):
             key = (name, rec.get('piece', 1), rec.get('pieces', 1), rec.get('on', ''))
             old = got.get(key)
             mine = (rank[0], rank[1] if rank[0] else rec.get('status') == 'passed')
-            if old is None or mine >= old[3]:
+            if old is None or mine > old[3] or (mine == old[3] and rec.get('status') != 'passed'):  # a tie: the failure
                 got[key] = (rec, r.get('machine'), r.get('arch'), mine)
     digests = {}
     for n in needs:

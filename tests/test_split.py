@@ -115,12 +115,14 @@ def test_only_the_last_piece_of_a_part_that_resumes_is_compared_and_each_piece_f
 def test_the_check_fails_a_slot_that_is_missing_or_failed_and_takes_a_passed_rerun(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     s = settings(dict(name='a', minutes=40), dict(name='b', minutes=40))
+    monkeypatch.setenv('GITHUB_RUN_ID', '1')
     p = split.plan(s)
     p['slots'][1]['parts'][0]['command'] = 'echo "$SPLIT_PIECE/$SPLIT_PIECES" > piece; exit 3'
     assert split.run(p, 'a', 'run1/a') == 0 and split.run(p, 'b', 'run1/b') == 1
     assert open('piece').read() == '1/1\n'
     assert split.check(p, 'run1') == ['b failed']
     assert split.check(p, 'run1/a') == ['b did not report: it was cancelled, never started or lost']
+    monkeypatch.setenv('GITHUB_RUN_ID', '2')
     again = split.plan(s, only=['b'])                       # a run of b alone: it holds the whole run's needs
     assert again['partial'] and [b['slot'] for b in again['slots']] == ['b'] and again['needs'] == p['needs']
     again['slots'][0]['parts'][0]['command'] = 'true'
@@ -148,6 +150,8 @@ def test_the_example_workflow_checks_every_slot_even_when_one_fails():
     assert 'runs-on: ${{ matrix.runs_on }}' in s and 'fail-fast: false' in s and "waves: '2'" in s
     assert 'timeout-minutes: ${{ matrix.timeout }}' in s and 'overwrite: true' in s
     assert s.count('split-state-') >= 3 and 'run-id: ${{ inputs.earlier }}' in s and 'SPLIT_CONTROL' in s
+    assert s.count('include-hidden-files: true') == 2 and 'gathered-${{ github.run_id }}-${{ github.run_attempt }}' in check
+    assert 'pattern: split-*\n' not in s and 'pattern: split-slot-*' in check
 
 
 def test_the_action_plans_writes_the_waves_and_refuses_more_waves_than_the_workflow_runs(tmp_path, monkeypatch):
@@ -243,3 +247,14 @@ def test_more_settings_that_do_not_hold_are_refused_in_words():
         split.plan(bare)
     with pytest.raises(split.SplitError, match='cannot run again alone'):
         split.plan(settings(dict(name='a', minutes=5, together='g', cross=['arm']), dict(name='b', minutes=5, together='g')))
+
+
+def test_a_failure_wins_a_tie_and_a_together_group_keeps_its_order(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    p = split.plan(settings(dict(name='a', minutes=5)))
+    assert split.run(p, 'a', 'z-old') == 0                  # sorts after the failure, and a tie of ranks
+    p['slots'][0]['parts'][0]['command'] = 'exit 1'
+    assert split.run(p, 'a', 'a-new') == 1
+    assert split.check(p, '.') == ['a failed']
+    with pytest.raises(split.SplitError, match='comes later in its together group'):
+        split.plan(settings(dict(name='x', minutes=5, together='g', after=['y']), dict(name='y', minutes=5, together='g')))

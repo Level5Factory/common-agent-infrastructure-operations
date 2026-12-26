@@ -88,6 +88,7 @@ jobs:
           path: split-state-out/
           if-no-files-found: ignore
           overwrite: true
+          include-hidden-files: true      # a checkpoint in a dotfile is part of what the piece saved
 
   wave1:
     needs: [plan, wave0]
@@ -128,25 +129,31 @@ jobs:
           path: split-state-out/
           if-no-files-found: ignore
           overwrite: true
+          include-hidden-files: true      # a checkpoint in a dotfile is part of what the piece saved
 
   check:
     needs: [plan, wave0, wave1]
     if: always()
     runs-on: ${{ vars.SPLIT_CONTROL || 'ubuntu-latest' }}
     steps:
+      # a machine of your own keeps its folders between runs: the check reads a folder of this run and attempt alone
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          pattern: split-*
-          path: gathered
+          name: split-plan-${{ github.run_id }}
+          path: gathered-${{ github.run_id }}-${{ github.run_attempt }}/split-plan-${{ github.run_id }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: split-slot-*
+          path: gathered-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         if: inputs.earlier != ''
         with:
           pattern: split-slot-*
-          path: gathered/earlier
+          path: gathered-${{ github.run_id }}-${{ github.run_attempt }}/earlier
           run-id: ${{ inputs.earlier }}
           github-token: ${{ github.token }}
       - uses: Level5Factory/common-agent-infrastructure-operations/actions/split@COMMIT
         with:
           do: check
-          plan: gathered/split-plan-${{ github.run_id }}/plan.json
-          gathered: gathered
+          plan: gathered-${{ github.run_id }}-${{ github.run_attempt }}/split-plan-${{ github.run_id }}/plan.json
+          gathered: gathered-${{ github.run_id }}-${{ github.run_attempt }}
