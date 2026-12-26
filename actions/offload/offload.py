@@ -66,8 +66,8 @@ def run(command, grace=GRACE):
             log.close()
         except OSError as e:
             failed.setdefault('the log file', e)
-    for name, e in failed.items():
-        print('offload: %s did not keep all the output: %s' % (name, e), file=sys.stderr)
+    for name, error in failed.items():
+        print('offload: %s did not keep all the output: %s' % (name, error), file=sys.stderr)
     return status
 
 
