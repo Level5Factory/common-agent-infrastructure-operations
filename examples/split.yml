@@ -1,8 +1,9 @@
 # Runs a long build or test run as slots of 50 minutes or less (docs/split.md): one job plans the slots from
 # split.toml, each wave of slots runs side by side, each slot on the machine that the plan gave it, and a last job checks
 # that every part of the run reported and passed. Started by hand or by an agent (`workflow_dispatch`); nothing starts it
-# by itself. Copy it into .github/workflows/, put the commit of this repository that you use in place of COMMIT, and add
-# a job for each further wave that your plan has, up to three (this one runs two, and says so to the plan with `waves`).
+# by itself. Copy it into .github/workflows/ and put the commit of this repository that you use in place of COMMIT. It
+# runs two waves; for a third, copy the wave1 job as wave2 (needs: [plan, wave1]), add wave2 to the plan job's outputs
+# and to the check job's needs, and set waves to '3'.
 # The plan, check and empty-wave jobs run on the repository variable SPLIT_CONTROL, or on ubuntu-latest without it: set
 # it to a machine of your own where GitHub's hosted minutes may run out.
 name: Split run
@@ -17,7 +18,7 @@ on:
         description: The parts to run again (a part, or part:piece), separated by spaces, after a run where they did not report (empty for all)
         default: ''
       earlier:
-        description: With only, the id of the run whose results count beside this run's (its other parts)
+        description: With only, the id of one run of the same commit whose results count beside this run's
         default: ''
 
 permissions:
@@ -64,14 +65,12 @@ jobs:
         if: matrix.slot != 'none'
         with:
           name: split-plan-${{ github.run_id }}
-      # what the pieces of earlier waves saved, for a part that carries on from a saved point ($SPLIT_STATE)
+      # a later piece of a part that carries on from a saved point: what the piece before it saved ($SPLIT_STATE)
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        if: matrix.slot != 'none'
-        continue-on-error: true
+        if: matrix.slot != 'none' && matrix.restore != ''
         with:
-          pattern: split-state-*-${{ github.run_id }}-*
+          name: split-state-${{ matrix.restore }}-${{ github.run_id }}
           path: split-state
-          merge-multiple: true
       - uses: Level5Factory/common-agent-infrastructure-operations/actions/split@COMMIT
         if: matrix.slot != 'none'
         with:
@@ -85,9 +84,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && matrix.slot != 'none'
         with:
-          name: split-state-${{ matrix.slot }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: split-state/
+          name: split-state-${{ matrix.slot }}-${{ github.run_id }}
+          path: split-state-out/
           if-no-files-found: ignore
+          overwrite: true
 
   wave1:
     needs: [plan, wave0]
@@ -105,14 +105,12 @@ jobs:
         if: matrix.slot != 'none'
         with:
           name: split-plan-${{ github.run_id }}
-      # what the pieces of earlier waves saved, for a part that carries on from a saved point ($SPLIT_STATE)
+      # a later piece of a part that carries on from a saved point: what the piece before it saved ($SPLIT_STATE)
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        if: matrix.slot != 'none'
-        continue-on-error: true
+        if: matrix.slot != 'none' && matrix.restore != ''
         with:
-          pattern: split-state-*-${{ github.run_id }}-*
+          name: split-state-${{ matrix.restore }}-${{ github.run_id }}
           path: split-state
-          merge-multiple: true
       - uses: Level5Factory/common-agent-infrastructure-operations/actions/split@COMMIT
         if: matrix.slot != 'none'
         with:
@@ -126,9 +124,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && matrix.slot != 'none'
         with:
-          name: split-state-${{ matrix.slot }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: split-state/
+          name: split-state-${{ matrix.slot }}-${{ github.run_id }}
+          path: split-state-out/
           if-no-files-found: ignore
+          overwrite: true
 
   check:
     needs: [plan, wave0, wave1]

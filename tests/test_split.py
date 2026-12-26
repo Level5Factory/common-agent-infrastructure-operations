@@ -176,3 +176,70 @@ def test_settings_that_do_not_hold_are_refused_in_words():
             split.plan(dict(MACHINES, part=[part]))
     with pytest.raises(split.SplitError, match='above 0'):
         split.plan(settings(dict(name='a', minutes=5, resume=True), slot_minutes=0))
+
+
+def test_the_guide_s_settings_plan_within_the_example_s_two_waves():
+    import re
+    import tomllib
+    text = open(ROOT + '/docs/split.md').read()
+    toml = re.search(r'```toml\n(.*?)```', text, re.S).group(1)
+    p = split.plan(tomllib.loads(toml))
+    assert p['waves'] <= 2 and [b['slot'] for b in p['slots'] if b['piece']] == ['long-fuzz-1of2', 'long-fuzz-2of2']
+    assert [b['restore'] for b in p['slots'] if b['piece']] == ['', 'long-fuzz-1of2']
+
+
+def test_a_long_slot_name_is_kept_short_and_a_later_piece_is_not_run_alone():
+    p = split.plan(settings(*[dict(name='part-number-%02d' % i, minutes=1) for i in range(40)]))
+    assert len(p['slots']) == 1 and len(p['slots'][0]['slot']) <= 60
+    assert p['slots'][0]['slot'].startswith('part-number-')
+    s = settings(dict(name='fuzz', minutes=90, resume=True))
+    assert [b['slot'] for b in split.plan(s, only=['fuzz:1'])['slots']] == ['fuzz-1of2']
+    with pytest.raises(split.SplitError, match='later piece'):
+        split.plan(s, only=['fuzz:2'])
+
+
+def test_results_of_another_commit_do_not_count_and_this_run_s_result_comes_first(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    s = settings(dict(name='a', minutes=40), dict(name='b', minutes=40))
+    monkeypatch.setenv('GITHUB_SHA', 'aaa111')
+    monkeypatch.setenv('GITHUB_RUN_ID', '1')
+    first = split.plan(s)
+    assert split.run(first, 'a', 'gathered/one') == 0 and split.run(first, 'b', 'gathered/one') == 0
+    monkeypatch.setenv('GITHUB_RUN_ID', '2')
+    again = split.plan(s, only=['a'])
+    again['slots'][0]['parts'][0]['command'] = 'exit 1'
+    assert split.run(again, 'a', 'gathered/two') == 1
+    assert split.check(again, 'gathered') == ['a failed']                  # the older pass does not hide it
+    monkeypatch.setenv('GITHUB_SHA', 'bbb222')
+    other = split.plan(s)
+    assert split.check(other, 'gathered/one')[0].startswith('slot a of run 1 is of another commit (aaa111)')
+
+
+def test_a_result_of_another_cut_does_not_count_and_a_digest_left_from_before_is_not_read(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    two = split.plan(settings(dict(name='fuzz', minutes=90, resume=True)))
+    for b in two['slots']:
+        assert split.run(two, b['slot'], 'out') == 0
+    three = split.plan(settings(dict(name='fuzz', minutes=140, resume=True)))
+    assert split.check(three, 'out')[0] == 'fuzz piece 1 of 3 did not report: it was ' \
+        'cancelled, never started or lost'
+    p = split.plan(settings(dict(name='exact', minutes=10, cross=['arm'])))
+    p['slots'][0]['parts'][0]['command'] = 'echo abc > "$SPLIT_DIGEST"'
+    assert split.run(p, p['slots'][0]['slot'], 'o') == 0
+    p['slots'][0]['parts'][0]['command'] = 'true'
+    assert split.run(p, p['slots'][0]['slot'], 'o') == 0
+    assert 'exact gave no digest ($SPLIT_DIGEST), and its result must be compared' in split.check(p, 'o')
+
+
+def test_more_settings_that_do_not_hold_are_refused_in_words():
+    cases = ((dict(name='none', minutes=5, command='true'), 'may not be named none'),
+             (dict(name='a', minutes='5', command='true'), 'not as a number'),
+             (dict(name='a', minutes=5, command='true', after='build'), 'not as a list'))
+    for part, words in cases:
+        with pytest.raises(split.SplitError, match=words):
+            split.plan(dict(MACHINES, part=[part]))
+    bare = {'machines': ['x', 'y'], 'part': [dict(name='a', minutes=5, command='true', cross=['y'])]}
+    with pytest.raises(split.SplitError, match='give both x and y their arch'):
+        split.plan(bare)
+    with pytest.raises(split.SplitError, match='cannot run again alone'):
+        split.plan(settings(dict(name='a', minutes=5, together='g', cross=['arm']), dict(name='b', minutes=5, together='g')))

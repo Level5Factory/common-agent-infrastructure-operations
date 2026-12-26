@@ -40,7 +40,9 @@ folder $SPLIT_STATE, which the workflow carries from one wave to the next.
 As an action (actions/split/action.yml) it takes its inputs from the environment.  The standard library only (tomllib
 from Python 3.11)."""
 import glob
+import hashlib
 import json
+import shutil
 import math
 import os
 import re
@@ -70,8 +72,15 @@ def _units(parts, slot):
     for p in parts:
         if not isinstance(p.get('name'), str) or not NAME.fullmatch(p['name']):
             raise SplitError('a part needs a name of letters, digits, _ and -: %r' % (p.get('name'),))
+        if p['name'] == 'none':
+            raise SplitError('a part may not be named none: the workflow keeps that name for a wave with no slot')
         if not isinstance(p.get('command'), str) or not p['command'].strip():
             raise SplitError('%s has no command' % p['name'])
+        if isinstance(p.get('minutes', 0), bool) or not isinstance(p.get('minutes', 0), (int, float)):
+            raise SplitError('%s gives its minutes as %r, not as a number' % (p['name'], p.get('minutes')))
+        for key in ('after', 'machines', 'cross'):
+            if not isinstance(p.get(key, []), list):
+                raise SplitError('%s gives %s as %r, not as a list' % (p['name'], key, p.get(key)))
         if p.get('resume') and p.get('cross'):
             raise SplitError('%s carries on from a saved point and runs again on another machine: each machine would need '
                              'its own saved points; give it one or the other' % p['name'])
@@ -103,6 +112,9 @@ def _units(parts, slot):
             if not u['machines']:
                 raise SplitError('the parts of %s accept no machine in common' % (g or p['name']))
         u['resume'] = u['resume'] or bool(p.get('resume'))
+        if g and p.get('cross'):
+            raise SplitError('%s runs with %s, whose timings are compared in one slot: it cannot run again alone '
+                             'elsewhere; give cross to a part of its own' % (p['name'], g))
     for u in units:
         if u['minutes'] > slot and (len(u['parts']) > 1 or not u['resume']):
             raise SplitError('%s takes %g minutes, more than a slot (%g), and cannot carry on from a saved point: give it '
@@ -171,7 +183,10 @@ def plan(settings, avoid=(), only=()):
                     if c in avoid:
                         raise SplitError('%s must be compared on %s, which is avoided: the comparison cannot be made'
                                          % (p['name'], c))
-                    if c == m or info.get(c, {}).get('arch', c) == info.get(m, {}).get('arch', m):
+                    if not info.get(c, {}).get('arch') or not info.get(m, {}).get('arch'):
+                        raise SplitError('%s is compared on %s: give both %s and %s their arch, so that the plan '
+                                         'knows they are other processors' % (p['name'], c, m, c))
+                    if c == m or info[c]['arch'] == info[m]['arch']:
                         raise SplitError('%s runs on %s and again on %s, one processor: the comparison proves nothing'
                                          % (p['name'], m, c))
             share = u['minutes'] / u['pieces']
@@ -187,14 +202,20 @@ def plan(settings, avoid=(), only=()):
         for u, i in todo:                                   # the runs again on other machines, for a digest to compare
             for p in u['parts']:
                 for m in p.get('cross', []):
-                    slots.append({'wave': w, 'machine': m, 'minutes': u['minutes'], 'piece': False,
+                    slots.append({'wave': w, 'machine': m, 'minutes': p['minutes'], 'piece': False,
                                   'parts': [dict(name=p['name'], command=p['command'], piece=1, pieces=1)],
                                   'cross': True})
     needs = []
     for b in slots:
-        # a slot's name is what it runs: the same with or without --avoid, so that --only and check find it again
-        b['slot'] = '.'.join('%s%s' % (x['name'], '-%dof%d' % (x['piece'], x['pieces']) if x['pieces'] > 1 else '')
-                             for x in b['parts']) + ('-on-%s' % b['machine'] if b.get('cross') else '')
+        # a slot's name is what it runs (check holds results to parts and pieces, whatever slot ran them); a long one
+        # keeps its first part's name and a digest of the rest, as it names files and artifacts
+        name = '.'.join('%s%s' % (x['name'], '-%dof%d' % (x['piece'], x['pieces']) if x['pieces'] > 1 else '')
+                        for x in b['parts']) + ('-on-%s' % b['machine'] if b.get('cross') else '')
+        if len(name) > 60:
+            name = '%s-and-%d-more-%s' % (b['parts'][0]['name'][:30], len(b['parts']) - 1,
+                                          hashlib.sha256(name.encode()).hexdigest()[:10])
+        b['slot'] = name
+        b['restore'] = ''
         m = info.get(b['machine'], {})
         b['runs_on'] = m.get('runs_on', b['machine'])
         b['arch'] = m.get('arch', '')
@@ -205,12 +226,21 @@ def plan(settings, avoid=(), only=()):
             needs.append({'part': x['name'], 'piece': x['piece'], 'pieces': x['pieces'],
                           'on': b['machine'] if b.get('cross') else '',
                           'digest': crossed and x['piece'] == x['pieces']})
+    for b in slots:                                     # a later piece restores what the piece before saved
+        x = b['parts'][0]
+        if b['piece'] and x['piece'] > 1:
+            b['restore'] = next(c['slot'] for c in slots if c['piece'] and c['parts'][0]['name'] == x['name']
+                                and c['parts'][0]['piece'] == x['piece'] - 1)
     whole_needs = list(needs)
     if only:
         want = set(only)
         known = {x['part'] for x in needs} | {'%s:%d' % (x['part'], x['piece']) for x in needs}
         if not want <= known:
             raise SplitError('--only names what the plan has not: %s' % ', '.join(sorted(want - known)))
+        later = sorted(w for w in want if ':' in w and int(w.split(':')[1]) > 1)
+        if later:
+            raise SplitError('--only names a later piece (%s): it needs what the pieces before saved in that run; run '
+                             'the part again whole' % ', '.join(later))
         slots = [b for b in slots if any(x['name'] in want or '%s:%d' % (x['name'], x['piece']) in want
                                          for x in b['parts'])]
     if not slots:
@@ -218,7 +248,8 @@ def plan(settings, avoid=(), only=()):
     whole = sum(p['minutes'] for p in parts) + setup
     split = sum(b['minutes'] + setup for b in slots)
     return {'slot_minutes': slot, 'waves': max([b['wave'] for b in slots], default=-1) + 1, 'slots': slots,
-            'needs': whole_needs, 'partial': bool(only),
+            'needs': whole_needs, 'partial': bool(only), 'sha': os.environ.get('GITHUB_SHA', ''),
+            'run': os.environ.get('GITHUB_RUN_ID', ''),
             'minutes': {'whole': round(whole, 1), 'split': round(split, 1), 'longest_wait': round(
                 sum(max([b['minutes'] for b in slots if b['wave'] == w], default=0) + setup
                     for w in {b['wave'] for b in slots}), 1)}}
@@ -231,11 +262,14 @@ def run(plan_, slot, out='split-out'):
         raise SplitError('the plan has no slot %s' % slot)
     os.makedirs(out, exist_ok=True)
     got = {'slot': slot, 'machine': b['machine'], 'arch': os.environ.get('SPLIT_ARCH', b.get('arch', '')),
-           'status': 'passed', 'parts': {}}
+           'status': 'passed', 'parts': {}, 'sha': os.environ.get('GITHUB_SHA', ''),
+           'run': os.environ.get('GITHUB_RUN_ID', ''), 'attempt': int(os.environ.get('GITHUB_RUN_ATTEMPT') or 0)}
     for p in b['parts']:
         digest = os.path.abspath(os.path.join(out, 'digest-%s-%s' % (_file(slot), p['name'])))
         state = os.path.abspath(os.path.join(os.environ.get('SPLIT_STATE_ROOT') or 'split-state', p['name']))
         os.makedirs(state, exist_ok=True)
+        if os.path.exists(digest):
+            os.remove(digest)                            # a digest of an earlier run here is no digest of this one
         env = dict(os.environ, SPLIT_PIECE=str(p['piece']), SPLIT_PIECES=str(p['pieces']), SPLIT_DIGEST=digest,
                    SPLIT_STATE=state)
         code = subprocess.call(['bash', '-eo', 'pipefail', '-c', p['command']], env=env)
@@ -245,6 +279,10 @@ def run(plan_, slot, out='split-out'):
             with open(digest, encoding='utf-8') as f:
                 rec['digest'] = f.read().strip()
         got['parts'][p['name']] = rec
+        if b.get('piece'):                               # what this piece saved, alone, for the next piece's slot
+            keep = os.path.join(os.environ.get('SPLIT_STATE_OUT') or 'split-state-out', p['name'])
+            shutil.rmtree(keep, ignore_errors=True)
+            shutil.copytree(state, keep)
         if code:
             got['status'] = 'failed'
             break
@@ -264,24 +302,31 @@ def check(plan_, folder):
     needs = plan_.get('needs') or []
     if not needs:
         return ['the plan holds nothing to check']
-    got = {}                                            # (part, piece, on): the passed result, else the last one
+    sha, here = plan_.get('sha', ''), plan_.get('run', '')
+    got, wrong = {}, []         # (part, piece, pieces, on): this run's last attempt first, then an earlier run's pass
     for path in sorted(glob.glob(os.path.join(folder, '**', 'slot-*.json'), recursive=True)):
         with open(path, encoding='utf-8') as f:
             r = json.load(f)
+        if sha and r.get('sha') != sha:
+            wrong.append('slot %s of run %s is of another commit (%s), and does not count' % (
+                r.get('slot'), r.get('run') or '?', (r.get('sha') or '?')[:12]))
+            continue
+        rank = (r.get('run', '') == here, r.get('attempt', 0))
         for name, rec in (r.get('parts') or {}).items():
-            key = (name, rec.get('piece', 1), rec.get('on', ''))
+            key = (name, rec.get('piece', 1), rec.get('pieces', 1), rec.get('on', ''))
             old = got.get(key)
-            if old is None or old[0].get('status') != 'passed':
-                got[key] = (rec, r.get('machine'), r.get('arch'))
-    wrong, digests = [], {}
+            mine = (rank[0], rank[1] if rank[0] else rec.get('status') == 'passed')
+            if old is None or mine >= old[3]:
+                got[key] = (rec, r.get('machine'), r.get('arch'), mine)
+    digests = {}
     for n in needs:
         where = '%s%s%s' % (n['part'], ' piece %d of %d' % (n['piece'], n['pieces']) if n['pieces'] > 1 else '',
                             ' on %s' % n['on'] if n['on'] else '')
-        hit = got.get((n['part'], n['piece'], n['on']))
+        hit = got.get((n['part'], n['piece'], n['pieces'], n['on']))
         if hit is None:
             wrong.append('%s did not report: it was cancelled, never started or lost' % where)
             continue
-        rec, machine, arch = hit
+        rec, machine, arch, _ = hit
         if rec.get('status') != 'passed':
             wrong.append('%s failed' % where)
         elif n['digest']:
