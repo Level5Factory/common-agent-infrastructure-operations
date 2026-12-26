@@ -33,7 +33,9 @@ def run(command, grace=GRACE):
     a process the command leaves running in the background, which keeps the pipe open, cannot hold the step: once bash
     has ended, its output is copied for `grace` seconds more, and the step ends with bash's status."""
     os.makedirs(OUT, exist_ok=True)
-    with open(LOG, 'wb') as log:
+    log = open(LOG, 'wb', buffering=0)  # unbuffered: a full disk fails at the write, and nothing waits for the close
+    lock, failed = threading.Lock(), {}
+    try:
         p = subprocess.Popen(['bash', '-eo', 'pipefail', '-c', command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
         done = threading.Event()
@@ -48,18 +50,33 @@ def run(command, grace=GRACE):
                 with lock:
                     if done.is_set():
                         return
-                    log.write(chunk)
-                    log.flush()
-                    sys.stdout.buffer.write(chunk)
-                    sys.stdout.flush()
-        lock = threading.Lock()
+                    for name, out in (('the log file', log), ('standard output', sys.stdout.buffer)):
+                        try:                     # a full disk or a closed stream: the pipe is still drained,
+                            _put(out, chunk)     # so the command never blocks on its output
+                        except (OSError, ValueError) as e:
+                            failed.setdefault(name, e)   # the first error of each, not one a chunk
         t = threading.Thread(target=copy, daemon=True)
         t.start()
         status = p.wait()
         t.join(grace)
         with lock:
             done.set()
-        return status
+    finally:
+        try:
+            log.close()
+        except OSError as e:
+            failed.setdefault('the log file', e)
+    for name, error in failed.items():
+        print('offload: %s did not keep all the output: %s' % (name, error), file=sys.stderr)
+    return status
+
+
+def _put(out, data):
+    view = memoryview(data)
+    while view:                         # an unbuffered file may take part of it
+        n = out.write(view)
+        view = view[n if n is not None else len(view):]
+    out.flush()
 
 
 def tail(count, env=os.environ):
@@ -73,6 +90,8 @@ def tail(count, env=os.environ):
         return ['(no output was kept)']
     if start:
         data = data.partition('\n')[2]          # the first line read may start inside a secret: it is left out
+        if not data:
+            return ['(the last line is too long to show)']
     # the whole text first, so that a value of several lines (a key, a JSON credential) is taken out whole; then each of
     # its lines alone, for output that shows only a part of it
     values = [v for k, v in env.items() if SECRET.search(k) and len(v) >= 6]
@@ -127,6 +146,18 @@ def settings(env):
 
 def main(argv, env=os.environ):
     got = settings(env)
+    shown_none = settings(dict(env, SHOW='0'))
+    if isinstance(got, str) and argv == ['tell'] and not isinstance(shown_none, str):
+        # only SHOW is wrong: the comment still goes, with no lines, so that whoever waits for it hears
+        print(got, file=sys.stderr)
+        number = shown_none[0]
+        if not number:
+            print('TELL names no issue or pull request', file=sys.stderr)
+            return 2
+        if number:
+            text = report(env.get('RESULT', ''), env.get('RUN', ''), 0, env) + ' (SHOW was no number of lines.)'
+            print(tell(number, text, env))
+            return 0
     if isinstance(got, str):
         print(got, file=sys.stderr)
         return 2
