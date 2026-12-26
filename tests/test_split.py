@@ -301,17 +301,22 @@ def test_a_run_again_packs_the_parts_named_alone_and_the_command_line_refuses_wh
     assert 'plan takes --avoid MACHINE and --only PART' in capsys.readouterr().err
 
 
-def test_a_comparison_on_one_processor_fails_and_a_link_in_the_state_is_kept(tmp_path, monkeypatch):
+def test_a_comparison_on_one_processor_fails_whatever_the_system_calls_it(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     s = settings(dict(name='a', minutes=5, cross=['arm']))
     s['machines'] = ['fast', 'arm']
     s['machine'] = {'fast': {'arch': 'x64'}, 'arm': {'arch': 'arm64'}}
     p = split.plan(s)
-    for b in p['slots']:
+    for b, cpu in zip(p['slots'], ['x86_64', 'AMD64']):      # Linux and Windows names of one family
         b['parts'][0]['command'] = 'echo same > "$SPLIT_DIGEST"'
+        monkeypatch.setattr(split.platform, 'machine', lambda cpu=cpu: cpu)
         assert split.run(p, b['slot'], 'out') == 0
-    assert split.check(p, 'out') == ['part a was compared on one processor (%s) only: give each machine its true '
-                                     'arch' % __import__('platform').machine()]
+    assert split.check(p, 'out') == ['part a was compared on one processor (x86_64) only: give each machine its true '
+                                     'arch']
+
+
+def test_a_link_in_the_state_is_kept_and_run_refuses_what_it_does_not_know(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     q = split.plan(settings(dict(name='f', minutes=90, resume=True)))
     q['slots'][0]['parts'][0]['command'] = 'ln -s /nowhere "$SPLIT_STATE/link"'
     assert split.run(q, q['slots'][0]['slot'], 'out') == 0

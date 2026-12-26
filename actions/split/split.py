@@ -274,7 +274,7 @@ def run(plan_, slot, out='split-out'):
         raise SplitError('the plan has no slot %s' % slot)
     os.makedirs(out, exist_ok=True)
     got = {'slot': slot, 'machine': b['machine'], 'arch': os.environ.get('SPLIT_ARCH', b.get('arch', '')),
-           'processor': platform.machine(),
+           'processor': _family(platform.machine()),
            'status': 'passed', 'parts': {}, 'sha': os.environ.get('GITHUB_SHA', ''),
            'run': os.environ.get('GITHUB_RUN_ID', ''), 'attempt': int(os.environ.get('GITHUB_RUN_ATTEMPT') or 0)}
     for p in b['parts']:
@@ -303,6 +303,12 @@ def run(plan_, slot, out='split-out'):
     with open(os.path.join(out, 'slot-%s.json' % _file(slot)), 'w', encoding='utf-8') as f:
         json.dump(got, f, indent=1)
     return 0 if got['status'] == 'passed' else 1
+
+
+def _family(name):
+    """One name for a processor family, whatever the system calls it (x86_64 and AMD64, aarch64 and arm64)."""
+    n = name.lower()
+    return {'amd64': 'x86_64', 'x64': 'x86_64', 'arm64': 'aarch64'}.get(n, n)
 
 
 def _file(name):
@@ -352,8 +358,8 @@ def check(plan_, folder):
         if len({d for d, _, _ in ds}) > 1:
             wrong.append('part %s gave different results: %s' % (name, ', '.join('%s on %s %s' % (d[:12], m, a[0])
                                                                             for d, m, a in ds)))
-        seen = [a[1] for _, _, a in ds]
-        if len(ds) > 1 and all(seen) and len(set(seen)) == 1:   # the processor the runner reported, not the settings
+        seen = [_family(a[1]) for _, _, a in ds if a[1]]
+        if len(ds) > 1 and len(seen) == len(ds) and len(set(seen)) == 1:   # the processor the runner reported, not the settings
             wrong.append('part %s was compared on one processor (%s) only: give each machine its true arch'
                          % (name, seen[0]))
     return wrong

@@ -69,7 +69,10 @@ def run(command, grace=GRACE):
         except OSError as e:
             failed.setdefault('the log file', e)
     for name, error in failed.items():
-        print('offload: %s did not keep all the output: %s' % (name, error), file=sys.stderr)
+        try:                            # standard error may be the stream that failed
+            print('offload: %s did not keep all the output: %s' % (name, error), file=sys.stderr)
+        except (OSError, ValueError):
+            sys.stderr = open(os.devnull, 'w')
     return status
 
 
