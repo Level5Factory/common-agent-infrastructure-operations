@@ -17,13 +17,16 @@ inputs:
     description: Machines to keep off, separated by spaces, for plan (out of free minutes, or they do not start).
     default: ''
   only:
-    description: The slots to keep, separated by spaces, for plan (to run again those that did not report).
+    description: The parts to keep (a part, or part:piece), separated by spaces, for plan (to run again those that did not report).
     default: ''
+  control:
+    description: The machine label for a wave with no slot, for plan.
+    default: ubuntu-latest
   gathered:
     description: The folder that holds every slot's artifact, for check.
     default: gathered
   waves:
-    description: How many waves the workflow has a job for; plan refuses a plan with more.
+    description: How many waves the workflow has a job for, at most three; plan refuses a plan with more.
     default: '2'
 outputs:
   wave0:
@@ -49,5 +52,6 @@ runs:
         ONLY: ${{ inputs.only }}
         GATHERED: ${{ inputs.gathered }}
         WAVES: ${{ inputs.waves }}
+        CONTROL: ${{ inputs.control }}
         SCRIPT: ${{ github.action_path }}/split.py
       run: python3 "$SCRIPT" action

@@ -1,4 +1,4 @@
-"""tools/split.py: a long run cut into slots of 50 minutes or less, each on its own machine, checked at the end."""
+"""actions/split/split.py: a long run cut into slots of 50 minutes or less, each on its own machine, checked at the end."""
 import json
 import os
 import sys
@@ -58,7 +58,13 @@ def test_each_slot_takes_its_own_machine_and_moves_off_one_that_is_avoided():
     assert [b['machine'] for b in split.plan(s)['slots']] == ['fast', 'hosted']
     moved = split.plan(s, avoid=['fast', 'hosted'])
     assert [b['machine'] for b in moved['slots']] == ['arm', 'arm'] and moved['slots'][0]['runs_on'] == 'ubuntu-24.04-arm'
-    assert [b['slot'] for b in split.plan(s, only=['02'])['slots']] == ['02']
+    assert [b['slot'] for b in split.plan(s)['slots']] == [b['slot'] for b in moved['slots']] == ['a', 'b']
+    assert [b['slot'] for b in split.plan(s, only=['b'])['slots']] == ['b']
+    for typo in (['02'], ['c'], ['b:2']):                      # a part, or a piece, the plan has not: refused
+        with pytest.raises(split.SplitError, match='--only names what the plan has not'):
+            split.plan(s, only=typo)
+    with pytest.raises(split.SplitError, match='machines does not list'):
+        split.plan(s, avoid=['hostd'])
     with pytest.raises(split.SplitError, match='no machine'):
         split.plan(settings(dict(name='a', minutes=1, machines=['hosted'])), avoid=['hosted'])
 
@@ -76,17 +82,52 @@ def test_a_part_run_again_on_another_processor_must_give_the_same_digest(tmp_pat
     assert any('different results' in w for w in split.check(p, 'out'))
 
 
+def test_a_comparison_that_cannot_be_made_is_refused_or_fails(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    s = settings(dict(name='exact', minutes=10, cross=['arm']))
+    with pytest.raises(split.SplitError, match='avoided: the comparison cannot be made'):
+        split.plan(s, avoid=['arm'])
+    with pytest.raises(split.SplitError, match='one processor'):
+        split.plan(s, avoid=['fast', 'hosted'])              # the part itself moved onto the cross machine
+    with pytest.raises(split.SplitError, match='one processor'):
+        split.plan(settings(dict(name='exact', minutes=10, cross=['hosted'])))      # x64 beside x64
+    with pytest.raises(split.SplitError, match='one or the other'):
+        split.plan(settings(dict(name='long', minutes=80, resume=True, cross=['arm'])))
+    p = split.plan(s)                                       # no digest written: nothing was compared, and that fails
+    for b in p['slots']:
+        assert split.run(p, b['slot'], 'out') == 0
+    assert split.check(p, 'out') == ['exact gave no digest ($SPLIT_DIGEST), and its result must be compared',
+                                     'exact on arm gave no digest ($SPLIT_DIGEST), and its result must be compared']
+
+
+def test_only_the_last_piece_of_a_part_that_resumes_is_compared_and_each_piece_finds_its_state(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    p = split.plan(settings(dict(name='fuzz', minutes=120, resume=True)))
+    assert [b['slot'] for b in p['slots']] == ['fuzz-1of3', 'fuzz-2of3', 'fuzz-3of3']
+    assert [n['digest'] for n in p['needs']] == [False, False, False]
+    for b in p['slots']:                                    # each piece adds a line to what the piece before saved
+        b['parts'][0]['command'] = 'echo "$SPLIT_PIECE" >> "$SPLIT_STATE/done"'
+        assert split.run(p, b['slot'], 'out') == 0
+    assert open('split-state/fuzz/done').read() == '1\n2\n3\n'
+    assert split.check(p, 'out') == []
+
+
 def test_the_check_fails_a_slot_that_is_missing_or_failed_and_takes_a_passed_rerun(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    p = split.plan(settings(dict(name='a', minutes=40), dict(name='b', minutes=40)))
+    s = settings(dict(name='a', minutes=40), dict(name='b', minutes=40))
+    p = split.plan(s)
     p['slots'][1]['parts'][0]['command'] = 'echo "$SPLIT_PIECE/$SPLIT_PIECES" > piece; exit 3'
-    assert split.run(p, '01', 'run1/a') == 0 and split.run(p, '02', 'run1/b') == 1
+    assert split.run(p, 'a', 'run1/a') == 0 and split.run(p, 'b', 'run1/b') == 1
     assert open('piece').read() == '1/1\n'
-    assert split.check(p, 'run1') == ['slot 02 (fast) failed', 'part b did not pass in slot 02']
-    assert split.check(p, 'run1/a') == ['slot 02 (fast) did not report: it was cancelled, never started or lost']
-    p['slots'][1]['parts'][0]['command'] = 'true'
-    assert split.run(p, '02', 'run2') == 0                  # run again on its own, its artifact gathered beside the first
-    assert split.check(p, '.') == []
+    assert split.check(p, 'run1') == ['b failed']
+    assert split.check(p, 'run1/a') == ['b did not report: it was cancelled, never started or lost']
+    again = split.plan(s, only=['b'])                       # a run of b alone: it holds the whole run's needs
+    assert again['partial'] and [b['slot'] for b in again['slots']] == ['b'] and again['needs'] == p['needs']
+    again['slots'][0]['parts'][0]['command'] = 'true'
+    assert split.run(again, 'b', 'run2') == 0
+    assert split.check(again, 'run2') == ['a did not report: it was cancelled, never started or lost']
+    assert split.check(again, '.') == []                    # with the earlier run's results gathered beside it
+    assert split.check({'slots': [], 'needs': []}, '.') == ['the plan holds nothing to check']
 
 
 def test_the_command_line_plans_runs_and_checks(tmp_path, monkeypatch, capsys):
@@ -94,8 +135,8 @@ def test_the_command_line_plans_runs_and_checks(tmp_path, monkeypatch, capsys):
     (tmp_path / 's.json').write_text(json.dumps(settings(dict(name='a', minutes=5))))
     assert split.main(['plan', 's.json']) == 0
     (tmp_path / 'p.json').write_text(capsys.readouterr().out)
-    assert split.main(['run', 'p.json', '01', '--out', 'o']) == 0
-    assert split.main(['check', 'p.json', 'o']) == 0 and 'every slot ran and passed' in capsys.readouterr().out
+    assert split.main(['run', 'p.json', 'a', '--out', 'o']) == 0
+    assert split.main(['check', 'p.json', 'o']) == 0 and 'every part of the run reported and passed' in capsys.readouterr().out
     assert split.main(['plan', 'p.json']) == 2 and 'machines names none' in capsys.readouterr().err
 
 
@@ -105,6 +146,8 @@ def test_the_example_workflow_checks_every_slot_even_when_one_fails():
     check = s[s.index('\n  check:'):]
     assert 'if: always()' in check and 'do: check' in check
     assert 'runs-on: ${{ matrix.runs_on }}' in s and 'fail-fast: false' in s and "waves: '2'" in s
+    assert 'timeout-minutes: ${{ matrix.timeout }}' in s and 'overwrite: true' in s
+    assert s.count('split-state-') >= 3 and 'run-id: ${{ inputs.earlier }}' in s and 'SPLIT_CONTROL' in s
 
 
 def test_the_action_plans_writes_the_waves_and_refuses_more_waves_than_the_workflow_runs(tmp_path, monkeypatch):
@@ -113,10 +156,23 @@ def test_the_action_plans_writes_the_waves_and_refuses_more_waves_than_the_workf
     env = {'DO': 'plan', 'SETTINGS': 's.json', 'PLAN': 'p.json', 'GITHUB_OUTPUT': str(tmp_path / 'out'), 'WAVES': '2'}
     assert split.action(env) == 0
     out = dict(line.split('=', 1) for line in (tmp_path / 'out').read_text().splitlines())
-    assert [json.loads(out['wave%d' % w])['include'][0]['slot'] for w in range(3)] == ['01', '02', 'none']
-    assert split.action(dict(env, DO='run', SLOT='01')) == 0 and split.action(dict(env, DO='run', SLOT='02')) == 0
+    assert [json.loads(out['wave%d' % w])['include'][0]['slot'] for w in range(3)] == ['a', 'b', 'none']
+    assert json.loads(out['wave0'])['include'][0]['timeout'] == 19            # 5 minutes, 4 of setup, 10 to spare
+    assert split.action(dict(env, DO='run', SLOT='a')) == 0 and split.action(dict(env, DO='run', SLOT='b')) == 0
     assert split.action(dict(env, DO='check', GATHERED='split-out')) == 0
     with pytest.raises(split.SplitError, match='add a job'):
         split.action(dict(env, WAVES='1'))
+    with pytest.raises(split.SplitError, match='at most 3 waves'):
+        split.action(dict(env, WAVES='4'))
     with pytest.raises(split.SplitError, match='plan, run or check'):
         split.action(dict(env, DO='build'))
+
+
+def test_settings_that_do_not_hold_are_refused_in_words():
+    for part, words in ((dict(minutes=5, command='true'), 'needs a name'), (dict(name='a/b', minutes=5, command='true'),
+                        'needs a name'), (dict(name='a', minutes=5), 'no command'),
+                        (dict(name='a', minutes=5, command='true', machines=['fst']), 'machines does not list')):
+        with pytest.raises(split.SplitError, match=words):
+            split.plan(dict(MACHINES, part=[part]))
+    with pytest.raises(split.SplitError, match='above 0'):
+        split.plan(settings(dict(name='a', minutes=5, resume=True), slot_minutes=0))
