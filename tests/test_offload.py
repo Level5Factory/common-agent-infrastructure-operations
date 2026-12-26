@@ -263,10 +263,34 @@ def test_the_command_s_status_stands_when_the_log_cannot_be_written_or_closed(tm
             raise OSError(28, 'No space left on device')
     monkeypatch.setattr('builtins.open', lambda path, mode='r', *a, **k: Full(real(path, mode, *a, **k))
                         if str(path).endswith('output.log') and 'w' in mode else real(path, mode, *a, **k))
-    signal.signal(signal.SIGALRM, lambda *a: pytest.fail('the copy held the step'))
+    before = signal.signal(signal.SIGALRM, lambda *a: pytest.fail('the copy held the step'))
     signal.alarm(30)
     try:
         assert offload.run('head -c 300000 /dev/zero; exit 3', grace=1.0) == 3      # more than a pipe holds
     finally:
         signal.alarm(0)
+        signal.signal(signal.SIGALRM, before)
     assert 'the log file did not keep all the output' in capsys.readouterr().err
+
+
+def test_after_standard_output_fails_it_is_let_go_so_its_buffer_cannot_change_the_status(tmp_path, monkeypatch):
+    import io
+    import sys
+    monkeypatch.chdir(tmp_path)
+
+    class Broken(io.RawIOBase):                       # a reader that has gone, as after `| head -c 1`
+        def writable(self):
+            return True
+
+        def write(self, b):
+            raise BrokenPipeError(32, 'Broken pipe')
+    gone = io.TextIOWrapper(io.BufferedWriter(Broken(), buffer_size=16))
+    monkeypatch.setattr(sys, 'stdout', gone)
+    assert offload.run('seq 1 1000; exit 3', grace=1.0) == 3
+    assert sys.stdout is not gone                      # Python flushes sys.stdout at exit, and would fail on it
+    also = io.TextIOWrapper(io.BufferedWriter(Broken(), buffer_size=16), write_through=True)
+    monkeypatch.setattr(sys, 'stdout', gone)
+    monkeypatch.setattr(sys, 'stderr', also)            # as with `2>&1 | head`: the message has nowhere to go
+    assert offload.run('seq 1 1000; exit 4', grace=1.0) == 4
+    assert sys.stderr is not also
+    assert (tmp_path / 'offload-out' / 'output.log').read_text().endswith('1000\n')

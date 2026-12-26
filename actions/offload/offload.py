@@ -55,6 +55,8 @@ def run(command, grace=GRACE):
                             _put(out, chunk)     # so the command never blocks on its output
                         except (OSError, ValueError) as e:
                             failed.setdefault(name, e)   # the first error of each, not one a chunk
+                            if out is not log:   # what stays in its buffer must not fail the exit, and the status
+                                sys.stdout = open(os.devnull, 'w')
         t = threading.Thread(target=copy, daemon=True)
         t.start()
         status = p.wait()
@@ -67,7 +69,10 @@ def run(command, grace=GRACE):
         except OSError as e:
             failed.setdefault('the log file', e)
     for name, error in failed.items():
-        print('offload: %s did not keep all the output: %s' % (name, error), file=sys.stderr)
+        try:                            # standard error may be the stream that failed
+            print('offload: %s did not keep all the output: %s' % (name, error), file=sys.stderr)
+        except (OSError, ValueError):
+            sys.stderr = open(os.devnull, 'w')
     return status
 
 
@@ -154,10 +159,9 @@ def main(argv, env=os.environ):
         if not number:
             print('TELL names no issue or pull request', file=sys.stderr)
             return 2
-        if number:
-            text = report(env.get('RESULT', ''), env.get('RUN', ''), 0, env) + ' (SHOW was no number of lines.)'
-            print(tell(number, text, env))
-            return 0
+        text = report(env.get('RESULT', ''), env.get('RUN', ''), 0, env) + ' (SHOW was no number of lines.)'
+        print(tell(number, text, env))
+        return 0
     if isinstance(got, str):
         print(got, file=sys.stderr)
         return 2

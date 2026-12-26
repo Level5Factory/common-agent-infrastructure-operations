@@ -4,6 +4,7 @@ import os
 import sys
 
 import pytest
+import yaml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT + '/actions/split')
@@ -73,8 +74,9 @@ def test_a_part_run_again_on_another_processor_must_give_the_same_digest(tmp_pat
     monkeypatch.chdir(tmp_path)
     p = split.plan(settings(dict(name='exact', minutes=10, cross=['arm'])))
     assert [(b['machine'], b.get('cross', False)) for b in p['slots']] == [('fast', False), ('arm', True)]
-    for b, value in zip(p['slots'], ['abc', 'abc']):
+    for b, value, cpu in zip(p['slots'], ['abc', 'abc'], ['x86_64', 'aarch64']):
         b['parts'][0]['command'] = 'echo %s > "$SPLIT_DIGEST"' % value
+        monkeypatch.setattr(split.platform, 'machine', lambda cpu=cpu: cpu)     # as the two runners report
         assert split.run(p, b['slot'], 'out') == 0
     assert split.check(p, 'out') == []
     p['slots'][1]['parts'][0]['command'] = 'echo abd > "$SPLIT_DIGEST"'
@@ -197,9 +199,10 @@ def test_a_long_slot_name_is_kept_short_and_a_later_piece_is_not_run_alone():
     assert len(p['slots']) == 1 and len(p['slots'][0]['slot']) <= 60
     assert p['slots'][0]['slot'].startswith('part-number-')
     s = settings(dict(name='fuzz', minutes=90, resume=True))
-    assert [b['slot'] for b in split.plan(s, only=['fuzz:1'])['slots']] == ['fuzz-1of2']
-    with pytest.raises(split.SplitError, match='later piece'):
-        split.plan(s, only=['fuzz:2'])
+    assert [b['slot'] for b in split.plan(s, only=['fuzz'])['slots']] == ['fuzz-1of2', 'fuzz-2of2']
+    for piece in ('fuzz:1', 'fuzz:2'):
+        with pytest.raises(split.SplitError, match='run the part again whole'):
+            split.plan(s, only=[piece])
 
 
 def test_results_of_another_commit_do_not_count_and_this_run_s_result_comes_first(tmp_path, monkeypatch):
@@ -297,3 +300,39 @@ def test_a_run_again_packs_the_parts_named_alone_and_the_command_line_refuses_wh
     assert {n['part'] for n in p['needs']} == {'a', 'b'}
     assert split.main(['plan', 'x.toml', '--only']) == 2 and split.main(['plan', 'x.toml', '--onyl', 'b']) == 2
     assert 'plan takes --avoid MACHINE and --only PART' in capsys.readouterr().err
+
+
+def test_a_comparison_on_one_processor_fails_whatever_the_system_calls_it(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    s = settings(dict(name='a', minutes=5, cross=['arm']))
+    s['machines'] = ['fast', 'arm']
+    s['machine'] = {'fast': {'arch': 'x64'}, 'arm': {'arch': 'arm64'}}
+    p = split.plan(s)
+    for pair, family in ((('x86_64', 'AMD64'), 'x86_64'), (('aarch64', 'arm64'), 'aarch64')):   # Linux, Windows, macOS
+        for b, cpu in zip(p['slots'], pair):
+            b['parts'][0]['command'] = 'echo same > "$SPLIT_DIGEST"'
+            monkeypatch.setattr(split.platform, 'machine', lambda cpu=cpu: cpu)
+            assert split.run(p, b['slot'], 'out') == 0
+        assert split.check(p, 'out') == ['part a was compared on one processor (%s) only: give each machine its true '
+                                         'arch' % family]
+
+
+def test_a_link_in_the_state_is_kept_and_run_refuses_what_it_does_not_know(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    q = split.plan(settings(dict(name='f', minutes=90, resume=True)))
+    q['slots'][0]['parts'][0]['command'] = 'ln -s /nowhere "$SPLIT_STATE/link"'
+    assert split.run(q, q['slots'][0]['slot'], 'out') == 0
+    assert os.path.islink('split-state-out/f/link')
+    assert split.main(['run', 'p.json', 'a', '--out']) == 2 and split.main(['run', 'p.json', 'a', '--to', 'x']) == 2
+
+
+def test_every_wave_job_of_the_example_clears_what_an_earlier_job_left_before_it_fetches_anything():
+    flow = yaml.safe_load(open(os.path.join(ROOT, 'examples', 'split.yml'), encoding='utf-8'))
+    waves = [j for name, j in flow['jobs'].items() if name.startswith('wave')]
+    assert len(waves) >= 2
+    for job in waves:
+        steps = job['steps']
+        clear = next(i for i, st in enumerate(steps) if 'rm -rf' in st.get('run', ''))
+        assert set(steps[clear]['run'].split()[2:]) == {'split-out', 'split-state', 'split-state-out'}
+        assert steps[clear].get('shell') == 'bash'
+        assert all(i > clear for i, st in enumerate(steps) if st.get('uses', '').startswith('actions/'))
