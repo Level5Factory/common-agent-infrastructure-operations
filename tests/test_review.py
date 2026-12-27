@@ -816,6 +816,14 @@ def test_a_review_that_is_not_fit_for_the_public_is_posted_without_its_reasons(p
     assert not rv.fit('sk-ant-%s' % ('a1B2c3D4e5' * 4)) and 'list of' not in capsys.readouterr().out  # that is said only once
 
 
+def test_nothing_is_fit_for_the_public_if_the_guard_fails(pull, monkeypatch):
+    monkeypatch.setenv('PRIVATE_TERMS', 'Blue Heron')
+    rv.terms.cache_clear()
+    monkeypatch.setattr(rv.leaks, 'unfit', lambda *_: 1 / 0)
+    out, _, (post,) = publish(pull, monkeypatch, FINE)
+    assert not rv.fit('fine') and 'not cleared for the public' in post['body'] and FINE['summary'] not in post['body'] + out
+
+
 def test_in_a_private_repository_nothing_is_left_out(pull, monkeypatch, capsys):
     monkeypatch.setenv('PRIVATE_TERMS', 'Blue Heron')
     event = json.loads((pull.tmp / 'event.json').read_text())

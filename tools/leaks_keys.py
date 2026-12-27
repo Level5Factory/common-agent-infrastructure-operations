@@ -1,6 +1,8 @@
 """How the keys of many services look, and those that only show in a guide or a test how one looks.  For leaks.py."""
 import re
 
+# what may stand between a label and its key, in settings and code, also a word with which that names a value or its kind
+BETWEEN = r'(?:[^\w/+]{1,12}(?i:value|default|string|str|none|type|sensitive|true)\b){0,5}(?:[^\w\n/+]{1,12}[\w.]{1,40}\()?[^A-Za-z0-9/+]{0,20}(?<![A-Za-z0-9])'
 # whose, what stands in each of them, so that a text without it costs nothing, the whole, and how one looks behind a label that belongs to it.
 # Where the key is only a part of that, it is the group
 LOOKS: dict[str, tuple] = {
@@ -9,11 +11,11 @@ LOOKS: dict[str, tuple] = {
     'Bitbucket or Atlassian': (('ATATT', 'ATBB', 'ATCTT'), r'AT(?:ATT|BB|CTT)[\w=-]{28,}'),
     'Anthropic': (('sk-ant-',), r'sk-ant-[\w-]{24,}'),
     'OpenRouter': (('sk-or-',), r'sk-or-v1-[0-9a-f]{40,}'),
-    'OpenAI': (('sk-',), r'sk-(?!ant-|or-)(?=[\w-]{0,200}[A-Z])(?=[\w-]{0,200}\d)(?:proj-|svcacct-|admin-)?[\w-]{40,}'),
+    'OpenAI': (('sk-',), r'sk-(?!ant-|or-)(?=[\w-]{0,200}[A-Z])(?=[\w-]{0,200}\d)[\w-]{40,}'),
     'a service whose keys start with sk-': (('sk-',), r'sk-(?:[a-z0-9]{1,8}-){0,3}(?:(?=[A-Za-z]{0,60}\d)(?=\d{0,60}[A-Za-z])[A-Za-z0-9]{20,}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})'),
     'xAI': (('xai-',), r'xai-[A-Za-z0-9]{60,}'),
     'Groq': (('gsk_',), r'gsk_[A-Za-z0-9]{40,}'),
-    'Google': (('AIza', 'GOCSPX-', 'ya29.'), r'AIza[\w-]{35}|GOCSPX-[\w-]{28}|ya29\.[\w-]{60,}'),
+    'Google': (('AIza', 'GOCSPX-', 'ya29.'), r'AIza[\w-]{35}|GOCSPX-[\w-]{28}|ya29\.(?:[a-z]\.)?[\w-]{60,}'),
     'Cursor': (('key_',), r'key_[0-9a-f]{64}(?![A-Za-z0-9])'),
     'Hugging Face': (('hf_', 'api_org_'), r'(?:hf|api_org)_[A-Za-z0-9]{34,}'),
     'Perplexity': (('pplx-',), r'pplx-[A-Za-z0-9]{40,}'),
@@ -22,10 +24,11 @@ LOOKS: dict[str, tuple] = {
     'Tavily': (('tvly-',), r'tvly-[\w-]{32,}'),
     'AWS': (('AKIA', 'ASIA', 'ABIA', 'ACCA', 'ABSK', 'ecret', 'SECRET'),
             r'(?:AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}(?![A-Za-z0-9])|ABSK[A-Za-z0-9+/]{100,}',
-            r'(?i:secret[_-]?(?:access[_-]?)?key)(?:[^\w\n/+]{1,12}[\w.]{1,40}\()?[^A-Za-z0-9\n/+]{0,20}(?<![A-Za-z0-9])([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])'),
-    'Azure': (('ccountKey', 'SharedAccessKey', 'Q~'), r'[\w.~]{3}\dQ~[\w.~-]{31,34}', r'(?:[Aa]ccountKey|SharedAccessKey)[^\w\n/+]{1,12}([A-Za-z0-9+/]{40,}={0,2})'),
+            r'(?i:secret[ _-]?(?:access[ _-]?)?key)' + BETWEEN + r'((?![0-9a-f]{40})[A-Za-z0-9/+]{40}|[A-Za-z0-9+/]{54}[A-Za-z0-9+/=]=)(?![A-Za-z0-9/+=])'),  # also in base64
+    'Azure': (('ccountKey', 'ccount_key', 'ccount-key', 'CCOUNT_KEY', 'torageKey', 'torage_key', 'TORAGE_KEY', 'torage_access_key', 'TORAGE_ACCESS_KEY', 'SharedAccessKey', 'Q~'), r'[\w.~]{3}\dQ~[\w.~-]{31,34}',
+              r'(?i:account[_-]?key|storage[_-]?(?:access[_-]?)?key|SharedAccessKey)' + BETWEEN + '([A-Za-z0-9+/]{40,}={0,2})'),
     'Slack': (('xox', 'xapp-', 'hooks.slack.com'), r'xox[a-eoprs]-[\w%-]{20,}|xapp-\d-[\w-]{20,}|hooks\.slack\.com/(?:services|workflows|triggers)/[\w/]{30,}'),
-    'Discord': (('/api/webhooks/', '.'), r'discord(?:app)?\.com/api/webhooks/\d{15,}/[\w-]{50,}|[MNO][A-Za-z0-9]{23,27}\.[\w-]{6}\.[\w-]{27,40}(?![\w-])'),
+    'Discord': (('discord', '.'), r'discord(?:app)?\.com/api/(?:v\d{1,2}/)?webhooks/\d{15,}/[\w-]{50,}|[MNO][A-Za-z0-9]{23,27}\.[\w-]{6}\.[\w-]{27,40}(?![\w-])'),
     'Telegram': ((':AA',), r'\d{8,10}:AA[\w-]{33}', r'bot(\d{8,10}:AA[\w-]{33})'),
     'npm': (('npm_',), r'npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])'),
     'PyPI': (('pypi-AgE',), r'pypi-AgE[\w-]{50,}'),
@@ -51,30 +54,38 @@ LOOKS: dict[str, tuple] = {
     'Postman': (('PMAK-',), r'PMAK-[0-9a-f]{24}-[0-9a-f]{34}'),
     'Figma': (('figd_',), r'figd_[\w-]{38,}'),
     'Linear': (('lin_',), r'lin_(?:api|oauth)_[A-Za-z0-9]{32,}'),
-    'Notion': (('ntn_',), r'ntn_[A-Za-z0-9]{40,}'),
+    'Notion': (('ntn_', 'secret_'), r'ntn_[A-Za-z0-9]{40,}|secret_[A-Za-z0-9]{43}(?![A-Za-z0-9])'),
     'Stripe': (('_live_', '_test_', 'whsec_'), r'(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}|whsec_[A-Za-z0-9+/]{30,}'),
     'Shopify': (('shp',), r'shp(?:at|ca|pa|ss)_[0-9a-fA-F]{32}'),
     'Twilio': (('SK',), r'SK[0-9a-f]{32}(?![A-Za-z0-9])'),
     'SendGrid': (('SG.',), r'SG\.[\w-]{20,}\.[\w-]{40,}'),
-    'Mailgun or Mailchimp': (('key-', '-us'), r'key-[0-9a-f]{32}(?![A-Za-z0-9])|[0-9a-f]{32}-us\d{1,2}(?![A-Za-z0-9])'),
+    'Mailgun or Mailchimp': (('-',), r'key-[0-9a-f]{32}(?![A-Za-z0-9])|[0-9a-f]{32}-(?:us\d{1,2}|[0-9a-f]{8}-[0-9a-f]{8})(?![A-Za-z0-9-])'),
     'Brevo': (('xkeysib-',), r'xkeysib-[0-9a-f]{64}-\w{16}'),
     'a signed token': (('.eyJ',), r'(?:eyJ(?<![\w-]eyJ)[\w-]{10,}|eyJ(?<![A-Za-z0-9]eyJ)[\w-]{10,4000})\.eyJ[\w-]{10,}\.[\w-]{20,}'),
     'a private key': (  # its lines may stand in code or in JSON, with their ends written as \\n
-        ('PRIVATE KEY', 'Private-Lines:', 'AGE-SECRET-KEY-1', '"kty"'),
-        r'-----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----(?:(?:\s|\\[nr])*+(?:\w[\w-]*+: (?:(?!\\[nr]).)*+(?:\s|\\[nr])++)*+([A-Za-z0-9+/]{16,})|(?:[\s"\'`#+*>|,;/]|\\[nr\\])*+([A-Za-z0-9+/]{40,}))'
-        r'|Private-Lines: \d+\s+([A-Za-z0-9+/=]{16,})|AGE-SECRET-KEY-1[A-Z0-9]{50,}|"kty"\s*:\s*"\w{2,3}"[^{}]{0,4000}"d"\s*:\s*"([\w-]{30,})"|"d"\s*:\s*"([\w-]{30,})"[^{}]{0,4000}"kty"'),
-    'a password in an address': (('://',), r'://(?:[^\s/:"\'<>]|(?<=\w)\'(?=\w))*+:(?!\\*\$\$?(?:\w+@|[{(])|\\*[#$]?\{[^\s@]*\}|\*+@)(?:[^\s/@"\'<>]|(?<=\w)["\'<>](?=\w))++(?:@[^\s/@?,;&"\'<>]+)*@(?:[\w.-]+|\[[\da-fA-F:.]+\])')}
+        ('PRIVATE KEY', 'Private-Lines:', 'AGE-SECRET-KEY-1', 'kty'),
+        r'-----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----(?:(?:\s|\\[nr])*+(?:\w[\w-]*+: (?:(?!\\[nr]).)*+(?:\s|\\[nr])++)*+([A-Za-z0-9+/]{16,}+)(?!\.\.\.|\u2026)|(?:[\s"\'`#+*>|,;/.-]|\\[nr\\])*+([A-Za-z0-9+/]{40,})|[^\n]{0,20}\n[^\n]{0,20}(?<![A-Za-z0-9+/])([A-Za-z0-9+/]{40,}))'
+        r'|Private-Lines: \d+\s+([A-Za-z0-9+/=]{16,})|AGE-SECRET-KEY-1[A-Z0-9]{50,}',
+        r'(?<!\w)kty["\']?\s*[:=]\s*["\']?\w{2,3}(?!\w)[^{}]{0,4000}(?<!\w)d["\']?\s*[:=]\s*["\']?([\w-]{30,})|(?<!\w)d["\']?\s*[:=]\s*["\']?([\w-]{30,})[^{}]{0,4000}(?<!\w)kty(?!\w)'),
+    'a password in an address': (  # a name in its place passes, but not with a password behind it for where nobody sets that name
+        ('://', '@tcp('),
+        r'://(?:\{\{[^{}\n]{1,80}\}\}|["\'] ?\+ ?[\w.()]{1,60} ?\+ ?["\']|[^\s/:"\'<>]|(?<=\w)\'(?=\w))*+:(?!\\*\$\$?(?:\w+(?:[:.]\w+)*@|\(|\{(?!(?:[\w.]+(?::[-=]|\|\|)|[A-Z][A-Z\d_]*-)["\']?[^\s}"\'$]))|\\*#?\{[^\s@]*\}|%\(\w+\)s@|\*+@)'
+        r'(?:[^\s/@"\'<>]|(?<=\w)["\'<>](?=\w)|(?<=\|)["\']|["\'](?=\}))++(?:@[^\s/@?,;&"\'<>]+)*@(?:[\w.-]+|\[[\da-fA-F:.]+\]|(?=[$%{<"\'`(#]))',
+        r'://[^\s"\'<>]{0,300}?[?&;](?i:(?:ssl)?(?:password|passwd|pwd))=(?!\\*[$(*\[]|\\*#?\{|%(?![0-9a-fA-F]{2}))[^\s&;"\'<>]+',
+        r'(?<![\w/:])[\w.-]+:(?!\$|%|\{)[^\s@/:"\'<>]+@tcp\([\w.-]*')}
 SIGNS = [(sign, whose) for whose, (signs, *_) in LOOKS.items() for sign in signs]
 KEYS = {whose: [*map(re.compile, patterns)] for whose, (_, *patterns) in LOOKS.items()}
 FOR_SHOW = re.compile(  # words that say so, the short ones only where they hardly come up by chance, and keys that the guides of their services show
-    r'(?i)example|placeholder|redacted|dummy|not-?a-?real|your[-_]|(?:^.{0,40}|(?<![a-z0-9]))(?:fake|xxxx)|(?:fake|xxxx)$|abcdefgh|1234567890'
-    r'|SflKxwRJSMeKKF2QT4fwpMeJf36POk6|Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50u|4eC39HqLyjWDarjtT1z|16C7e42F292c6912E77|1B4a2e77838347a7E42')
-ADDRESS = re.compile(r'://([^/:]*):(.*)')
+    r'(?i)example|placeholder|redacted|dummy|not-?a-?real|your[-_]|(?:^.{0,40}|(?<![a-z0-9]))(?:fake|xxxx)|(?:fake|xxxx)$|abcdefgh|1234567890|0123456789abcdef'
+    r'|d0phbHJYVXRuRkVNSS9LN01ERU5H|SflKxwRJSMeKKF2QT4fwpMeJf36POk6|Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50u|4eC39HqLyjWDarjtT1z|16C7e42F292c6912E77|1B4a2e77838347a7E42')
+ADDRESS = re.compile(r'(?:://)?((?:\{\{[^{}]*\}\}|[^/:])*):(.*)')
+SETTING = re.compile(r'://(?:[^@/?;]*@)?([\w.-]*|\[[\da-fA-F:.]+\]).*[?&;](?i:(?:ssl)?(?:password|passwd|pwd))=([^=]*)')
+DEFAULT = re.compile(r'\$\{[\w.]+(?::?[-=]|\|\|)["\']?(.*?)["\']?\}')
 HOST = re.compile(r'@(\[[\da-fA-F:.]+\]|[\w.-]*)')
 NOWHERE = re.compile(r'(?i)(?:.*\.)?(?:example(?:\.(?:com|net|org|edu))?|test|invalid)\.*|sha(?:256|512)')  # names that nobody can have, and the digest of an image
-NEAR = re.compile(r'(?i)(?:[\w-]+|.*\.localhost)\.*|127(?:\.\d+){3}|0\.0\.0\.0|\[::1\]')  # this computer, or a container beside this one
+NEAR = re.compile(r'(?i)(?:[\w-]+|.*\.localhost)\.*|127(?:\.\d+){3}|0\.0\.0\.0|\[::1\]|host\.docker\.internal')  # this computer, or a container beside this one
 NO_WORD = re.compile(r'[\d.]+:|(?:[pgks]?server|ext|local|fork):')  # a port or a version, or how CVS connects
-SAYS_SO = re.compile(r'(?i)%[a-z_]+%|\[password\]|(?:(?:my|your|the|an?|some|new|old|user|another|super)[-_.]?)*(?:password|passwd|passw0rd|pass|pwd|pw|secret|s3cr3t|token|x-oauth-basic)|(?:[a-z]+[-_])*token\d{0,4}')
+SAYS_SO = re.compile(r'(?i)%[a-z_]+%|\[password\]|(?:(?:my|your|the|an?|some|new|old|user|another|super)[-_.]?)*(?:password|passwd|passw0rd|pass|pwd|pw|secret|s3cr3t|token|x-oauth-basic)|(?:[a-z]+[-_])*(?:token\d{0,4}|api[-_]?key)|(?-i:(?:[A-Z]+_)+(?:PASSWORD|PASSWD|PASS|PWD|SECRET|KEY))')
 USUAL = re.compile(r'(?i)(?:(?:db|dev|local|demo|user|guest|some|super|app|admin|root|postgres|mysql|mongo|redis|rabbitmq|minio|change|me|it|test|foo|bar|baz|git|my|the|a'
                    r'|password|passwd|pass|pwd|pw|secret|token|abc)(?:\d{1,3}|1234\d*)?[-_.]?)+')
 
@@ -82,12 +93,16 @@ USUAL = re.compile(r'(?i)(?:(?:db|dev|local|demo|user|guest|some|super|app|admin
 def for_show(found):
     """Whether this only shows how a key looks.  A password in an address does if it is a word in the place of one, if no such server can
     be, or if it is one of the usual ones on this computer.  What is too short for one counts as a word too."""
-    address = ADDRESS.fullmatch(found)
-    if not address:
+    if '://' not in found and '@tcp(' not in found:
         return bool(FOR_SHOW.search(found))
-    name, rest = address.groups()
-    for at in HOST.finditer(rest):  # each may be the end of the password
-        word, host = rest[:at.start()], at[1]
+    if '@' in found and (address := ADDRESS.fullmatch(found.replace('@tcp(', '@'))) and not SETTING.fullmatch(found):
+        name, rest = address.groups()
+        places = [(rest[:at.start()], at[1]) for at in HOST.finditer(rest)]  # each may be the end of the password
+    else:  # ?user=ann&password=
+        name, (host, word) = ''.join(re.findall(r'(?i)[?&;]user(?:name)?=([^&;]*)', found)[:1]), SETTING.fullmatch(found).groups()
+        places = [(word, host)]
+    for word, host in places:
+        word, host = DEFAULT.sub(r'\1', word), host or 'a-name'  # which the code puts there
         if not (len(word) < 6 or NO_WORD.match(word) or FOR_SHOW.search(word) or SAYS_SO.fullmatch(word) or NOWHERE.fullmatch(host) or NEAR.fullmatch(host) and (word == name or USUAL.fullmatch(word))):
             return False
     return True

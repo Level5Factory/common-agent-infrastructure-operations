@@ -30,7 +30,7 @@ import traceback
 import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from leaks_forms import ELSEWHERE, NOISE, Part, as_text, folded, forms, in_other_letters, mixed, opened  # noqa: E402
+from leaks_forms import ELSEWHERE, NOISE, Part, as_text, folded, forms, in_other_letters, mixed, opened, span  # noqa: E402
 from leaks_keys import keys  # noqa: E402
 
 KEY = 'what looks like a key, '
@@ -45,7 +45,7 @@ HUMP = re.compile(EDGE.pattern + r'|(?<=[a-z\d])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z
 BREAK = re.compile(r'(?<=[^\W_])([\W_]+)(?=[^\W_])|(?<=[a-z])(?=[A-Z])|(?<=[^\W\d_])(?=\d)|(?<=\d)(?=[^\W\d_])')  # between the words of a term
 ALSO = {'\xe4': 'ae', '\xf6': 'oe', '\xfc': 'ue', '\xf8': 'oe', '\xe5': 'aa', '\xe6': 'ae', '\u0153': 'oe', '\xdf': 'ss', '\u03c3': '\u03c2', '\u03c2': '\u03c3'}  # as in addresses
 ODD = re.compile(  # what hardly belongs to a term: quotes, brackets, signs of a pattern, a comma at an end, the start of an entry, a remark behind a dash or a colon
-    r'["\u201c\u201d\u201e\xab\xbb`<>\[\]{}()|*\\^$=;\t]|,(?:\s|$)|^(?:[-+\u2022]|\d+[.)])\s|^\'|\'$|\s(?://|--|[-\u2013\u2014])\s|[:\uff1a](?:\s|$)|^\w+\s*[:\uff1a](?!//)')
+    r'["\u201c\u201d\u201e\xab\xbb`<>\[\]{}()|*?\\^$=;\t\uff0c\u3001]|\.\+|,(?!\d)|^(?:[-+\u2022]|\d+[.)])\s|^\'|\'$|\s(?://|--|[-\u2013\u2014])\s|[:\uff1a](?:\s|$)|^\w+\s*[:\uff1a](?!//)')
 GAP = r'(?:[^\w\n]|_|\n(?![^\S\n]*\n))*+(?:[ts]m(?![^\W_])(?:[^\w\n]|_)*+)?'  # what may stand between two words of a term: no letters but the sign of a trade mark, and no empty line
 PAGES = (  # what a code host shows behind orgs/acme/ and users/acme/, where no repository stands
     'actions|agents|announcement|attestations|audit-log|billing|blocks|campaigns|code-scanning|code-security|codespaces|copilot|dashboard|dependabot|discussions|domains?|events|'
@@ -53,7 +53,18 @@ PAGES = (  # what a code host shows behind orgs/acme/ and users/acme/, where no 
     'memberships|migrations|orgs|outside_collaborators|packages|people|personal-access-tokens?|personal-access-token-requests|private-registries|projects|projectsV2|properties|'
     'public_members|pulls|received_events|repos|repositories|rulesets|secret-scanning|security|security-advisories|security-managers|settings|social_accounts|sponsoring|sponsors|'
     'sponsorships|ssh_signing_keys|starred|subscriptions|team-sync|teams')
-FIELD = r'["\'\s,;&]+(?:--repo(?:sitory)?[\s=]+|(?:repo(?:sitory)?(?:[_-]?name)?|name|project)["\']?\s*[:=]\s*)["\']?'  # "owner": "acme", "repo": "tools"
+# "owner": "acme", "repo": "tools", in any settings or code, and also GITHUB_OWNER=acme with GITHUB_REPO=tools on the next line
+APART = r'["\'\s,;&}]+'
+SETTING = r'(?:(?:export|const|let|var|val|env|set|final)\s+|\$env:)?(?:[a-z\d]{1,20}[_.-]){0,3}'
+REPO, OWNER = r'(?:repo(?:sitor(?:y|ies))?s?(?:[_-]?name)?)', r'(?:(?:repo)?owner|org(?:ani[sz]ation)?|namespace|group)(?:[_-]?name)?'
+IS = r'["\']?\s*[:=]\s*(?:[|>]-?\s+|-\s+|\[\s*)?'
+FIELD = r'%s(?:--repo(?:sitory)?[\s=]+|%s(?:%s|name|project)%s)["\']?' % (APART, SETTING, REPO, IS)
+FIELD_BACK = r'%s(?:--(?:owner|org)[\s=]+|%s(?:%s|user)%s(?:\{[^{}]{0,200}["\']?login["\']?\s*:\s*)?)["\']?' % (APART, SETTING, OWNER, IS)
+
+
+MERGED = re.compile(  # what stands before the name of a branch in the message that git or its host writes for a merge
+    r'(?:^|\W)Merged? (?:pull request #\d+ from |in |(?:remote-tracking )?branch(?:es)? (?:(?:\'[^\'\n]*\')?(?:, | and ))*\'(?:[\w.-]+/)?'
+    r'|(?:pull request|(?:remote-tracking )?(?:branch(?:es)?|commits?|tags?) \').* into \'?)$')
 
 
 class Unchecked(Exception):
@@ -101,11 +112,14 @@ def git(*args, given=None):
     return r.stdout
 
 
-def branches_of(remote):
+def branches_of(remote, name=None):
     """[object, name] for each branch and tag that is at this address, and at no other: a line `url.<other>.insteadOf` in the settings
-    would send the question to a mirror, and the push not."""
-    n = int(os.environ.get('GIT_CONFIG_COUNT') or 0)
-    r = run('ls-remote', '--', remote, **{'GIT_CONFIG_COUNT': str(n + 1), 'GIT_CONFIG_KEY_%d' % n: 'url.%s.insteadOf' % remote, 'GIT_CONFIG_VALUE_%d' % n: remote})
+    would send the question to a mirror, and the push not.  What they say about the remote of this name holds for its address too."""
+    first = int(os.environ.get('GIT_CONFIG_COUNT') or 0)
+    more = [('url.%s.insteadOf' % remote, remote)] + [('http.proxy', value) for value in settings('remote.%s.proxy' % name)[-1:] if name]
+    program = ['--upload-pack=' + value for value in settings('remote.%s.uploadpack' % name)[-1:] if name]
+    env = {'GIT_CONFIG_%s_%d' % (kind, n): one for n, pair in enumerate(more, first) for kind, one in zip(('KEY', 'VALUE'), pair)}
+    r = run('ls-remote', *program, '--', remote, **env, GIT_CONFIG_COUNT=str(first + len(more)))
     if r.returncode:
         raise Unchecked('git ls-remote: %s' % text_of(r.stderr).strip())
     return [row.split(None, 1) for row in r.stdout.splitlines()]
@@ -167,7 +181,8 @@ def wishes(words, remote):
     if words is None:  # it may be anything
         places = [':']
     if not places:
-        places = settings('remote.%s.push' % remote) or {'matching': [':'], 'nothing': []}.get(''.join(settings('push.default')[-1:]), ['HEAD'])
+        mirror = run('config', '--type=bool', '--get', 'remote.%s.mirror' % remote).stdout.strip() == b'true'
+        places = ['refs/*'] if mirror else settings('remote.%s.push' % remote) or {'matching': [':'], 'nothing': []}.get(''.join(settings('push.default')[-1:]), ['HEAD'])
     return options, places
 
 
@@ -193,7 +208,7 @@ def bytes_of(text):
 
 def tidy(text):
     """The text in one form, whatever editor wrote it: plain line ends, and each letter as one sign."""
-    return unicodedata.normalize('NFC', re.sub('\r\n?', '\n', text))
+    return unicodedata.normalize('NFC', re.sub('\r+\n|\r', '\n', text))
 
 
 def inside_of(folder):
@@ -225,12 +240,14 @@ class List:
             raise Unchecked('%s cannot be read: %s' % (self.name, e.__cause__.strerror)) from e
         if ELSEWHERE.fullmatch(data) or re.match(rb'\s*(?:<[!?a-zA-Z]|[{\[]\s*")', data) or re.fullmatch(rb'\s*[45]\d\d:? [A-Z][^\n]*\s*', data):
             raise Unchecked('%s is no list, but what a server or Git LFS gave in its place' % self.name)
+        if b'\0' in data:
+            raise Unchecked('%s holds zero bytes, so it is damaged, or not in UTF-8' % self.name)
         try:
             lines = re.split('\r\n|\r|\n', data.decode('utf-8-sig'))
         except ValueError as e:
             raise Unchecked('%s is not in UTF-8' % self.name) from e
         for n, line in enumerate(lines, 1):
-            line = unicodedata.normalize('NFC', line.strip())
+            line = unicodedata.normalize('NFC', trimmed(line) or line.strip())
             if not line or line.startswith('#'):
                 continue
             word, colon, rest = line.partition(':')
@@ -244,8 +261,12 @@ class List:
                 self.add(n, word, rest.strip())
             except re.error as e:
                 raise Unchecked('%s, line %d is not a regular expression' % (self.name, n)) from e
+        self.of, owners = {n for n, _ in self.owners}, {owner.lower() for _, owner in self.owners}
+        for n, name in self.public:
+            if name.partition('/')[0].lower() not in owners:
+                raise Unchecked('%s, line %d names a public repository of an owner that has no `owner:` line' % (self.name, n))
         for n, owner in self.owners:  # each of its repositories that is not named as public, also one that is newer than the list
-            public = [name.partition('/')[2] for name in self.public if name.partition('/')[0].lower() == owner.lower()]
+            public = [name.partition('/')[2] for _, name in self.public if name.partition('/')[0].lower() == owner.lower()]
             self.terms.append((n, of_owner(owner, public), max(re.findall('[a-z0-9]+', owner.lower()), key=len, default=''), None))
             if not owner.isascii():
                 self.rough[n] = roughly(owner)
@@ -257,18 +278,23 @@ class List:
             raise Unchecked('%s, line %d is empty after `%s:`' % (self.name, n, word))
         if re.search(r'\s#', rest):  # it would become a part of the term, which then is never found
             raise Unchecked('%s, line %d has a comment at its end: give that a line of its own, and write [#] in a pattern' % (self.name, n))
+        if word in ('re', 'author') and any(unicodedata.category(c) in ('Cf', 'Zs') and c != ' ' for c in rest):
+            raise Unchecked('%s, line %d has a sign in its pattern that nobody sees' % (self.name, n))
         if word == 'zone':
+            if not re.fullmatch(r'[+-]\d{4}', rest):
+                raise Unchecked('%s, line %d needs a time zone such as +0000' % (self.name, n))
             self.zones.append(rest)
-        elif word == 'author':
-            self.authors.append(re.compile(rest, re.I))
+        elif word == 'author':  # an address may have a plus in it, which is a sign of its own in a pattern
+            self.authors.append(re.compile('(?:%s)|%s' % (rest, re.escape(rest)), re.I))
         elif word == 'owner':
             if not re.fullmatch(r'[\w-][\w.-]*', rest):
                 raise Unchecked('%s, line %d needs only the name of an owner, such as acme' % (self.name, n))
             self.owners.append((n, rest))
         elif word == 'public':
-            if not re.fullmatch(r'[^/\s]+/[^/\s]+', rest):
+            rest = rest.removeprefix('@').removesuffix('.git')
+            if not re.fullmatch(r'[\w.-]+/[\w.-]+', rest):
                 raise Unchecked('%s, line %d needs an owner and a name, such as acme/tools' % (self.name, n))
-            self.public.append(rest)
+            self.public.append((n, rest))
         elif word == 'private':
             self.homes.append(address(rest))
             if len(self.homes[-1]) < 2:
@@ -277,6 +303,7 @@ class List:
             signs = {c: folded(c).strip('\0') for c in rest if not c.isalnum() and len(folded(c)) > 3}  # one sign for a word, such as the one for a number
             rest = ''.join(' %s ' % signs[c] if signs.get(c, 'TM') not in ('TM', 'SM') else ' ' if c in signs else c for c in rest).strip()
             plain = NOISE.sub('', ''.join(c for c in rest if folded(c) != '\0')).rstrip('.,;: \u00ae\u00a9')
+            plain = plain.rstrip('/') or plain  # the end of an address
             split = BREAK.split(plain)
             words = [''.join(map(letter, word)) if place % 2 == 0 else word for place, word in enumerate(split)]
             if not ''.join(words[::2]):
@@ -285,6 +312,9 @@ class List:
                 numbers = split[place * 2][-1:].isdigit() and split[place * 2 + 2][:1].isdigit()  # 10.0.0.7 is not 10007
                 words[place * 2 + 1] = r'[\W_]' if numbers and between == '.' else r'[\W_]?' if between in (None, '.') else '(?:%s|%s)' % (FIELD, GAP) if '/' in between else GAP
             turned = '|%s,\\s*%s' % (words[2], words[0]) if len(words) == 3 and ' ' in plain else ''  # Smith, Ann
+            if '/' in split[1::2]:  # the name first, and then its owner
+                at = split.index('/')
+                turned = '|%s%s%s' % (''.join(words[at + 1:]), FIELD_BACK, ''.join(words[:at]))
             if others := [word for word in split[::2] if not word.isascii()]:
                 self.rough[n] = roughly(max(others, key=len))
             key = max(re.findall(r'[^\W_]+', re.sub(r'\(\?:.*?\)|\\.', ' ', '\n'.join(words[::2]))), key=len, default='')
@@ -305,13 +335,19 @@ class List:
 
     def hides(self, url):
         """Whether this is a private repository of an owner that the list names."""
-        return any(term.search('/'.join(address(url))) for n, term, _, _ in self.terms if n in dict(self.owners))
+        return any(m.lastgroup != 'public' for n, term, _, _ in self.terms if n in self.of for m in term.finditer('/'.join(address(url))))
 
     def keeps(self, url):
         """Whether the terms may go to this repository, because it is one of the private ones that the list names: as the
         whole address, or without a host, which would have a dot."""
         parts = address(url)
         return any(home == parts or home == parts[1:] and '.' not in home[0] for home in self.homes)
+
+
+def trimmed(line):
+    """Without what stands at its ends and shows nothing, such as the mark that some editors put at the start of a file."""
+    seen = [n for n, c in enumerate(line) if not c.isspace() and unicodedata.category(c) != 'Cf']
+    return line[seen[0]:seen[-1] + 1] if seen else ''
 
 
 def letter(sign):
@@ -323,14 +359,31 @@ def letter(sign):
 
 
 def of_owner(owner, public):
-    """A pattern for the name of each repository of this owner but the public ones."""
+    """A pattern for the name of each repository of this owner.  Where it is a public one, the group `public` holds it and the path behind it."""
     owner = re.escape(owner)
-    name = r'(?!(?:%s)(?:\.wiki)?(?:\.git|\.svg)?(?!_*[^\W_]|-+\w|\.\w))[\w.-]*\w' % ('|'.join(map(re.escape, public)) or '/')
+    ends = r'(?:\.wiki)?(?:\.git|\.svg)?(?!_*[^\W_]|-+\w|\.\w)'
+    known = '(?:%s)%s' % ('|'.join(map(re.escape, public)), ends) if public else r'(?!)'
+    name = r'(?!%s)[\w.-]*\w' % known
+    value = name + r'(?![\w.-]*[:/(])'  # an address, owner/name or a call is no name; the first two are found as what they are
     page = '|'.join(r'(?<=%s/%s/)' % (word, owner) for word in ('orgs', 'users', 'organizations', 'sponsors'))
     start = r'(?:(?<![^\W_])(?<![^\W_]-)(?<!\.)|(?<=\.\.)|(?<=\.github\.))'  # my-acme and git.acme are others, but com.github.acme is this one
-    between = r'(?:/| / |\\{1,2}(?=[\w.-]{4})|%s|(?<=\.github\.%s):|\.git(?:hub|lab)\.io/)' % (FIELD, owner)
+    between = r'(?:/| / |(?<=\\%s)\\{1,2}(?!\.|u[\da-f]{4}|x[\da-f]{2})|(?<=\.github\.%s):|\.git(?:hub|lab)\.io/)' % (owner, owner)
     packages = r'(?:orgs|users)/%s/packages(?:/[\w-]+/(?:package/|(?!package/))|[^\s"\'<>]{0,200}[?&]repo_name=)' % owner
-    return re.compile(r'(?:%s%s%s(?!(?:%s)(?:%s)(?![\w.-]))|%s)%s' % (start, owner, between, page, PAGES, packages, name), re.I)
+
+    def next_to(key):  # in code, a word without quotes is a variable
+        return r'(?:["\'][\s;&}]*,[\s,;&}]*["\']?%s%s["\']?\s*[:=]\s*(?:\[\s*)?["\']|(?!["\'][\s;&}]*,)%s%s%s%s["\']?)' % (SETTING, key, APART, SETTING, key, IS)
+
+    def before(key, whose, bare):  # the name first
+        whose = r'%s%s%s(?:\{[^{}]{0,200}["\']?login["\']?\s*:\s*)?' % (APART, SETTING, whose + IS)
+        return r'(?<![a-z])%s%s(?:["\']%s["\']%s["\']?%s)%s(?![\w.-]*\w)' % (key, IS, value, whose, '|%s%s(?!["\'])' % (value, whose) if bare else '', owner)
+    return re.compile('|'.join((
+        r'(?P<public>%s%s/%s(?:/(?!@|[\w-]+\.[a-z]+/)[\w.~+-]*)*)' % (start, owner, known),
+        r'%s%s%s(?!(?:%s)(?:%s)(?![\w.-]))%s' % (start, owner, between, page, PAGES, name),
+        packages + name,
+        r'%s%s(?:%s|%s--repo(?:sitory)?[\s=]+["\']?)%s' % (start, owner, next_to(REPO), APART, value),
+        r'(?<![a-z])%s%s["\']?%s%s%s' % (OWNER, IS, owner, next_to('(?:name|project)'), value),
+        r'(?<![a-z])owner["\']?\s*:\s*\{[^{}]{0,200}["\']login["\']\s*:\s*["\']%s["\'][^{}]{0,200}%s(?:name|%s)%s["\']%s' % (owner, APART, REPO, IS, value),
+        before(REPO, OWNER, True), before('name', 'owner', False))), re.I)
 
 
 def roughly(word):
@@ -339,7 +392,8 @@ def roughly(word):
 
 def address(url):
     """The parts of a repository's address: https://me@git.example/acme/tools.git and git@git.example:acme/tools are the same."""
-    return [p for p in re.split(r'[/:]+', re.sub(r'^(\w+://)?([^/@]*@)?|(\.git)?/*$', '', url.strip().lower())) if p]
+    url = re.sub(r'^(\w+://)([^/@]*@)?([^/:]+):\d+(?=/|$)', r'\1\3', url.strip().lower())  # the port, which is a folder where no scheme stands before
+    return [p for p in re.split(r'[/:]+', re.sub(r'^(\w+://)?([^/@]*@)?|(\.wiki)?(\.git)?/*$', '', url)) if p]
 
 
 def names_of(data):
@@ -358,9 +412,39 @@ def of_no_repository(text, place):
     branch in a message that git or its host wrote."""
     first, last = max(0, place - 10000), place + 10000  # farther than two paths can reach, so that a long line costs no time
     start, end = text.rfind('\n', first, place) + 1, text.find('\n', place, last)
-    row = text[start or first:end if end >= 0 else last]
-    return bool(re.match(r'(?:= )?(?:diff --(?:git|cc|combined) |--- a/|\+\+\+ b/|(?:rename|copy) (?:from|to) |Binary files )', row)) and not tells_owners(row) \
-        or bool(re.search(r'\bMerge (?:pull request #\d+ from |(?:remote-tracking )?branch(?:es)? \'(?:origin/)?)$', text[max(first, place - 60):place]))
+    row, above = text[start or first:end if end >= 0 else last].removeprefix('= '), text[first:max(start - 1, first)].rpartition('\n')[2].removeprefix('= ')
+    if re.match(r'diff --(?:git|cc|combined) |--- a/|\+\+\+ b/', row) or re.match('(?:rename|copy) (?:from|to) ', row) and re.match(r'similarity index \d+%|(?:rename|copy) from ', above) \
+            or re.match('Binary files .* differ$', row):
+        return not tells_owners(row)
+    return bool(MERGED.search(text[max(start, first, place - 1000):place]))
+
+
+def only_glued(found, owned, rows):
+    """Whether this is a public repository with the next word right behind it, because a form of the text leaves out what stands between them there.
+    Where the text puts the two together itself, as in 'acme/tools' + '-x', it is the name that comes out of it."""
+    places = [*owned.finditer(rows)]
+    if any(m.lastgroup != 'public' and m[0].lower() == found for m in places):
+        return False
+    for m in places:
+        name = '/'.join(m[0].lower().split('/')[:2])
+        if m.lastgroup == 'public' and found.startswith(name) and not re.match(r'["\'`]\s*(?:\+|\|\||\.|&|<>|\\?\n?\s*["\'`][-_.])', rows[m.end():m.end() + 50]):
+            words, rest = re.findall(r'[^\W_]+', folded(rows[m.end():m.end() + 1000]).lower()), re.sub(r'[\W_]+', '', found[len(name):])
+            if any(''.join(words[n:n + many]) == rest for n in range(len(words)) for many in (1, 2, 3)):
+                return True
+    return False
+
+
+def shortest(found):
+    """Without a place of several lines where the same term stands in fewer of them too, because then the others add nothing to it."""
+    places = {}
+    for order, n, first, last, term in found:
+        places.setdefault((order, n, term), []).append((first, last))
+    for (order, n, term), spans in places.items():
+        spans.sort()
+        for first, last in spans:
+            begin, end = bisect.bisect_left(spans, (first, first)), bisect.bisect_right(spans, (last, last))
+            if first == last or not any(spans[at] != (first, last) and spans[at][1] <= last for at in range(begin, end)):
+                yield order, n, first, last, term
 
 
 def by_chance(text, start, end):
@@ -401,7 +485,8 @@ class Search:
         self.met, self.near = set(), {}  # the words of all texts so far, and the terms that each of a few may belong to
         self.ways, self.seen = {}, None  # where folders lie in their repository, and the files that somebody has looked at
         self.began, self.told = time.monotonic(), 0
-        self.here = set()  # the commits and tags of the destination that this clone has
+        self.here, self.there = set(), set()  # the commits and tags of the destination that this clone has, and all that is in them
+        self.moved = {}  # for a merge the files that only a parent has
         self.notes, self.gaps = [], []  # what helps to understand a finding, and what nobody looked at
 
     def note(self, what):
@@ -428,23 +513,32 @@ class Search:
                 raise
             unread.append((1, str(e), None))
         rows, before = text.split('\n'), None
-        for order, n, first, last, term in sorted(found):
+        for order, n, first, last, term in sorted(shortest(found)):
             if (order, n, first) != before:
                 before = order, n, first
                 yield first, term, '\n'.join(rows[first - 1:last])
 
     def compare(self, text, rules, found, binary, unread):
+        rows = glued = None
         for form, lines in itertools.chain([(text, None)], forms(text, unread)):  # the text as it is only for the regular expressions
             low, ends = form.replace('\u0130', 'I').lower(), None  # the only letter that becomes two
             near = self.likely(low)
-            terms = ((a, n, *m.span(), '%s, line %d' % (ls.name, n)) for a, ls in enumerate(rules) for n, term, word, edge in ls.terms
+            terms = ((a, n, *m.span(), '%s, line %d' % (ls.name, n), term if n in ls.of else None) for a, ls in enumerate(rules) for n, term, word, edge in ls.terms
                      if (not word or word in near) and not (binary and edge is EDGE) for m in term.finditer(low if edge else form)
                      if (edge.match(form, m.start()) and edge.match(form, m.end()) and not by_chance(form, *m.span()) if edge
-                         else n not in dict(ls.owners) or not of_no_repository(form, m.start())))
-            for order, n, start, end, term in itertools.chain(terms, ((len(rules), 0, start, end, KEY + whose) for start, end, whose in keys(form))):
+                         else n not in ls.of or m.lastgroup != 'public' and not of_no_repository(form, m.start())))
+            for order, n, start, end, term, owned in itertools.chain(terms, ((len(rules), 0, start, end, KEY + whose, None) for start, end, whose in keys(form))):
                 ends = [m.start() for m in re.finditer('\n', form)] if ends is None else ends
                 first, last = (bisect.bisect_left(ends, place) for place in (start, end))
-                found.add((order, n, *((lines[first], lines[last]) if lines else (first + 1, last + 1)), term))
+                first, last = (span(lines[first])[0], span(lines[last])[1]) if lines else (first + 1, last + 1)
+                if owned:
+                    rows, glued = (text.split('\n'), {}) if rows is None else (rows, glued)
+                    what = first, last, form[start:end].lower()
+                    if what not in glued:
+                        glued[what] = only_glued(what[2], owned, '\n'.join(rows[first - 1:last + 1]))
+                    if glued[what]:
+                        continue
+                found.add((order, n, first, last, term))
 
     def likely(self, text):
         """The longest words of the terms that may stand in the text.  Most words of a text were in others before, so this is fast."""
@@ -509,6 +603,8 @@ class Search:
         closed += [(within, part.why, part.data)] if part.why else []
         if name:
             found += [(within, term, None) for _, term, _ in self.hits(name, unread=unread, until=until)]
+            for other in in_other_letters(part.name.encode('utf-8', 'surrogateescape')) if self.accented else ():
+                found += [(within, term, None) for _, term, _ in self.hits(tidy(other), self.accented, unread=unread, until=until)]
         found += [('%s:%d' % (within, line), term, None if number else whole) for line, term, whole in self.hits(tidy(part.text), binary=bool(part.why), unread=unread, until=until)]
         if self.accented and not (part.raw.isascii() and b'\x1b$' not in part.raw):
             for text in in_other_letters(part.raw):
@@ -609,7 +705,12 @@ class Search:
                 self.file(content(path), path, self.ways[folder] + name)
                 continue
             above = inside_of(path)
-            names = git('-C', path, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').split(b'\0')
+            names = [name for name in git('-C', path, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').split(b'\0') if name]
+            if not names and any(files for folder, _, files in os.walk(path) if '.git' not in folder.split(os.sep)):
+                raise Unchecked('git ignores all that is in %s, so nothing looked at it: name its files, as in %s' % (path, os.path.join(path, '*')))
+            left = sum(row[:2] == b'S ' for row in git('-C', path, 'ls-files', '-z', '-t', '--cached').split(b'\0'))
+            if left:
+                self.gaps.append('this sparse checkout leaves files out, %d in all, so nothing looked at them.  To get them: git sparse-checkout disable' % left)
             for done, name in enumerate(names):
                 self.alive(done, len(names))
                 inside = os.path.join(path, os.fsdecode(name))
@@ -638,29 +739,31 @@ class Search:
         rows, changes, gone = iter(git('diff-tree', '--stdin', '-r', '-c', '--root', '--raw', '-z', '--no-renames', given=names).split(b'\0')), [], {}
         for row in rows:
             if not row.startswith(b':'):
-                commit = text_of(row)[:12]
+                commit = text_of(row)
                 continue
             path, parents = text_of(next(rows)), len(row) - len(row.lstrip(b':'))
             fields = text_of(row[parents:]).split()
             before = [thing for thing, mode in zip(fields[parents + 1:], fields[:parents]) if mode not in ('000000', '160000')]
             if fields[parents] in ('000000', '160000'):  # deleted, or a submodule
-                gone.setdefault(commit, []).extend((path, thing) for thing in before)
-            changes.append((commit, path, fields[parents], fields[-2], before, set(fields[-1]) == {'A'}))
-        for done, (commit, path, mode, thing, before, added) in enumerate(changes):
+                gone.setdefault(commit, {}).update({thing: path for thing in before})
+            changes.append((commit, path, fields[parents], fields[-2], before, set(fields[-1]) == {'A'}, parents))
+        for done, (commit, path, mode, thing, before, added, parents) in enumerate(changes):
             self.alive(done, len(changes))
             if added:
-                self.name(path, ' in commit ' + commit)
+                self.name(path, ' in commit ' + commit[:12])
             if mode not in ('000000', '160000'):  # a file that the same commit takes away elsewhere may have moved here
-                self.change(thing, before, path, ' in commit ' + commit, gone.get(commit, []) if added else [])
+                self.change(thing, before, path, commit, gone.get(commit, {}) if added else {}, parents)
 
-    def change(self, new, old, path, where, gone):
+    def change(self, new, old, path, commit, gone, parents):
         """A term counts if its line is in none of the versions before, and what cannot be read if none of them holds the same."""
-        if new in old or any(thing == new for _, thing in gone):
+        if new in old or new in gone:
             return
         found, closed = self.known_look(new)
-        if not (found or closed):
+        if not (found or closed) or new in self.theirs():
             return
-        old, shown = old + self.alike(new, path, gone), self.name(path)
+        if parents > 1:  # one side may have moved the file that the other side changed
+            gone = self.lost(commit)
+        old, shown, where = old + self.alike(new, path, gone), self.name(path), ' in commit ' + commit[:12]
         before = ['\n%s\n' % text_of(self.read(t)[1]) for t in old] if found else []
         seen = {why for t in old for _, why in self.known_look(t)[1]} if closed else ()
         for place, term, whole in found:
@@ -670,33 +773,51 @@ class Search:
             if why not in seen:
                 self.closed['%s%s%s: cannot be read, %s' % (shown, place, where, why)] = True
 
+    def theirs(self):
+        """The files that the destination of a push has already, in any commit and place.  To list them takes a while, so only where something was found."""
+        if self.there is None:
+            self.there = set(text_of(git('rev-list', '--objects', '--no-object-names', '--missing=allow-any', '--stdin', given=b'\n'.join(self.here) + b'\n')).split()) if self.here else set()
+        return self.there
+
+    def lost(self, commit):
+        """{file: its path} for what a parent of this merge has and the merge has not."""
+        if commit not in self.moved:
+            self.moved[commit] = {}
+            for parent in git('rev-list', '--no-walk', '--parents', commit).decode().split()[1:]:
+                rows = iter(git('diff-tree', '-r', '--raw', '-z', '--no-renames', '--diff-filter=D', parent, commit).split(b'\0')[:-1])
+                self.moved[commit].update({text_of(row).split()[2]: text_of(path) for row, path in zip(rows, rows) if not row.startswith(b':160000')})
+        return self.moved[commit]
+
     def alike(self, new, path, gone):
         """Which of the files that the same commit takes away may be the new one, in another place and changed: those with the same name, and
         those of about the same size, a few of each.  To look at all of them would take long where a large folder goes away."""
         if not gone:
             return []
-        if more := [thing for thing in {new, *(thing for _, thing in gone)} if thing not in self.sizes]:
+        if more := [thing for thing in {new, *gone} if thing not in self.sizes]:
             self.sizes.update(zip(more, map(int, git('cat-file', '--batch-check=%(objectsize)', given='\n'.join(more).encode() + b'\n').split())))
-        nearest = sorted(gone, key=lambda one: abs(self.sizes[one[1]] - self.sizes[new]))
-        return [thing for _, thing in [one for one in nearest if one[0].rpartition('/')[2] == path.rpartition('/')[2]][:8] + nearest[:8]]
+        nearest = sorted(gone, key=lambda thing: abs(self.sizes[thing] - self.sizes[new]))
+        return [thing for thing in nearest if gone[thing].rpartition('/')[2] == path.rpartition('/')[2]][:8] + nearest[:8]
 
     def known_look(self, thing):
         if thing not in self.known:
             self.known[thing] = self.look(self.read(thing)[1])
         return self.known[thing]
 
-    def reference(self, name, thing):
-        """A branch or tag by its name; the commit that it leads to."""
-        self.say(bytes_of(name), 'the name of a branch or tag', but=self.folders(name))  # often acme/topic, and refs/remotes/acme/main
+    def reference(self, name, thing, new=True):
+        """A branch or tag by its name, if that is new; the commit that it leads to, or None."""
+        if new:
+            self.say(bytes_of(name), 'the name of a branch or tag', but=self.folders(name))  # often acme/topic, and refs/remotes/acme/main
         inner = thing
         kind, data = self.read(inner)
         while kind == 'tag':
             self.object(data, 'a tag', inner)
             inner = data.split(None, 2)[1].decode()
             kind, data = self.read(inner)
-        if kind != 'commit':
-            raise Unchecked('a branch or tag leads to no commit, but to a %s' % kind)
-        return thing
+        if kind == 'blob':  # such as the key of somebody who signs
+            self.data(data, 'the file behind a tag')
+        elif kind != 'commit' and not self.looked([inner]):
+            self.closed['a tag: cannot be read, a %s without a commit (%s)' % (kind, inner)] = True
+        return thing if kind == 'commit' else None
 
     def history(self):
         """Every branch and tag of this clone, and where it stands now."""
@@ -714,7 +835,7 @@ class Search:
         here = run('rev-parse', '-q', '--verify', 'HEAD')  # it ends with 1 where there is no commit yet
         if here.returncode not in (0, 1):
             raise Unchecked('git rev-parse: %s' % text_of(here.stderr).strip())
-        self.commits([self.reference(name, thing) for thing, name in rows] + here.stdout.decode().split())
+        self.commits([thing for thing in [self.reference(name, thing) for thing, name in rows] if thing] + here.stdout.decode().split())
 
     def push(self, remote, url, rows):
         """What git tells its pre-push hook: `<local ref> <local object> <remote ref> <remote object>` in each row.
@@ -732,7 +853,7 @@ class Search:
         if words is None:
             self.gaps.append('this computer does not show the command that pushes, so nothing looked at what stands behind its -o')
         sent = [row.rsplit(' ', 3) for row in rows if row]  # the first may be `HEAD^{/some words}`, as it was typed
-        there = branches_of(url)
+        there = branches_of(url, remote)
         at = {text_of(name): thing.decode() for thing, name in there}
         others = [] if places is None else self.untold(places, at, sent, exact)
         if places is not None and not sent:  # nothing is new, or another program in the hook has read git's lines before this one
@@ -740,11 +861,13 @@ class Search:
         elif others:
             self.notes.append('git did not say that it sends %s.  It may send the commits even where it refuses the branch, so they were looked at too'
                               % ', '.join(self.shown(name, 'a branch') for name, _ in others))
-        wanted = [self.reference(name, ours) for name, ours in [(name, ours) for _, ours, name, _ in sent if ours.strip('0')] + others]
-        if wanted:
-            if self.missing(there, b'refs/heads/'):
+        behind = self.missing(there, b'refs/heads/')
+        self.there = None  # to be asked for
+        wanted = [self.reference(name, ours, name not in at) for name, ours in [(name, ours) for _, ours, name, _ in sent if ours.strip('0')] + others]
+        if any(wanted):
+            if behind:
                 self.notes.append('the destination has newer commits than this clone knows.  After `git fetch` only yours count')
-            self.commits(wanted + ['^' + commit.decode() for commit in self.here])
+            self.commits([thing for thing in wanted if thing] + ['^' + commit.decode() for commit in self.here])
 
     def untold(self, places, at, sent, exact):
         """[name, object] for what the push was asked to send and git said nothing about: it is there already, or git refuses it.
@@ -778,7 +901,10 @@ class Search:
 
     def missing(self, there, start=b''):
         """How many of these branches and others lead to an object that this clone doesn't have.  `here` gets those that it has."""
-        rows = git('cat-file', '--batch-check', given=b''.join(thing + b'\n' for thing, _ in there))
+        r = run('cat-file', '--batch-check', given=b''.join(thing + b'\n' for thing, _ in there), GIT_NO_LAZY_FETCH='1')  # a clone with a filter would get each of them now
+        if r.returncode:
+            raise Unchecked('git cat-file: %s' % text_of(r.stderr).strip())
+        rows = r.stdout
         self.here |= set(re.findall(rb'(?m)^(\w+) (?:commit|tag) ', rows))
         away = set(re.findall(rb'(?m)^(\w+) missing$', rows))
         return sum(thing in away for thing, name in there if name.startswith(start))
@@ -825,7 +951,9 @@ def main(argv=None):
         if a.mark and os.path.isfile(a.mark[1]):  # nobody is to take an older one for this one
             if not all(line[:2] in (b'', b'= ', b'  ') for line in content(a.mark[1]).split(b'\n')):
                 raise Unchecked('--mark puts nothing in the place of a file that it did not write')
-            if not os.path.islink(a.mark[1]):
+            if os.path.islink(a.mark[1]):
+                open(a.mark[1], 'w').close()
+            else:
                 os.remove(a.mark[1])
         search = Search(lists(a.list), a.push and a.push[1])
         if a.mark:
@@ -870,7 +998,7 @@ def tell(search, texts):
     notes = search.gaps + (search.notes if search.found or search.closed else [])
     if search.found:
         notes.append('%d found' % len(search.found) + ('.  The number after a list is the line in it' if len(search.found) > keys_among else ''))
-        if not texts:
+        if any(re.search(r'(?:^| in )commit [0-9a-f]{12}', what) for what in search.found):
             notes.append('git keeps what a later commit takes away, so change the commits that are named: git commit --amend, or git rebase')
     if keys_among:
         notes.append('take a key out, and have it replaced if it was real.  If it is only for a test: git config --add leaks.seen NAME, for the name in brackets')

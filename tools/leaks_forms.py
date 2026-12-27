@@ -1,8 +1,10 @@
 """The other forms in which a term or a key can stand: other spellings, encoded text, and what lies inside files.  For leaks.py."""
 import binascii
+import bisect
 import bz2
 import codecs
 import collections
+import functools
 import html
 import io
 import itertools
@@ -35,7 +37,8 @@ JOINS = [
     (re.compile(r'\]\([^()\s]{1,300}\)|\]\[[^\]\n]{0,80}\]|\[\^[\w-]{1,40}\]'), ''),
     # accents and commands of LaTeX and RTF
     (re.compile(r'\{\\["\'`^~=.]\{?([a-zA-Z])\}{1,2}'), r'\1'),
-    (re.compile(r'\\-|(?<=[a-zA-Z{])\\["\'`^~=.]\{?(?=[a-zA-Z])|\\[a-zA-Z]{1,20}\*?(?:\{|-?\d+ ?| )'), ''),
+    (re.compile(r'\\-|(?<=[a-zA-Z{])\\["\'`^~=.]\{?(?=[a-zA-Z])|\\[a-zA-Z]{1,20}\*?(?:\{|-?\d+ ?| |(?=[\\{}\n]))'), ''),
+    (re.compile(r'(?<=\w)[{}]{1,3}(?=\w)|(?<![\w$])\{(?=\w{1,20}\}\w)'), ''),
     # a word in several parts: marks and remarks within it, strings that code puts together, and the end of a line
     (re.compile(r'(?i)</?(?:\w+:)?(?:td|th|tr|p|div|li|br|dt|dd|h[1-6]|option|button|si|is|row|tab)(?:\s[^<>]{0,5000})?/?>'), lambda m: ' ' + '\n' * m[0].count('\n')),  # what stands on its own
     (re.compile(r'<!--(?:(?!-->|<!--).){0,2000}-->|</?[a-zA-Z][^<>]{0,5000}>|[*`~]+', re.S), lambda m: '\n' * m[0].count('\n')),
@@ -79,11 +82,16 @@ def mixed(word):
 
 
 def changed(before, after):
-    """(the lines that differ, with one more on each side, the number of each), to look at no more than that."""
+    """(the lines that differ, with one more on each side, the number of each), to look at no more than that.  Where the start of a line has
+    gone up into the one before, that one has two numbers: the first and the last of the lines that it is made of."""
     rows, others = before.split('\n'), after.split('\n')
     near = {n + step for n, (one, other) in enumerate(zip(rows, others)) if one != other for step in (-1, 0, 1)}
     lines = [n for n in sorted(near) if 0 <= n < len(others)]
-    return '\n'.join(others[n] for n in lines), [n + 1 for n in lines]
+    last = {}
+    for n in reversed(lines):
+        gave = n + 1 < len(others) and rows[n + 1] != others[n + 1] and rows[n + 1].endswith(others[n + 1])
+        last[n] = last.get(n + 1, n + 1) if gave else n
+    return '\n'.join(others[n] for n in lines), [(n + 1, last[n] + 1) if last[n] > n else n + 1 for n in lines]
 
 
 def spellings(text):
@@ -98,11 +106,11 @@ def spellings(text):
         joined = pattern.sub(instead, joined)
     if joined != plain:
         yield changed(plain, joined)
-    words, lines, rows = [], [], joined.split('\n')
+    words, lines, rows, dates = [], [], joined.split('\n'), 'BEGIN:V' in plain
     for n, (row, more) in enumerate(zip(rows, rows[1:]), 1):  # a terminal cuts its longest lines within a word, and so does a calendar
-        if len(row) > 59 and len(row) >= max(len(more), len(rows[n - 2]) if n > 1 else 0) and re.match(r'\w', row[-1]) and re.match(r' ?\w', more):
+        if (len(row) > 59 and len(row) >= max(len(more), len(rows[n - 2]) if n > 1 else 0) or dates and more[:1] == ' ') and re.match(r'\w', row[-1:]) and re.match(r' ?\w', more):
             words.append(row[-200:] + more[:200].lstrip())
-            lines.append(n)
+            lines.append((n, n + 1))
     for pattern, instead in ((SPACED, lambda word: re.sub(r'[\W_]', '', word)), (MIXED, lambda word: '' if re.fullmatch('[0-9a-f]+', word) or len(word) > 12 and mixed(word) else word.translate(DIGITS))):
         line, at = 1, 0
         for found in pattern.finditer(plain):
@@ -116,8 +124,29 @@ def spellings(text):
 
 
 # ---- encoded text -----------------------------------------------------------------------------------------------------
-def letters(data):
-    return data.decode('utf-8', 'or-latin-1' if len(data) == 1 and data > b'\xbf' else 'replace').replace('\r', '').replace('\n', '\v')  # the lines keep their numbers
+def letters(data, code=None):
+    try:
+        text = data.decode()
+    except UnicodeDecodeError:
+        text = data.decode(code, 'replace') if code else data.decode('utf-8', 'or-latin-1' if len(data) == 1 and data > b'\xbf' else 'replace')
+    return text.replace('\r', '').replace('\n', '\v')  # the lines keep their numbers
+
+
+@functools.lru_cache(4)
+def codes_of(text):
+    """([place], [code]) for each part of a mail or page that names the code of its letters."""
+    found = [(m.start(), m[1].lower()) for m in re.finditer(r'(?i)\bcharset=["\']?([\w-]{2,20})', text)]
+    return [place for place, _ in found], [code for _, code in found]
+
+
+def code_at(text, place):
+    """The code of the letters at this place, if the text names one that is not UTF-8."""
+    places, codes = codes_of(text)
+    code = codes[bisect.bisect(places, place) - 1] if places and places[0] < place else 'utf-8'
+    try:
+        return None if codecs.lookup(code).name in ('utf-8', 'ascii') or not isinstance(b'x'.decode(code), str) else code
+    except (LookupError, UnicodeError):
+        return None
 
 
 def sign(number):
@@ -130,6 +159,47 @@ def once(found):
         return b''.join(c.encode('latin-1' if ord(c) < 256 else 'cp1252') for c in found[0]).decode()
     except ValueError:
         return found[0]
+
+
+def of_a_console(found):
+    """UTF-8 that a console or an editor read in a code of its own."""
+    for code in ('cp437', 'cp850', 'cp866', 'cp1251') if CONSOLE.search(found[0]) else ():
+        try:
+            return found[0].encode(code).decode()
+        except ValueError:
+            pass
+    return found[0]
+
+
+def of_rtf(found):
+    """There a sign has its number in decimal, and behind it stands what older programs show in its place."""
+    out, instead = sign(int(found[1]) % 65536), found[2] or ''
+    return out + ('' if instead[:1] in ('\\', '?', *unicodedata.normalize('NFKD', out)[:1]) else instead)
+
+
+def rtf_byte(found):
+    page = re.search(r'\\ansicpg(\d{3,5})', found.string[:2000])
+    try:
+        return bytes.fromhex(found[0].replace("\\'", '')).decode('cp' + page[1] if page else 'cp1252', 'replace')
+    except LookupError:
+        return found[0]
+
+
+def of_a_website(found):
+    """A name in other letters, as addresses carry it."""
+    try:
+        return found[0][4:].encode().decode('punycode')
+    except ValueError:
+        return found[0]
+
+
+def of_utf_8(found):
+    """The bytes of letters, as OpenSSL and LDAP write them in a name."""
+    try:
+        text = bytes.fromhex(found[0].replace('\\', '')).decode()
+    except ValueError:
+        return found[0]
+    return found[0] if text.isascii() else text
 
 
 def header(found):
@@ -145,34 +215,42 @@ def header(found):
 
 
 ESCAPES = [  # a sign that stands in each, the whole, and what it stands for
+    ('&amp;', re.compile('&(?:amp;)+'), '&'),  # one in the other, as often as it was written
+    ('%25', re.compile('%(?:25)+(?=[0-9a-fA-F]{2})'), '%'),
+    ('[', re.compile(r'(?:\\[eE]|\^\[|#x1[bB];?|&#(?:[xX]1[bB]|27);|[\u241b\u2190])(?=\[)|(?<![\x1b\w])(?=\[(?:\d{1,3}(?:;\d{1,3})*m|[0-2]K)\w)'), '\x1b'),  # a colour, also where the sign before it is lost
+    ('{\\rtf', re.compile(r"(?<!\\)\\++u(-?[1-9]\d{0,4}) ?(\\+'[0-9a-fA-F]{2}|[^\\{}\s])?"), of_rtf),
+    ('n--', re.compile(r'(?i)(?<![\w-])xn--[a-z0-9-]{2,59}'), of_a_website),
     ('=?', re.compile(r'=\?[\w-]+\?[bBqQ]\?[^?\s]*\?=(?:\s+=\?[\w-]+\?[bBqQ]\?[^?\s]*\?=)*'), header),
     ('%', re.compile(r'(?:%[0-9a-fA-F]{2})+'), lambda m: letters(bytes.fromhex(m[0].replace('%', '')))),
     ('\\x', re.compile(r'(?<!\\)(?:\\++x[0-9a-fA-F]{2})+'), lambda m: letters(bytes.fromhex(re.sub(r'\\+x', '', m[0])))),
+    ('\\', re.compile(r'(?<!\\)(?:\\[0-9a-fA-F]{2}){2,}'), of_utf_8),
     ('\\', re.compile(r'(?<!\\)(?:\\++[0-3][0-7]{2})+'), lambda m: letters(bytes(int(n, 8) for n in re.findall('[0-7]+', m[0])))),
-    ('\\', re.compile(r'(?<!\\)\\++(?:u\{?([0-9a-fA-F]{2,6})\}|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))'), lambda m: sign(int(next(filter(None, m.groups())), 16))),
+    ('\\', re.compile(r'(?<!\\)\\++(?:[ux]\{?([0-9a-fA-F]{2,6})\}|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}|[0-9a-fA-F]{4}))'), lambda m: sign(int(next(filter(None, m.groups())), 16))),
+    ('_x', re.compile(r'_x([0-9a-fA-F]{4})_'), lambda m: sign(int(m[1], 16))),  # a name in XML
     ('&', re.compile(r'&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,24});'), lambda m: html.unescape(m[0]).replace('\n', '\v')),
-    ('=', re.compile(r'(?:=[0-9A-F]{2})+'), lambda m: letters(bytes.fromhex(m[0].replace('=', '')))),
-    ('=\n', re.compile(r'(?:(?<=[\w%&#;\\])|(?<=[^\n]{60}))=(\n)(\S+)'), r'\2\1'),
-    ('\\\'', re.compile(r'\\\'([89a-f][0-9a-f])'), lambda m: bytes.fromhex(m[1]).decode('cp1252', 'replace')),  # RTF
+    ('=\n', re.compile(r'(?:(?<=[\w%&#;\\])|(?<=[^\n]{60})(?<!=))=\n(?:\S*(?<!=)=\n)*\S*'), lambda m: m[0].replace('=\n', '') + '\n' * m[0].count('\n')),
+    ('=', re.compile(r'(?:=[0-9A-F]{2})+'), lambda m: letters(bytes.fromhex(m[0].replace('=', '')), code_at(m.string, m.start()))),
+    ('\\\'', re.compile(r'(?:\\\'[89a-fA-F][0-9a-fA-F])+'), rtf_byte),
     ('\\/', re.compile(r'(?<!\\)\\++/'), '/'),
-    ('[', re.compile(r'(?:\\e|\^\[)(?=\[)'), '\x1b'),
     ('\\', re.compile(r'(?<!\\)(?:\\++r)?\\++n'), '\v'),
     ('\\', re.compile(r'(?<!\\)\\++(?:f[BIPR]|[abdefnrstvwABDSWZ])'), ' '),  # the end of a line, a tab, a border of a word, bold for `man`
     ('\\"', re.compile(r'(?<!\\)\\++"'), '"'),
     ('%', re.compile(r'%(?![0-9a-fA-F]{2})[-+ 0-9.]*[sdvrq](?=\w)'), ' ')]
 TWICE = re.compile('[\xc2-\xf4][\x80-\xbf\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013-\u203a\u20ac\u2122]{1,3}')
+OTHER = re.compile('[^\\0-\\x7f]{2,}')
+CONSOLE = re.compile('[\\u251c\\u252c\\u2500\\u253c\\u2568\\u2564\\u0393\\u0420\\u0421\\u0413\\u0412\\u0432]')  # the first of two or three bytes, as these codes show it
 HALVES = re.compile('[\ud800-\udfff]')  # JSON writes a sign beyond the first 65536 as two
 BASE64 = re.compile(r'[A-Za-z0-9+/_-]{8,}|[A-Za-z0-9+/]{6,7}(?==)|(?<=["\'`=])[A-Za-z0-9+/]{6,7}(?=["\'`])')
 FOLDED = re.compile(r'(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{40,}\\?["\',]*[ \t]*\+?\n{1,3}(?:[ \t>"\'#*+]*+[A-Za-z0-9+/_-]{40,}\\?["\',]*[ \t]*\+?\n{1,3})*[ \t>"\'#*+]*[A-Za-z0-9+/_-]+')
 INLINE = re.compile(r'(?:\\n(?<=[A-Za-z0-9+/]{40}\\n)|\\r\\n(?<=[A-Za-z0-9+/]{40}\\r\\n)|\v(?<=[A-Za-z0-9+/]{40}\v))(?=[A-Za-z0-9+/=])')  # base64 over lines, within a string of JSON
-HEX = re.compile(r'(?<![0-9a-zA-Z])(?:(?:0x|\\x)?(?:[0-9a-fA-F]{2}){1,2}(?:[ ,:;+-]{1,2}|,?\n[ \t]{0,20})){4,}(?:0x)?(?:[0-9a-fA-F]{2}){1,2}(?![0-9a-zA-Z])|(?:[0-9a-fA-F]{2}){4,}')
-DUMP = re.compile(r'(?m)(?:^[ \t]*[0-9a-fA-F]{4,16}:?[ \t]+(?:[0-9a-fA-F]{2,4} {1,2}){2,16}.*(?:\n|\Z)){2,}')  # as xxd and hexdump write it
+HEX = re.compile(r'(?<![0-9a-zA-Z])(?:(?:0x|\\x)?(?:[0-9a-fA-F]{2}){1,2}(?:[ ,:;+-]{1,2}|[ \t,:;]{0,3}\\?\n[ \t]{0,20})){4,}(?:0x)?(?:[0-9a-fA-F]{2}){1,2}(?![0-9a-zA-Z])|(?:[0-9a-fA-F]{2}){4,}(?:\n[ \t]{0,20}(?:[0-9a-fA-F]{2})+(?![0-9a-zA-Z]))*')
+DUMP = re.compile(r'(?m)(?:^[ \t]*(?:0x)?[0-9a-fA-F]{4,16}:?[ \t]+(?:[0-9a-fA-F]{2,4}(?: {1,2}|$)){1,16}.*(?:\n|\Z)){2,}')  # as xxd and hexdump write it
 NUMBERS = re.compile(r'(?<![\w.])(?:\d{1,3}(?:,[\s+]{0,20}|\s{1,20})){4,}\d{1,3}(?![\w.])')
 PLANT = str.maketrans('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789')  # as in links to PlantUML
 
 
 def unescaped(text):
-    text = text if text.isascii() else TWICE.sub(once, text)
+    text = text if text.isascii() else OTHER.sub(of_a_console, TWICE.sub(once, text))
     for sign_of_it, pattern, instead in ESCAPES:
         if sign_of_it in text:
             text = pattern.sub(instead, text)
@@ -182,15 +260,19 @@ def unescaped(text):
 
 
 def decoded(text):
-    """(number of the line, bytes, whether it is no base64) for each run of letters that may stand for other ones."""
+    """((first line, last line), bytes, whether it is no base64) for each run of letters that may stand for other ones."""
     def places(pattern):
         line, at = 1, 0
         for found in pattern.finditer(text):
             if pattern is BASE64 and (found[0].islower() or found[0].isupper() or found[0].isdigit()):  # a word, or a number
                 continue
             line, at = line + text.count('\n', at, found.start()), found.start()
-            yield line, found[0]
+            yield (line, line + found[0].count('\n')), found[0], at
     text = INLINE.sub('', text)
+
+    def also(data, at):  # as a mail says, whose letters are in an older code
+        code = code_at(text, at)
+        return [data.decode(code, 'replace').encode()] if code else []
 
     def tries(run):
         run = run.translate({45: 43, 95: 47})
@@ -199,25 +281,27 @@ def decoded(text):
             part = part[:-1] if len(part) % 4 == 1 else part
             yield binascii.a2b_base64(part + '=' * (-len(part) % 4))
 
-    for line, run in places(BASE64):
-        for data in tries(run):
+    for line, run, at in places(BASE64):
+        for data in [*tries(run), *also(next(tries(run)), at)]:
             yield line, data, False
         for found in itertools.islice(re.finditer('[/+]', run[:100]), 3):  # behind the folders of a path, or the words of a form; what is packed must start at the right letter
             yield line, next(tries(run[found.end():])), False
         if len(last := run.rpartition('/')[2]) > 40:
             yield line, inflated(next(tries(last.translate(PLANT)))), False
-    for line, run in places(FOLDED):
+    for line, run, at in places(FOLDED):
         rows = [re.sub(r'[^A-Za-z0-9+/_-]', '', row) for row in run.split('\n')]
         for way in {''.join(rows), ''.join(row.removeprefix('+') for row in rows)}:  # a diff puts a plus before each
-            yield line, next(tries(way)), False
-    for line, run in places(HEX):
+            for data in [data := next(tries(way)), *also(data, at)]:
+                yield line, data, False
+    for line, run, _ in places(HEX):
         digits = re.sub(r'0x|\\x|[^0-9a-fA-F]', '', run)
         for part in (digits, digits[1:]):
             yield line, bytes.fromhex(part[:len(part) // 2 * 2]), True
-    for line, run in places(DUMP):
-        rows = [re.sub('[^0-9a-fA-F]', '', row) for row in re.findall(r'(?m)^[ \t]*\w+:?[ \t]+((?:[0-9a-fA-F]{2,4} {1,2})+)', run)]
-        yield line, b''.join(bytes.fromhex(row[:len(row) // 2 * 2])[:16] for row in rows), True
-    for line, run in places(NUMBERS):
+    for line, run, _ in places(DUMP):
+        rows = re.findall(r'(?m)^[ \t]*\w+:?[ \t]+((?:[0-9a-fA-F]{2,4}(?: {1,2}|$))+)', run)
+        yield line, b''.join(bytes.fromhex(''.join(re.findall('[0-9a-fA-F]{2}', row)))[:16] for row in rows), True
+        yield line, b''.join(bytes.fromhex(''.join(two + one for one, two in re.findall(r'\b([0-9a-fA-F]{2})([0-9a-fA-F]{2})\b', row)))[:16] for row in rows), True  # each pair is turned there
+    for line, run, _ in places(NUMBERS):
         numbers = [int(n) for n in re.findall(r'\d+', run)]
         if max(numbers) < 256:
             yield line, bytes(numbers), True
@@ -254,8 +338,12 @@ def inflated(data):
     return out if tool.eof and len(tool.unused_data) < 4 else b''
 
 
+def span(line):
+    return (line, line) if isinstance(line, int) else line
+
+
 def forms(text, unread=None, depth=0, met=None, spent=None):
-    """(form, the line of the text for each of its lines or None if they are the same).
+    """(form, the line of the text for each of its lines, or (first, last) of the lines that it is made of, or None if they are the same).
     `unread` is a list that gets (line, why, bytes) for what lies in there and cannot be read."""
     yield from spellings(text)
     unread, met, spent = [] if unread is None else unread, {} if met is None else met, [0, 0] if spent is None else spent
@@ -274,25 +362,25 @@ def forms(text, unread=None, depth=0, met=None, spent=None):
         if not found and wrapped(data):
             found = '\n'.join(part.text for part in opened(data, spent=spent))
             if spent[0] > LARGEST or spent[1] > MOST:  # all that is packed in this text counts together
-                unread.append((line, 'it holds too much', data))
+                unread.append((line[0], 'it holds too much', data))
                 break
         if not found and len(data) > 24:  # among other bytes, as in a certificate, only what can hardly come up by chance
-            found = telling(inflated(data)) or b'\n'.join(run for run in re.findall(rb'[\x20-\x7e]{5,}', data) if re.search(rb'[A-Za-z]{4}', run)).decode()
+            found = telling(inflated(data)) or '\n'.join(run for run in (run.decode('utf-8', 'replace') for run in RUNS.findall(data)) if len(run) > 4 and re.search(r'[^\W\d_]{4}', run))
         if other and len(data) > 29 and SURE.match(data) and new(data):  # and not only the sign of its kind, as in a table of them
-            unread += [(line, part.why, part.data) for part in closed(data, 0, spent)]
+            unread += [(line[0], part.why, part.data) for part in closed(data, 0, spent)]
         if found:
             pieces.append(found)
             lines += [line] * (found.count('\n') + 1)
     for more, places in ([('\n'.join(pieces), lines)] if pieces else []) + ([changed(text, plain)] if (plain := unescaped(text)) != text else []):
         if depth >= DEEPEST:
-            unread.append((places[0], 'it is packed too often', more.encode()))
+            unread.append((span(places[0])[0], 'it is packed too often', more.encode()))
             continue
         if not more.isascii():  # as it is, for the regular expressions of a list
             yield more, places
         below = []
         for form, inner in forms(more, below, depth + 1, met, spent):
-            yield form, [places[n - 1] for n in inner] if inner else places
-        unread += [(places[line - 1], why, data) for line, why, data in below]
+            yield form, [places[n - 1] if isinstance(n, int) else (span(places[n[0] - 1])[0], span(places[n[1] - 1])[1]) for n in inner] if inner else places
+        unread += [(span(places[line - 1])[0], why, data) for line, why, data in below]
 
 
 # ---- bytes ------------------------------------------------------------------------------------------------------------
@@ -365,7 +453,7 @@ def in_other_letters(data):
             yield data.decode('iso2022_jp', 'replace')
     except UnicodeDecodeError:
         rows = b'\n'.join(b'' if row.isascii() else row for row in data.split(b'\n'))
-        for code in ('cp1251', 'koi8-r', 'cp1250', 'cp850', 'mac-roman', 'cp1253', 'shift-jis', 'euc-jp', 'gb18030', 'big5', 'euc-kr'):
+        for code in ('cp1251', 'koi8-r', 'cp866', 'iso8859-5', 'mac-cyrillic', 'cp1250', 'cp850', 'mac-roman', 'cp1253', 'shift-jis', 'euc-jp', 'gb18030', 'big5', 'euc-kr'):
             yield rows.decode(code, 'replace')
 
 

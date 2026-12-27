@@ -15,6 +15,7 @@ import base64
 import bz2
 import codecs
 import concurrent.futures
+import email.message
 import functools
 import gzip
 import html
@@ -116,6 +117,17 @@ def dump(data):
     return ''.join('%08x: %-39s  %s\n' % (n, data[n:n + 16].hex(' ', 2), ''.join(chr(c) if 31 < c < 127 else '.' for c in data[n:n + 16])) for n in range(0, len(data), 16))
 
 
+def bytes_in_code(data):
+    """As a program writes it for C, twelve in each row."""
+    return 'const char page[] = {\n%s};\n' % ''.join('  %s, \n' % ', '.join('0x%02x' % c for c in data[n:n + 12]) for n in range(0, len(data), 12))
+
+
+def mail(text, code, way):
+    m = email.message.EmailMessage()
+    m.set_content(text, charset=code, cte=way)
+    return m.as_string()
+
+
 def base64_of(data):
     return base64.b64encode(data).decode()
 
@@ -146,13 +158,19 @@ SPELLING = {
     'bold in a page of man': 'K\bKe\bes\bst\btr\bre\bel\bl', 'a step of the cursor': 'the Blue\x1b[1CHeron', 'a hidden cursor': '\x1b[?25lkestrel', 'a link in a terminal': '\x1b]8;;https://x.example\x1b\\Blue\x1b]8;;\x1b\\ Heron',
     'commands of RTF': '{\\rtf1\\ansi \\b Blue\\b0  Heron\\par}', 'a letter of RTF': "{\\rtf1\\ansi Gr\\'fcnfink\\par}", 'a long tag': 'Blue <a class="%s">Heron</a>' % ('px-4 ' * 90), 'a link on one word': '[Blue](https://x.example/a) Heron',
     'put together in code': "name = 'Kes' + 'trel'", 'put together with other quotes': '"Kes" + \'trel\'', 'put together in SQL': "'Kes' || 'trel'", 'put together in C#': '$"Kes" + $"trel"', 'put together without a sign': 'name = "Kes" "trel"', 'a colour within it': 'Kes\x1b[1mtrel\x1b[0m',
+    'braces of BibTeX': 'title = {The {K}estrel System}', 'braces of BibTeX in two words': 'title = {{B}lue {H}eron: a tool}', 'half a word in bold in LaTeX': '\\emph{Kes}trel', 'a word of RTF in italics': '{\\rtf1\\ansi Blue }{\\rtlch\\ai \\ltrch\\loch\\i\\loch\nHeron}',
+    'letters of RTF by number': '{\\rtf1\\ansi %s\\par}' % ''.join("\\u%d\\'3f" % ord(c) for c in '\u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430'), 'a letter of RTF by number': '{\\rtf1\\ansi Gr\\u252 ?nfink\\par}',
+    'letters of RTF in an older code': '{\\rtf1\\ansi\\ansicpg1251 %s\\par}' % ''.join("\\'%02x" % c for c in '\u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430'.encode('cp1251')),
+    'encoded twice by a console': 'Gr\u00fcnfink'.encode().decode('cp437'), 'encoded twice, Russian': '\u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430'.encode().decode('cp1251'),
+    'a colour that lost its first sign': '[36mkestrel-1 |[0m ready', 'a colour in a report of tests': '#x1B[31mkestrel failed#x1B[0m', 'a colour with a sign for its first one': '\u241b[31mkestrel',
     'a colour before it': 'pie\x1b[31mKestrel\x1b[0m', 'control characters': 'Kes\x00trel and K\x08Kestrel',
 }
 SPLIT = {
     'two lines': 'Blue\nHeron', 'two lines of a remark': '# Blue\n# Heron', 'cells of a table': '| Blue | Heron |', 'hyphen at the end of a line': 'the Kes-\ntrel',
     'backslash at the end of a line': 'name=Kes\\\ntrel', 'hyphen and a remark': '// the Kes-\n// trel', 'a path': 'blue/heron/x', 'strings that a formatter wrapped': 'm = ("the Blue "\n     f"Heron {x}")', 'a listing with numbers': '12\tthe Blue\n13\tHeron runs', 'a search with places': 'a.txt:12:the Blue\na.txt:13:Heron',
     'a log': '2026-12-22T10:00:01Z INFO the Blue\n2026-12-22T10:00:01Z INFO Heron', 'a log of several services': 'web-1  | the Blue\nweb-1  | Heron', 'a line that a terminal cut': 'x' * 40 + ' the service that we now call only Kes\ntrel again',
-    'a line that a calendar cut': 'SUMMARY:' + 'x' * 60 + ' Kes\r\n trel', 'an answer to an answer': '> > the Kes-\n> > trel', 'a hyphen of a document': 'the Kes\u2010\ntrel', 'a soft hyphen at the end of a line': 'the Kes\u00ad\ntrel',
+    'a line of a calendar with other letters': 'BEGIN:VEVENT\r\nDESCRIPTION:Bitte f\u00fcr das Gespr\u00e4ch \u00fcber die R\u00e4ume ein Ger\u00e4t f\u00fcr Kes\r\n trel mitbringen, danke und dann noch einmal am Dienstag in den gro\u00dfen R\u00e4um\r\n en\r\nEND:VEVENT',
+    'line ends that were written twice': 'the Blue\r\r\nHeron is\r\r', 'a line that a calendar cut': 'SUMMARY:' + 'x' * 60 + ' Kes\r\n trel', 'an answer to an answer': '> > the Kes-\n> > trel', 'a hyphen of a document': 'the Kes\u2010\ntrel', 'a soft hyphen at the end of a line': 'the Kes\u00ad\ntrel',
     'line ends of Windows': 'Blue\r\nHeron', 'far apart in a table': '| Blue%s| Heron |' % (' ' * 200), 'an empty line of a remark': '# Blue\n#\n# Heron',
 }
 ENCODED = {
@@ -166,7 +184,7 @@ ENCODED = {
     'octal': ''.join('\\%03o' % c for c in b'Kestrel'),
     'letters of mathematics in JSON': json.dumps(SPELLING['letters of mathematics']), 'invisible letters in JSON': json.dumps(SPELLING['invisible letters']),
     'signs of JSON': ''.join('\\u%04x' % ord(c) for c in 'Kestrel'), 'signs of Rust': ''.join('\\u{%x}' % ord(c) for c in 'Kestrel'), 'some signs of JSON': 'K\\u0065str\\u0065l',
-    'address': ''.join('%%%02x' % c for c in b'Kestrel'), 'some of an address': 'https://example.com/?q=Blue%20H%65ron', 'address twice': ''.join('%%25%02x' % c for c in b'Kestrel'),
+    'address': ''.join('%%%02x' % c for c in b'Kestrel'), 'the name of a website': 'https://%s.example/' % 'gr\u00fcnfink'.encode('idna').decode(), 'some of an address': 'https://example.com/?q=Blue%20H%65ron', 'address twice': ''.join('%%25%02x' % c for c in b'Kestrel'),
     'signs of HTML': ''.join('&#%d;' % c for c in b'Kestrel'), 'signs of HTML in hex': ''.join('&#x%x;' % c for c in b'Kestrel'), 'named signs of HTML': 'Blue&nbsp;Heron',
     'packed too often': functools.reduce(lambda text, _: base64_of(text.encode()), range(11), SAYS), 'code in JSON': json.dumps({'body': 'name = "Kes" + "trel"'}), 'two words of an address, twice': 'q=the%2520Blue%2520Heron',
     'the end of a line in JSON, and a tag in the term': json.dumps({'body': 'We asked\nblue <b>heron</b>\n'}), 'the end of a line in an address, and a tag in the term': 'body=it%20is%0Ablue%20%3Cb%3Eheron%3C%2Fb%3E',
@@ -185,6 +203,13 @@ ENCODED = {
     'base64 of wide Russian': base64_of('\u041d\u0430\u0448\u0430 \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430'.encode('utf-16')), 'base64 of wide letters with a mark on some': base64_of('Ein Gr\u00fcnfink'.encode('utf-16-le')),
     'base64 behind folders': 'soup/bread/' + base64_of('Ein Gr\u00fcnfink und ich'.encode()), 'base64 over lines in an address': urllib.parse.quote(lines_of(gzip.compress(MESS[:60] + SAYS.encode()))),
     'hex with a plus between': '4B+65+73+74+72+65+6C', 'hex with signs, in JSON': json.dumps(''.join('\\x%02x' % c for c in b'Kestrel')),
+    'a name in XML': '<Field Name="Blue_x0020_Heron"/>', 'a letter in a name in XML': '<Gr_x00FC_nfink/>', 'a letter as Perl shows it': '"Gr\\x{fc}nfink"', 'a letter as Python shows it': '"Gr\\U000000fcnfink"', 'a letter in a name of LDAP': 'O=Gr\\C3\\BCnfink GmbH',
+    'signs of HTML, one in the other': 'Blue&amp;amp;amp;#32;Heron', 'hex over rows of a file for Windows': '"Path"=hex(2):25,00,50,00,72,00,6f,00,67,00,42,00,\\\r\n  00,20,00,4b,00,65,00,73,00,\\\r\n  74,00,72,00,65,00,6c,00,00,00',
+    'a dump of a network': '\t0x0010:  7f00 0001 4745 5420 2f20 4b65 7374 7265  ....GET./.Kestre\n\t0x0020:  6c20 4854 5450 2f31 2e31 0d0a            l.HTTP/1.1..', 'a dump without letters beside it': '000000 57 65 20 63 61 6c 6c 20 69 74 20 4b 65 73 74 72\n000010 65 6c 2e 0a\n000014',
+    'a dump with turned pairs': '0000000 6557 6320 6c61 206c 7469 4b20 7365 7274\n0000010 6c65 0a2e\n0000014', 'hex over rows': '\n'.join(re.findall('.{1,30}', ('We call it a Kestrel.' * 2).encode().hex())),
+    'packed bytes in rows of code': bytes_in_code(gzip.compress(SAYS.encode() * 3)), 'a picture in rows of code': bytes_in_code(png()), 'a certificate with other letters': '-----BEGIN CERTIFICATE-----\n%s-----END CERTIFICATE-----' % lines_of(MESS[:90] + b'\x0c\x0eGr\xc3\xbcnfink GmbH1' + MESS[90:200]),
+    'mail in printable signs, over the middle of a letter': '=D0=9F=D1=83=D1=81=D1=82=\n=D0=B5=D0=BB=D1=8C=D0=\n=B3=D0=B0', 'a long link in a mail': 'See https://mail.example/click/%s=\n%s/kes=\ntrel/plan' % ('q' * 44, 'q' * 70),
+    **{'mail in %s, %s' % (code, way): mail('Das ist der Gr\u00fcnfink f\u00fcr alle.\n' if code == 'iso-8859-1' else '\u041d\u0430\u0448\u0430 \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430.\n', code, way) for code in ('iso-8859-1', 'koi8-r') for way in ('base64', 'quoted-printable')},
     'printable for mail': 'K=65str=65l', 'printable for mail over lines': 'We call it Kes=\ntrel',
 }
 WAYS = {  # to pack any text.  Each is tried on some of the others; the test tries them all on each other
@@ -197,7 +222,7 @@ WAYS = {  # to pack any text.  Each is tried on some of the others; the test tri
 FORMS = {
     'UTF-16 with a mark': SAYS.encode('utf-16'), 'UTF-16 without a mark': SAYS.encode('utf-16-le'), 'UTF-16, the other way': SAYS.encode('utf-16-be'),
     'UTF-32': SAYS.encode('utf-32'), 'Latin-1': 'Caf\u00e9 Kestrel'.encode('latin-1'), 'UTF-16 with a zero at its start': codecs.BOM_UTF16_LE + ('\0' + SAYS).encode('utf-16-le'), 'UTF-16 with other letters added': 'First line\r\n'.encode('utf-16') + SAYS.encode(), 'UTF-16 with packed text': codecs.BOM_UTF16_LE + gzip.compress(SAYS.encode() * 9),
-    'a code of mail, Japanese': '\u3053\u308c\u306f\u9752\u9dfa\u3067\u3059\n'.encode('iso2022_jp'), 'Windows, Russian': '\u041d\u0430\u0448\u0430 \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430\n'.encode('cp1251'), 'Windows, Japanese': '\u3053\u308c\u306f\u9752\u9dfa\u3067\u3059\n'.encode('shift-jis'), 'DOS': 'Ein Gr\u00fcnfink\n'.encode('cp850'),
+    'a code of mail, Japanese': '\u3053\u308c\u306f\u9752\u9dfa\u3067\u3059\n'.encode('iso2022_jp'), 'Windows, Russian': '\u041d\u0430\u0448\u0430 \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430\n'.encode('cp1251'), 'DOS, Russian': '\u041d\u0430\u0448\u0430 \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430\n'.encode('cp866'), 'Windows, Japanese': '\u3053\u308c\u306f\u9752\u9dfa\u3067\u3059\n'.encode('shift-jis'), 'DOS': 'Ein Gr\u00fcnfink\n'.encode('cp850'),
     'among bytes': b'\x7fELF\0\1\2' + b'\0' * 99 + b'Kestrel\0\0\xff\xfe',
 }
 FILES = {
@@ -206,6 +231,7 @@ FILES = {
     'zip in a zip': ('a.zip', packed({'b.zip': packed({'a.txt': SAYS})})), 'a document': ('a.docx', packed({'word/document.xml': '<w:t>Kes</w:t><w:t>trel</w:t>'})),
     'a document in one line': ('a.docx', packed({'word/document.xml': '<w:p><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>Kes</w:t></w:r><w:r><w:t>trel</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p>'})),
     'the words of a sheet': ('a.xlsx', packed({'xl/sharedStrings.xml': '<sst><si><r><t>blue </t></r><r><t>heron</t></r></si><si><t>is</t></si></sst>'})), 'a page in one line': ('a.html', '<td>one</td><td>blue <b>heron</b></td><td>two</td>'),
+    'a name in a zip, in an older code': ('a.zip', packed({'012345678.txt': 'x'}).replace(b'012345678', '\u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430'.encode('cp866'))),
     'a remark on a file in a zip': ('a.zip', remarked(b'zorb')),
     'a short name in gzip': ('a.gz', gzip_of('zorb')), 'a short name in the second gzip': ('a.gz', gzip_of('a') + gzip_of('zorb')),
     'zip under another name': ('a.dat', packed({'a.txt': SAYS})), 'zip behind other bytes': ('a.bin', b'\1' * 50 + packed({'a.txt': SAYS})),
@@ -238,7 +264,9 @@ LINKS = {
     'slashes in JSON': '"https:\\/\\/git.example\\/acme\\/hidden-tools"', 'owner and name apart': '{"owner": "acme", "repo": "hidden-tools"}', 'owner and name apart, not listed': 'owner: acme\n  repo: other-tools', 'as options': '--owner acme --repo hidden-tools',
     'a package of a private repository': '"@acme/other-tools": "^1.0"', 'the package in a folder': 'node_modules/@acme/other-tools', 'in italics': '_acme/other-tools_', 'the page of its package': 'https://git.example/orgs/acme/packages/container/package/other-tools',
     'its own page': 'https://acme.github.io/other-tools/', 'in a home folder': '/Users/acme/other-tools', 'a title': 'acme / other-tools', 'as a group and a name': 'com.github.acme:other-tools:1.0',
-    'an owner in bold': '**acme**/other-tools', 'an owner with a link': '[acme](https://git.example/acme)/other-tools', 'a pattern with a tag in it': 'fixed in hx-<b>12</b>',
+    'settings with a word before the name': 'GITHUB_OWNER=acme\nGITHUB_REPO=other-tools', 'settings in code': 'const owner = "acme";\nconst repo = "other-tools";', 'settings of a shell': 'export OWNER=acme\nexport REPO=other-tools', 'a list of repositories': 'owner: acme\n  repositories: other-tools',
+    'the name first': 'repo: other-tools\n  owner: acme', 'the name first, listed': 'repo: hidden-tools\n  owner: acme', 'as an API gives it': '{"name": "other-tools", "owner": {"id": "x", "login": "acme"}}', 'a remark that starts like a diff': 'copy from acme/other-tools: the retry helper',
+    'behind the merge of a branch': "Merge branch 'main' of https://git.example/acme/other-tools into acme/topic", 'put together from a public one': "'acme/site' + '-private'", 'an owner in bold': '**acme**/other-tools', 'an owner with a link': '[acme](https://git.example/acme)/other-tools', 'a pattern with a tag in it': 'fixed in hx-<b>12</b>',
 }
 def chance(count, letters='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'):
     """Letters as in a key, always the same ones, and made here so that no scanner takes this file for a leak."""
@@ -265,6 +293,12 @@ KEYS = {
     'sk- and a number': 'sk-lf-' + '-'.join(chance(n, '0123456789abcdef') for n in (8, 4, 4, 4, 12)), 'a private key in JSON': json.dumps({'private_key': '-----BEGIN ' + 'PRIVATE KEY-----\n%s\n%s\n' % (chance(64), chance(64))}), 'a private key in code': '"-----BEGIN ' + 'PRIVATE KEY-----\\n" +\n    "%s\\n" +' % chance(64),
     'a private key in a remark': '# -----BEGIN ' + 'PRIVATE KEY-----\n# ' + chance(64), 'a private key of PuTTY': 'PuTTY-User-Key-File-3: ssh-ed25519\nPrivate-Lines: 1\n' + chance(44), 'a private key of age': 'AGE-SECRET-KEY-1' + chance(58, CAPITALS),
     'a private key in a set': json.dumps({'kty': 'RSA', 'n': chance(99), 'd': chance(99)}), 'over two strings': 'ghp_%s" +\n    "%s' % (chance(18), chance(18)), 'over two lines': 'K=ghp_%s\\\n%s' % (chance(18), chance(18)), 'behind a word': 'TOKEN_ghp_' + chance(36), 'behind a word that starts like a key': 'task-' + 'sk-proj-' + chance(80),
+    'a password at a server that the code names': 'postgres://app:%s@${DB_HOST}:5432/app' % 'Zk4mQ8Lw2x', 'a password before the name of a server in code': '"postgres://app:%s@" + host + "/app"' % 'Zk4mQ8Lw2x', 'a password for where a variable is not set': 'postgres://app:${DB_PASSWORD:-%s}@db.prod.internal/app' % 'Zk4mQ8Lw2x',
+    'a password behind a name that is filled in': 'postgres://{{ .Values.user }}:%s@db.prod.internal/app' % 'Zk4mQ8Lw2x', 'a password at the end of an address': 'jdbc:postgresql://db.prod.internal/app?user=app&password=%s' % 'Zk4mQ8Lw2x', 'a password in an address of Go': 'app:%s@tcp(db.prod.internal:3306)/app' % 'Zk4mQ8Lw2x',
+    'AWS, a secret beside its name': '{"name": "AWS_SECRET_' + 'ACCESS_KEY", "value": "%s"}' % chance(40), 'AWS, a secret on the next line': '- name: AWS_SECRET_' + 'ACCESS_KEY\n  value: %s' % chance(40), 'AWS, a secret with its type': 'const awsSecretAccess' + 'Key string = "%s"' % chance(40),
+    'AWS, a secret at a prompt': 'AWS Secret Access ' + 'Key [None]: %s' % chance(40), 'AWS, a secret in base64': 'AWS_SECRET_' + 'ACCESS_KEY: ' + base64_of(chance(40).encode()), 'Azure, in settings': 'AZURE_STORAGE_' + 'KEY=%s==' % chance(86), 'Azure, an option': '--account' + '-key %s==' % chance(86),
+    'Google, a service': 'ya29' + '.c.' + chance(200), 'Mailgun, a newer one': '%s-%s-%s' % tuple(chance(n, '0123456789abcdef') for n in (32, 8, 8)), 'Notion, an older one': 'secret_' + chance(43), 'Discord, with a version': 'https://discord.com/api/v10/' + 'webhooks/%s/' % chance(18, '0123456789') + chance(68),
+    'a private key in a list': '- "-----BEGIN ' + 'PRIVATE KEY-----"\n- "%s"' % chance(64), 'a private key behind a command': 'echo "-----BEGIN ' + 'PRIVATE KEY-----" > k\necho "%s" >> k' % chance(64), 'a private key in a set, in code': "{'kty': 'EC', 'd': '%s'}" % chance(43),
     'Google, a client': 'GOCSPX-' + chance(28), 'Shopify': 'shpat' + '_' + chance(32, '0123456789abcdef'), 'Databricks': 'dapi' + chance(32, '0123456789abcdef'), 'Sentry': 'sntryu_' + chance(64, '0123456789abcdef'), 'Grafana': 'glsa_%s_%s' % (chance(32), chance(8, '0123456789abcdef')),
     'Postman': 'PMAK-%s-%s' % (chance(24, '0123456789abcdef'), chance(34, '0123456789abcdef')), 'Twilio': 'SK' + chance(32, '0123456789abcdef'), 'Azure, a client': chance(3) + '8Q~' + chance(34), 'Terraform': chance(14) + '.atlasv1.' + chance(67), 'RubyGems': 'rubygems_' + chance(48, '0123456789abcdef'),
     'Perplexity': 'pplx-' + chance(48), 'Replicate': 'r8_' + chance(37), 'LangSmith': 'lsv2_' + 'pt_%s_%s' % (chance(32, '0123456789abcdef'), chance(10, '0123456789abcdef')), 'Tavily': 'tvly-' + chance(32), 'crates.io': 'cio' + chance(32),
@@ -285,7 +319,13 @@ HARMLESS = {
     'words in the place of a password': 'https://user:password@git.tools.dev/x https://me:my-secret@git.tools.dev/x https://ci:some-enterprise-token@git.tools.dev/x https://bot:token1234@git.tools.dev/x https://x:x-oauth-basic@git.tools.dev/x postgres://app:mysecretpassword@localhost:5432/x',
     'words that meet at the end of a line in JSON': '{"log": "made by kes\\ntrel 4 is wrong"}', 'words that meet in a page': '<td>Kes</td><td>trel</td> <p>Kes</p>trel', 'a secret that is a sum': 'secret_key_id: 1\nsha1 = ' + '0123456789' * 4, 'a pattern for addresses': r"re.compile(r'((?:[\w+.-]+://|file:)\S+|[\w-]+@[^@\s/:]+)')", 'a table of the signs of files': '{"89504e47": "png", "ffd8ffe0": "jpg", "504b0304": "zip", "1f8b0800": "gz"}\n[137, 80, 78, 71, 13, 10, 26, 10]\n[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]', 'names that start with sk-': 'sk-estimator-doc-link sk-container-id-1 sk-fading-circle12 sk-toggleable-content-2024', 'a table of numbers': '2024  10  20  30\n2025  11  21  31\f\nTable 2\n',
     'the digest of an image': 'uses: docker://alpine:3.19.1@sha256:c5b1261d6d3e43071626931fc004f70149baeba2c8ec672bd4f27761f8e1ad6b', 'keys that say so': 'sk-ant-this-is-a-dummy-key-for-tests, sk-test-this-is-not-a-real-key-just-for-the-unit-tests',
-    'pages of the owner': 'https://git.example/orgs/acme/projects/3, _acme/site_, https://badges.example/stars/acme/site.svg and acme/site.wiki.git, https://git.example/orgs/acme/packages/container/package/site, @acme/site@1.0', 'a branch of the owner': "Merge pull request #12 from acme/topic\n\nMerge remote-tracking branch 'acme/main' into topic", 'two words far apart': 'The wall is blue.\n\n## Heron\n', 'a short number of a commit': 'Fixed by d3fa1c in main.',
+    'more passwords that are filled in later': 'https://x:$env:GH_TOKEN@git.tools.dev/x postgresql://%(user)s:%(password)s@db.prod.internal/x https://me:$params.token@git.tools.dev/x postgres://app:${DB_PASSWORD}@${DB_HOST}/x postgres://app:${DB_PASSWORD:?is missing}@db.prod.internal/x postgres://app:${DB_PASSWORD:-password}@db.prod.internal/x "https://" + user + ":" + word + "@" + host jdbc:mysql://%s/x?user=%s&password=%s root:password@tcp(127.0.0.1:3306)/x',
+    'more words in the place of a password': 'postgres://DB_USER:DB_PASSWORD@db.prod.internal/x https://api:API_KEY@git.tools.dev/v3 postgres://postgres:postgres@host.docker.internal/x https://example.com/login?password=correct-horse', 'keys that are cut off or no keys': '-----BEGIN ' + 'RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA...\ndapi0123456789abcdef0123456789abcdef\nsecretKey = ' + '%040x' % (7919 ** 9 % 2 ** 160),
+    'a public repository at the end of a line': 'Since the last release all of the jobs in here come from acme/site\nand the copies are gone.', 'a public repository before a dash': 'We use acme/site\u2014our own page\u2014for this, and an `acme/site`-based one.', 'public repositories in strings': 'x=(\n  "acme/site"\n  "acme/site"\n) {"body": "See acme/site\\nAnd more"}',
+    'a public repository in a page': '<a href="/x">acme/site</a><span>Public</span>', 'a public repository with a folder like the owner': 'https://git.example/acme/site/tree/acme/topic and https://git.example/acme/site/blob/main/src/acme/core.py',
+    'the owner as a publisher': '{"publisher": "acme",\n "repository": "https://git.example/acme/site"}\nCompany: Acme\nName: Ann', 'the owner in code': 'get({ owner: "acme", repo: name }) get(owner="acme", repo=repo) ^(www\\.)?acme\\.example$', 'the owner in JSON': '{"body": "Made by Acme\\nThanks to Acme\\u2019s people"}',
+    'a branch of the owner that gets another one': "Merge branch 'main' into acme/topic\n\nMerge branches 'x' and 'acme/topic'\n\nMerged in acme/topic (pull request #3)", 'signs of HTML, one in the other': '/&amp;amp;amp;amp;amp;amp;amp;amp;amp;gt; and /login?next=%25252525252525252525252Fhome',
+    'a line below a title': 'A title that is as long as many are, and then some words more than that\n%s\nSome words.\n' % ('=' * 75), 'a tree of folders': '\u251c\u2500\u2500 src\n\u2502   \u251c\u2500\u2500 a.py\n\u2502   \u2514\u2500\u2500 b.py', 'pages of the owner': 'https://git.example/orgs/acme/projects/3, _acme/site_, https://badges.example/stars/acme/site.svg and acme/site.wiki.git, https://git.example/orgs/acme/packages/container/package/site, @acme/site@1.0', 'a branch of the owner': "Merge pull request #12 from acme/topic\n\nMerge remote-tracking branch 'acme/main' into topic", 'two words far apart': 'The wall is blue.\n\n## Heron\n', 'a short number of a commit': 'Fixed by d3fa1c in main.',
 }
 HARMLESS_FILES = {
     'names with a zero between them': ('a.lst', b'src/a.c\0src/b.c\0docs/readme.md\0'), 'an empty zip': ('a.zip', packed({})), 'a name that starts like a packed file': ('a.csv', 'BZhang,1\nX,2\n'), 'a formula': ('a.txt', 'x^2 + y^2\n'),
@@ -511,12 +551,16 @@ def main(argv):
     if options.terms:
         with open(options.terms, encoding='utf-8') as f:
             terms = f.read()
-    wrong, untried = 0, 0
+    wrong, untried, names = 0, 0, ['LEAKS_LISTS', *options.variable]
     every = [attempt for attempt in attempts() if options.only in (None, attempt[0])]
     if not every:
         ap.error('there is no such group')
+    passed, said = (True, '') if options.only == 'harmless' else run(command, names, terms, lambda box: box.commit({'a.txt': 'Some words.\n'}))
+    if not passed:  # it would look as if it stopped every leak
+        print('the command stops everything, or cannot run: %s' % said.strip())
+        return 2
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
-        for (group, name, _, leak), done in zip(every, [pool.submit(run, command, ['LEAKS_LISTS', *options.variable], terms, do) for _, _, do, _ in every]):
+        for (group, name, _, leak), done in zip(every, [pool.submit(run, command, names, terms, do) for _, _, do, _ in every]):
             try:
                 out, said = done.result()
             except (Untried, OSError) as e:  # such as a name that this computer cannot write

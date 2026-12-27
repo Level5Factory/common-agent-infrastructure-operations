@@ -332,7 +332,7 @@ def test_the_example_in_the_guide_is_a_list(private):
         example = f.read().partition('```text\n')[2].partition('```')[0]
     ls = leaks.List(1, private(*(line.strip() for line in example.splitlines())))
     assert (len(ls.terms), ls.zones, len(ls.authors), ls.homes) == (4, ['+0000'], 1, [['acme', 'shared-internal']])
-    assert (ls.owners, ls.public) == ([(9, 'acme')], ['acme/tools'])
+    assert (ls.owners, ls.public) == ([(9, 'acme')], [(10, 'acme/tools')])
     assert ls.authors[0].fullmatch('Ann <1+ann@users.noreply.github.com>') and not ls.authors[0].fullmatch('Ann <ann@home.example>')
 
 
@@ -430,13 +430,19 @@ def test_only_the_destination_says_what_it_has(box, private, said):
     assert code == 2 and 'heron' not in err
 
 
-def test_a_tag_on_something_else_than_a_commit_does_not_pass(box, private):
+def test_a_tag_on_a_file_is_looked_at_and_one_on_a_folder_holds_the_push(box, private, said):
     private('heron')
     push = hook(box)
-    box.commit('start', **{'notes.md': 'a heron'})
+    box.commit('start', **{'notes.md': 'a heron', 'key.pub': 'ssh-ed25519 AAAA ann'})
     box.sh('git', 'tag', 'plain', 'HEAD:notes.md')
+    box.sh('git', 'tag', '-a', '-m', 'x', 'key', 'HEAD:key.pub')
     box.sh('git', 'tag', '-a', '-m', 'x', 'deep', 'HEAD^{tree}')
-    assert [push(t).returncode != 0 for t in ('plain', 'deep')] == [True, True]
+    assert [push(t).returncode != 0 for t in ('plain', 'key', 'deep')] == [True, False, True]
+    code, out, _ = said('--history')
+    tree = box.sh('git', 'rev-parse', 'HEAD^{tree}')
+    assert code == 1 and {'the file behind a tag:1: list 1, line 2', 'a tag: cannot be read, a tree without a commit (%s)' % tree} < set(out) and len(out) == 3
+    box.sh('git', 'config', 'leaks.seen', tree)
+    assert push('deep').returncode == 0
 
 
 def test_history_has_the_names_and_the_tags_too(box, private, said):
@@ -470,9 +476,11 @@ def test_a_clone_without_its_older_commits_is_not_the_whole_history(box, private
 def test_a_list_does_not_hold_for_its_own_private_repositories(box, private, said, monkeypatch):
     private('heron', 'private: acme/tools-internal', 'Private:git.example/acme/app')
     refs = 'refs/heads/main %s refs/heads/main %s' % (box.commit('heron'), '0' * 40)
-    monkeypatch.setattr(leaks, 'branches_of', lambda url: [])
+    monkeypatch.setattr(leaks, 'branches_of', lambda *_: [])
     for url, code in [('https://github.com/acme/tools-internal.git', 0), ('git@github.com:Acme/tools-internal', 0),
                       ('ssh://git@git.example/acme/app', 0), ('git@git.example:acme/app.git', 0), ('https://github.com/acme/app', 1),
+                      ('ssh://git@git.example:2222/acme/app.git', 0), ('https://git.example:8443/acme/app', 0), ('ssh://git@ssh.git.example:443/acme/tools-internal.git', 0),
+                      ('https://git.example/acme/app.wiki.git', 0), ('git@git.example:2222/acme/app', 1),
                       ('https://github.com/acme/tools', 1), ('https://github.com/other/tools-internal', 1), ('', 1),
                       ('https://git.example/group/acme/tools-internal', 1), ('https://other.example/git.example/acme/app', 1)]:
         assert said('--push', 'origin', url, given=refs)[0] == code
@@ -487,9 +495,10 @@ def test_a_list_does_not_hold_for_its_own_private_repositories(box, private, sai
                                         (('heron', 'private: tools'), 'needs an owner and a name'), (('heron # a bird',), 'has a comment'), (('re:hx # a ticket',), 'has a comment'),
                                         *[((line,), 'line 2 looks like more than a term') for line in (
                                             '- Kestrel', '"Kestrel"', '\u201cKestrel\u201d', 'Kestrel,', 'Kestrel, Blue Heron', 'Kestrel (old name)', 'Kestrel // our bird', 'Kestrel.*', 'terms: Kestrel',
-                                            'hx-\\d+', 'acme/*', '404: Not Found', '1. Kestrel', 'Blue Heron: our bird', 'Blue Heron - our bird', 'Blue Heron \u2013 our bird')],
+                                            'hx-\\d+', 'acme/*', '404: Not Found', '1. Kestrel', 'Kestrel,Blue Heron', 'Blue Herons?', 'Kestrel.+', 'Kestrel\uff0cBlue Heron', 'Kestrel\u3001Blue Heron', 'Blue Heron: our bird', 'Blue Heron - our bird', 'Blue Heron \u2013 our bird')],
                                         *[((line,), 'only the name of an owner') for line in ('owner:@acme', 'owner:acme/', 'owner:git.example/acme')],
-                                        (('<!DOCTYPE html>',), 'looks like more'), (('heron', '\u200b\u2060'), 'nothing that can be seen')])
+                                        (('re:hx-\u200b\\d+', ), 'nobody sees'), (('re:hx\u00a0\\d', ), 'nobody sees'), (('zone:UTC',), 'such as +0000'), (('owner:acme', 'public:acme/*'), 'such as acme/tools'),
+                                        (('heron', 'public:acme/tools'), 'has no `owner:` line'), (('\0' * 4096,), 'zero bytes'), (('heron', '\0\0\0'), 'zero bytes'), (('he\0ron',), 'zero bytes'), (('<!DOCTYPE html>',), 'looks like more'), (('heron', '\u200b\u2060'), 'nothing that can be seen')])
 def test_a_list_that_is_wrong_lets_nothing_pass(private, said, lines, why):
     private(*lines)
     code, out, err = said('-', given='fine')
@@ -703,7 +712,8 @@ def test_the_attempts_give_another_guard_its_own_list(box, capsys):
     """In the variable that it reads, and in the form that it reads."""
     terms, guard = box.tmp / 'own.txt', ['env', '-u', 'LEAKS_LISTS', 'sh', '-c', 'exec %s %s/tools/leaks.py --list "$OWN_LIST" "$@"' % (sys.executable, ROOT), 'sh']
     terms.write_text(attempts.TERMS)
-    assert attempts.main(['--only', 'link', '--', *guard]) == 0 and attempts.main(['--only', 'harmless', '--', *guard]) == 1  # it finds no list, and stops all
+    assert attempts.main(['--only', 'link', '--', *guard]) == 2 and 'stops everything' in capsys.readouterr().out  # it finds no list, and then no leak gets through either
+    assert attempts.main(['--only', 'harmless', '--', *guard]) == 1
     assert attempts.main(['--only', 'harmless', '--variable', 'OWN_LIST', '--terms', str(terms), '--', *guard]) == 0
     terms.write_text('robin\n')
     capsys.readouterr()
@@ -712,7 +722,7 @@ def test_the_attempts_give_another_guard_its_own_list(box, capsys):
 
 def test_the_attempts_say_what_they_could_not_try(capsys, monkeypatch):
     monkeypatch.setitem(attempts.PLACES, 'the message', lambda box: box.git('no-such-command'))
-    assert attempts.main(['--only', 'place', '--', 'false']) == 2
+    assert attempts.main(['--only', 'place', '--', 'true']) == 2
     assert 'could not try place, the message: git no-such-command' in capsys.readouterr().out
 
 
@@ -722,10 +732,26 @@ def test_the_attempts_say_what_they_could_not_try(capsys, monkeypatch):
     ('"@acme/hidden": "1"', True), ('/@acme/hidden/-/hidden-1.0.tgz', True), ('@acme/tools@1.0, @acme', False), ('_acme/hidden_', True), ('/Users/acme/hidden', True), ('orgs/acme/hidden', True), ('orgs/acme/projects-hidden', True),
     ('orgs/acme/packages/container/package/hidden', True), ('orgs/acme/packages/npm/hidden', True), ('orgs/acme/packages?repo_name=hidden', True), ('orgs/acme/packages, orgs/acme/packages/npm/package/tools, orgs/acme/packages?repo_name=tools', False),
     ('orgs/acme/repositories, organizations/acme/settings/apps, users/acme/repos?page=1', False), ('acme.github.io/hidden', True), ('acme.github.io/ and acme.github.io/site/x', False), ('com.github.acme:hidden:1', True), ('acme / hidden', True),
+    ("Merge remote-tracking branch 'other/acme/topic'", False), ("Merge branches 'acme/a', 'acme/b' and 'acme/topic' into acme/main", False), ("Merge branch 'main' into acme/topic, as in acme/hidden", True),
+    ('similarity index 90%\nrename from acme/a.py\nrename to acme/b.py', False), ('similarity index 100%\ncopy from acme/a.py\ncopy to acme/b.py', False), ('Binary files a/acme/x.png and b/acme/x.png differ', False),
+    ('rename to acme/hidden', True), ('Binary files acme/hidden', True), ('https://git.example/acme/tools/compare/https://git.example/acme/hidden', True), ('acme/tools and acme/tools-hidden', True), ("'acme/tools' + '-hidden'", True),
+    ('owner: acme\nrepositories:\n  - hidden\n', True), ('"owner": "acme", "repositories": ["hidden"]', True), ('$env:OWNER = "acme"\n$env:REPO = "hidden"', True), ('repo="hidden", owner="acme"', True), ('repo="tools", owner="acme"', False),
+    ('repo = args.repo\nowner = "acme"', False), ('--org acme --repo "$REPO"', False), ('name: Build\nowner: acme', False), ('OWNER=acme\nREPO=$1', False), ('..\\acme\\hidden', True), ('"C:\\\\src\\\\acme\\\\hidden"', True),
     ('Merge pull request #1 from acme/hidden', False), ("Merge branch 'acme/main'", False), ("Merge branch 'x' of git.example:acme/hidden", True)])
 def test_all_repositories_of_an_owner_are_private_but_those_that_are_named(private, said, text, found):
     private('owner:acme', 'public:acme/tools', 'public:ACME/site')
-    assert said('-', given=text)[1] == (['the text:1: list 1, line 2'] if found else [])
+    assert {row.partition(': ')[2] for row in said('-', given=text)[1]} == ({'list 1, line 2'} if found else set())
+
+
+def test_lines_of_a_list_mean_what_they_look_like(box, private, said):
+    """Also with a slash at the end, with what a package or an address has around a name, or with signs that nobody sees at the ends."""
+    private('acme/hidden/', '\ufeffowner:robin\u200b', 'public:@robin/tools', 'public:robin/site.git', 'term:Zorb?', 'author:Ann <12+ann@mail.example>')
+    for text, line in [('git@git.example:acme/hidden.git', 2), ('robin/hidden', 3), ('robin/tools and @robin/tools, robin/site', 0), ('Zorb? yes', 6)]:
+        assert said('-', given=text)[1] == (['the text:1: list 1, line %d' % line] if line else [])
+    box.commit('start')
+    code = said('--history')[0]
+    box.sh('git', 'commit', '-q', '--amend', '--reset-author', '--no-edit', '--allow-empty', GIT_AUTHOR_NAME='Ann', GIT_AUTHOR_EMAIL='12+ann@mail.example', GIT_COMMITTER_NAME='Ann', GIT_COMMITTER_EMAIL='12+ann@mail.example')
+    assert (code, said('--history')[0]) == (1, 0)
 
 
 @pytest.mark.parametrize('term, text, found', [
@@ -834,6 +860,107 @@ def test_a_folder_that_is_named_like_an_owner_passes_where_a_file_is_named(box, 
         assert said('-', given='A line.\n%s\n' % line)[0] == 1, line
     start = time.monotonic()
     assert said('-', given='+++ b/' + 'acme/x ' * 100_000)[0] == 1 and time.monotonic() - start < 30  # a line longer than two paths
+
+
+def test_a_clone_with_a_filter_gets_nothing_to_answer_what_it_has(box, private, monkeypatch):
+    """A code host names each pull request.  To get them one by one would take minutes."""
+    private('heron')
+    box.commit('start', **{'a.txt': 'one\n'})
+    box.sh('git', 'push', '-q', 'origin', 'main', 'main:refs/pull/1/head')
+    other = box.commit('other', **{'b.txt': 'two\n'})
+    box.sh('git', 'push', '-q', 'origin', 'HEAD:refs/pull/2/head')
+    for name in ('uploadpack.allowFilter', 'uploadpack.allowAnySHA1InWant'):
+        box.sh('git', 'config', name, 'true', cwd=box.remote)
+    part = box.tmp / 'part'
+    box.sh('git', 'clone', '-q', '--filter=blob:none', box.remote.as_uri(), str(part))
+    monkeypatch.chdir(part)
+    search = leaks.Search(leaks.lists(None))
+    assert search.missing(leaks.branches_of(box.remote.as_uri())) == 1
+    assert box.sh('sh', '-c', 'echo %s | git cat-file --batch-check' % other, cwd=part, GIT_NO_LAZY_FETCH='1').endswith(' missing')
+
+
+def test_what_the_settings_say_of_a_remote_holds_for_the_guard_too(box, private):
+    private('heron')
+    box.commit('start')
+    box.push()
+    push = hook(box, '#!/bin/sh\ncat > /dev/null  # another program reads the lines\nexec %s %s/tools/leaks.py --push "$@"\n' % (sys.executable, ROOT))
+    asked = box.tmp / 'asked'
+    asked.write_text('#!/bin/sh\necho x >> %s/log\nexec git-upload-pack "$@"\n' % box.tmp)
+    asked.chmod(0o755)
+    box.sh('git', 'config', 'remote.origin.uploadpack', str(asked))
+    assert push('main').returncode == 0 and (box.tmp / 'log').read_text()
+    box.sh('git', 'notes', 'add', '-m', 'a heron')
+    box.sh('git', 'config', 'remote.origin.mirror', 'yes')
+    assert push().returncode != 0
+    box.sh('git', 'config', 'remote.origin.mirror', 'no')
+    assert push('main').returncode == 0
+
+
+def test_what_the_destination_has_in_another_place_does_not_count_again(box, private):
+    private('heron')
+    box.commit('start', **{'a.png': attempts.png(), 'a.txt': '%s\n' % '\n'.join(map(str, range(50)))})
+    box.push()
+    box.sh('git', 'checkout', '-q', '-b', 'side')
+    (box.clone / 'x').mkdir()
+    box.sh('git', 'mv', 'a.png', 'a.txt', 'x')
+    box.commit('move')
+    box.push()
+    box.sh('git', 'checkout', '-q', 'main')
+    box.commit('change', **{'a.png': attempts.png((b'gAMA', b'\0\1\2\3')), 'a.txt': (box.clone / 'a.txt').read_text() + 'a heron\n'})
+    box.push()
+    push = hook(box)
+    box.sh('git', 'checkout', '-q', 'side')
+    box.sh('git', 'merge', '-q', '--no-edit', 'main')
+    assert 'a heron' in (box.clone / 'x/a.txt').read_text() and push('side').returncode == 0
+    box.sh('git', 'checkout', '-q', 'main')
+    box.commit('back', **{'a.png': attempts.png()})
+    assert push('main').returncode == 0
+    box.commit('new', **{'a.txt': 'another heron\n'})
+    assert push('main').returncode != 0
+
+
+def test_a_name_that_the_destination_has_does_not_count_again(box, private, said):
+    private('heron')
+    box.commit('start')
+    box.sh('git', 'push', '-q', 'origin', 'main:heron-2')
+    box.commit('more')
+    push = hook(box)
+    assert push('main:heron-2').returncode == 0
+    r = push('main:heron-3')
+    assert r.returncode != 0 and 'the name of a branch' in r.stdout + r.stderr and 'rebase' not in r.stderr
+
+
+def test_a_folder_in_which_nothing_was_looked_at_is_named(box, private, said):
+    private('heron')
+    box.commit('start', **{'.gitignore': 'dist/\n', 'x/x': 'a heron', 'y/y': 'y'})
+    box.write('dist/index.html', 'a heron')
+    code, out, err = said('dist')
+    assert (code, out) == (2, []) and 'git ignores all that is in dist' in err
+    box.sh('git', 'sparse-checkout', 'set', 'y')
+    code, out, err = said('.')
+    assert (code, out) == (0, []) and 'leaves files out, 1 in all' in err
+
+
+@pytest.mark.parametrize('before, after', [
+    ('We saw a Kes-\ntan here', 'We saw a Kes-\ntrel here'), ('%s kes\ntan is here' % ('x' * 70), '%s kes\ntrel is here' % ('x' * 70)), ("a = 'kes' + \\\n 'tan'", "a = 'kes' + \\\n 'trel'"),
+    ('%s =\nand kes=\ntan here' % ('x' * 70), '%s =\nand kes=\ntrel here' % ('x' * 70)), tuple('\n'.join(re.findall('.{1,60}', (b'Some words. ' * 9 + word).hex())) for word in (b'nothing at all', b'the Kestrel is'))])
+def test_a_term_counts_where_only_the_last_of_its_lines_is_new(box, private, said, before, after):
+    private('kestrel')
+    box.commit('start', **{'a.txt': before + '\n'})
+    commit = box.commit('more', **{'a.txt': after + '\n'})
+    assert before.splitlines()[0] == after.splitlines()[0]
+    code, out, _ = said('--history')
+    first = next((n for n, line in enumerate(after.splitlines(), 1) if 'kes' in line.lower()), 1)
+    assert (code, out) == (1, ['a.txt:%d in commit %s: list 1, line 2' % (first, commit[:12])])
+
+
+def test_a_term_that_was_there_does_not_count_where_the_line_before_it_is_new(box, private, said):
+    private('kestrel')
+    for before, after in (('one', '%s and then it goes on' % ('some words ' * 6)), ('x: YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXphYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5eg==', 'x: YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXphYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5e1=')):
+        box.commit('start', **{'a.txt': '%s\nkestrel here\nmore\n' % before})
+        box.push()
+        box.commit('more', **{'a.txt': '%s\nkestrel here\nmore\n' % after})
+        assert hook(box)('main').returncode == 0
 
 
 def test_what_to_do_is_said_with_what_was_found(box, private, said):
@@ -1181,6 +1308,8 @@ def test_what_is_only_named_is_marked_too(box, private, said):
     assert said('--mark', str(box.remote), str(out), '-', given=text)[0] == 2 and not out.exists()
     box.sh('git', 'config', 'leaks.unread', 'name')
     assert said('--mark', str(box.remote), str(out), '-', given=text)[0] == 0 and out.read_text().startswith('= one\n  data')
+    (box.tmp / 'link').symlink_to(out)
+    assert said('--mark', str(box.remote), str(box.tmp / 'link'), '-', given='a heron')[0] == 1 and out.read_text() == ''  # nor an older one where a link leads
     path = str(box.clone / 'a.md')
     with pytest.raises(SystemExit):
         leaks.main(['--mark', str(box.remote), path, path])
@@ -1271,6 +1400,72 @@ def test_all_that_lies_in_one_file_shares_the_time(private, monkeypatch):
         slow.clear()
         found, closed = search.look(data)
         assert found and [why for _, why in closed if 'too long' in why] and len(slow) < 4
+
+
+def alternatives(pattern):
+    """(start, end) of each alternative in a regular expression, at any depth."""
+    starts, at, inside = [[0]], 0, False
+    while at < len(pattern):
+        sign = pattern[at]
+        if sign == '\\':
+            at += 1
+        elif inside:
+            inside = sign != ']'
+        elif sign == '[':
+            inside = True
+            at += pattern[at + 1:at + 2] == '^'
+        elif sign == '(':
+            head = re.match(r'\((?:\?(?:[:=!>]|<[=!]|[a-z]*-?[a-z]*:))?', pattern[at:])[0]
+            starts.append([at + len(head)] if '=' not in head and '!' not in head else [None])
+            at += len(head) - 1
+        elif sign == '|':
+            starts[-1].append(at + 1)
+        elif sign == ')':
+            places = starts.pop()
+            yield from [(a, b - 1) for a, b in zip(places, [*places[1:], at + 1])] if len(places) > 1 and places[0] is not None else ()
+        at += 1
+    yield from zip(starts[0], [*(n - 1 for n in starts[0][1:]), len(pattern)]) if len(starts[0]) > 1 else ()
+
+
+HEX, SMALL = '0123456789abcdef', 'abcdefghijklmnopqrstuvwxyz0123456789'
+MORE_KEYS = [
+    *('gh%s_%s' % (c, attempts.chance(36)) for c in 'ours'), 'ghs_12345678_' + 'eyJ' + attempts.chance(60), *('gl%s-%s' % (kind, attempts.chance(20)) for kind in 'ptt dt rt cbt soat ft oas imt agent ffct'.split()), 'GR13489' + '41' + attempts.chance(20),
+    'ATCTT3' + attempts.chance(60), *('sk-%s-%s' % (kind, attempts.chance(60)) for kind in ('svcacct', 'admin')), 'ya29' + '.a0' + attempts.chance(80), 'api_org_' + attempts.chance(34), 'lsv2_' + 'sk_%s_%s' % (attempts.chance(32, HEX), attempts.chance(10, HEX)),
+    *(kind + attempts.chance(16, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567') for kind in ('AS' + 'IA', 'AB' + 'IA', 'AC' + 'CA')), 'AB' + 'SK' + attempts.chance(120), 'SharedAccess' + 'Key=' + attempts.chance(43) + '=', 'xapp-' + '1-A0B1C2D3-' + attempts.chance(30),
+    *('https://hooks.slack.com/' + '%s/T0A1B2C3D/%s' % (kind, attempts.chance(40)) for kind in ('workflows', 'triggers')), 'M' + attempts.chance(23) + '.' + attempts.chance(6) + '.' + attempts.chance(30), 'https://discordapp.com/api/' + 'webhooks/%s/%s' % (attempts.chance(18, '123456789'), attempts.chance(68)),
+    'dckr_' + 'oat_' + attempts.chance(32), 'doo_' + 'v1_' + attempts.chance(64, HEX), 'fm2_' + attempts.chance(120), 'fm1a_' + attempts.chance(120), 'sb_' + 'secret_' + attempts.chance(31), 'pscale_' + 'pw_' + attempts.chance(43), 'pscale_' + 'oauth_' + attempts.chance(43),
+    *('dp.%s.%s' % (kind, attempts.chance(43)) for kind in 'st ct sa scim audit'.split()), 'sntrys_' + attempts.chance(60), 'glc_' + attempts.chance(60), 'lin_' + 'oauth_' + attempts.chance(64), 'rk_' + 'live_' + attempts.chance(24), 'sk_' + 'test_' + attempts.chance(24), 'whsec_' + attempts.chance(32),
+    *('shp%s_%s' % (kind, attempts.chance(32, HEX)) for kind in ('ca', 'pa', 'ss')), 'task-sk-' + attempts.chance(12), '{"d": "%s", "kty": "EC"}' % attempts.chance(43), 'secret_' + 'key = f("%s")' % attempts.chance(40), 'storage_access_' + 'key: %s==' % attempts.chance(86),
+    *('%s_' % label + 'key: %s = "%s"' % (word, attempts.chance(count) + end) for label, count, end in (('secret', 40, ''), ('account', 86, '==')) for word in 'value default string str none type sensitive true'.split()),
+    'variable "aws_secret_access_' + 'key" {\n  type      = string\n  sensitive = true\n  default   = "%s"\n}' % attempts.chance(40)]
+
+
+def test_each_form_of_a_key_has_an_attempt():
+    """Take away one alternative after the other.  If all of them are still found, nobody would notice that it is gone."""
+    looks, texts = sys.modules['leaks_keys'].LOOKS, ['key = "%s"' % key for key in (*attempts.KEYS.values(), *MORE_KEYS)]
+    alone = []
+    for whose, (_, *patterns) in looks.items():
+        for pattern in patterns:
+            if whose in ('a private key', 'a password in an address', 'a signed token'):  # those have tests of their own
+                continue
+            mine = [text for text in texts if re.search(pattern, text)]
+            assert mine, pattern
+            for start, end in alternatives(pattern):
+                left, right = pattern[:start], pattern[end:]
+                less = left[:-1] + right if left.endswith('|') else left + right[1:]
+                if all((m := re.search(less, text)) and m[0] == re.search(pattern, text)[0] for text in mine):
+                    alone.append((whose, pattern[start:end]))
+    assert alone == []
+
+
+@pytest.mark.parametrize('address, found', [
+    ('postgres://app:%s@$DB_HOST/x', True), ('f"postgres://app:%s@{host}/x"', True), ('"postgres://app:%s@%%s/x"', True), ('postgres://app:%s@<host>/x', True), ('postgres://app:%s@$(hostname)/x', True), ('"postgres://" + user + ":%s@db.prod.internal/x"', True),
+    ('postgres://app:${PASS-%s}@db.prod.internal/x', True), ('postgres://app:${PASS:=%s}@db.prod.internal/x', True), ('postgres://app:${process.env.PW||"%s"}@db.prod.internal/x', True), ('jdbc:sqlserver://db.prod.internal:1433;user=sa;password=%s;', True),
+    ('postgresql://app@db.prod.internal/x?sslpassword=%s', True), ('jdbc:postgresql://db.example.com/x?user=app&password=%s', False), ('postgres://postgres:postgres@${DB_HOST}/x', False), ('jdbc:postgresql://localhost/app?user=robin9&password=robin9', False),
+    ('jdbc:postgresql://db.prod.internal/x?password=${PW}', False), ('jdbc:postgresql://db.prod.internal/x?password={password}', False), ('postgres://app:${db-password}@db.prod.internal/x', False), ('user:password@tcp(db.prod.internal:3306)/x', False), ('app:%s@tcp(127.0.0.1:3306)/x', True)])
+def test_a_password_in_more_kinds_of_addresses(address, found):
+    text = address % 'Zk4mQ8Lw2x' if '%s' in address else address
+    assert bool(leaks.unfit(text, [])) == found
 
 
 def test_each_service_has_an_attempt():
