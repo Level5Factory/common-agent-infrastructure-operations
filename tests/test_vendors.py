@@ -123,6 +123,8 @@ def test_why_there_is_no_answer(web, answer, why, waits):
     with pytest.raises(asking.NoAnswer) as stopped:
         web.ask('kilo', limit=300000)
     assert str(stopped.value).startswith(why) and web.waits == waits and len(web.requests) == len(waits) + 1
+    words = [word for word in ('Too many', 'Used up', 'Bad (', 'Who?', 'Busy', 'Gone') if word in why]  # the vendor's own, except about its server
+    assert stopped.value.public == (asking.HUSHED % 'the Kilo gateway' if words else str(stopped.value))
 
 
 def test_what_breaks_off_counts_with_all_that_it_could_have_taken(web):

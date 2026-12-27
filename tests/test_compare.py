@@ -97,6 +97,10 @@ def test_a_change_without_an_answer_counts_and_does_not_stop_the_others(finished
     assert compare.main() == 0
     said = capsys.readouterr().out
     assert 'seconds: Too busy.' in said and '1 of 2 changes got an answer.' in said
+    finished.found = [asking.NoAnswer('Your account is closed', public='Not here.'), FOUND]
+    assert compare.main() == 0
+    said = capsys.readouterr().out
+    assert 'seconds: Not here.' in said and 'closed' not in said
     finished.found = [KeyError(), FOUND]
     assert compare.main() == 0 and 'seconds: KeyError' in capsys.readouterr().out
     finished.found = [asking.NoAnswer('Too busy.')] * 2

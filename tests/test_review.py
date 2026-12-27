@@ -605,6 +605,12 @@ def test_a_request_can_allow_a_longer_answer(api):
     assert [body['max_tokens'] for _, body in api.requests] == [64000]
 
 
+def seen_by(pull, private):
+    """Whether only those who may see the repository can read its logs."""
+    event = json.loads((pull.tmp / 'event.json').read_text())
+    (pull.tmp / 'event.json').write_text(json.dumps({**event, 'repository': {'private': private}}))
+
+
 def why(pull):
     """Why there is no answer.  GitHub would show it in the log if it were an output."""
     assert not pull.output()
@@ -699,10 +705,22 @@ def test_it_asks_again_when_that_can_help(api, pull, first, waits):
     ([failure(529, 'Overloaded')] * 3, 'Overloaded (529)'),
 ])
 def test_otherwise_it_gives_the_reason_and_no_review(api, pull, answers, reason):
+    seen_by(pull, private=True)
     api.answers += answers
     with pytest.raises(SystemExit) as ended:
         rv.ask()
     assert ended.value.code == 1 and not api.answers and why(pull) == reason
+
+
+@pytest.mark.parametrize('answers, told', [
+    ([failure(400, 'Your account is closed')], False), ([failure(429, 'Your account is closed')] * 3, False),
+    ([(200, {}, 'data: %s\n\n' % json.dumps({'type': 'error', 'error': {'message': 'Your account is closed'}}))] * 3, False),
+    ([failure(529, 'Overloaded')] * 3, 'Overloaded (529)')])
+def test_in_public_nobody_learns_what_a_vendor_says_about_the_account(api, pull, capsys, answers, told):
+    api.answers += answers
+    with pytest.raises(SystemExit):
+        rv.ask()
+    assert why(pull) == (told or asking.HUSHED % 'the Claude API') and 'account is closed' not in ''.join(capsys.readouterr())
 
 
 def test_an_api_that_cannot_be_reached_is_a_reason_too(api, pull, monkeypatch):
@@ -765,11 +783,19 @@ def test_an_answer_that_is_missing_or_broken_is_no_approval(pull, monkeypatch, a
     (None, 'The reason: see the log'),
 ])
 def test_when_claude_could_not_answer_the_reason_is_given(pull, monkeypatch, log, said):
+    seen_by(pull, private=True)
     if log is not None:
         (pull.tmp / 'log.json').write_text(json.dumps(log))
     monkeypatch.setenv('LOG', str(pull.tmp / 'log.json') if log is not None else '')
     out, ended, posts = publish(pull, monkeypatch, '')
     assert out == 'verdict=changes\n' and said in ended and posts == []
+
+
+def test_in_public_what_claude_code_says_instead_of_an_answer_is_not_told(pull, monkeypatch):
+    (pull.tmp / 'log.json').write_text(json.dumps([{'type': 'result', 'is_error': True, 'result': 'Your account is closed'}]))
+    monkeypatch.setenv('LOG', str(pull.tmp / 'log.json'))
+    out, ended, posts = publish(pull, monkeypatch, '')
+    assert out == 'verdict=changes\n' and 'The reason: Claude Code gave no answer.' in ended and 'closed' not in ended and posts == []
 
 
 def test_the_reason_of_the_api_is_given_too(pull, monkeypatch):
@@ -806,8 +832,7 @@ CODE_LOG = [{'type': 'result', 'is_error': False, 'total_cost_usd': 0.5, 'modelU
 @pytest.mark.parametrize('show, private, shown', [
     ('private', True, True), ('private', False, False), ('always', False, True), ('never', True, False), ('Always', False, False)])
 def test_the_costs_are_public_only_if_somebody_wants_that(pull, monkeypatch, capsys, show, private, shown):
-    event = json.loads((pull.tmp / 'event.json').read_text())
-    (pull.tmp / 'event.json').write_text(json.dumps({**event, 'repository': {'private': private}}))
+    seen_by(pull, private)
     pull.write('.review/usage.json', json.dumps(API_USED))
     monkeypatch.setenv('SHOW_USAGE', show)
     out, _, (post,) = publish(pull, monkeypatch, FINE)
@@ -849,8 +874,7 @@ def test_a_review_that_is_not_fit_for_the_public_is_posted_without_its_reasons(p
 
 def test_in_a_private_repository_nothing_is_left_out(pull, monkeypatch, capsys):
     monkeypatch.setenv('PRIVATE_TERMS', 'Blue Heron')
-    event = json.loads((pull.tmp / 'event.json').read_text())
-    (pull.tmp / 'event.json').write_text(json.dumps({**event, 'repository': {'private': True}}))
+    seen_by(pull, private=True)
     _, _, (post,) = publish(pull, monkeypatch, NAMES)
     assert 'blue-heron' in post['body'] and post['body'].endswith('approve d1 -->') and 'Leak guard' not in capsys.readouterr().out
 

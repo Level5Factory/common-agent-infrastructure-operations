@@ -6,7 +6,7 @@ on 2026-12-22.
 import json
 import os
 
-from asking import NoAnswer
+from asking import HUSHED, NoAnswer
 from shared import web
 
 NAME = 'the Claude API'
@@ -67,7 +67,7 @@ def answer(asked, limit, used, begun):
                     stop = event['delta']['stop_reason']
                     took.update({k: event['usage'].get(k) or took[k] for k in took})
                 elif kind == 'error':
-                    raise NoAnswer(event['error']['message'], 20)
+                    raise NoAnswer(event['error']['message'], 20, public=HUSHED % NAME)
                 elif kind == 'message_stop':
                     break
             else:

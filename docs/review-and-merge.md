@@ -68,6 +68,8 @@ The reviewer sees titles of commits, issues and pull requests, and a model can a
 
 GitHub keeps no copy of a review that was held back.
 
+**If the model gives no answer, a public log does not say what its vendor said instead.** That can be about your account. The log only says who gave no answer, unless the vendor's own servers are the reason. In a private repository, it says all.
+
 ## Settings
 
 Set these under `with:` in the workflow.

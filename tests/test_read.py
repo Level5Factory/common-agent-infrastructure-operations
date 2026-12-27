@@ -38,7 +38,7 @@ def read(box, monkeypatch, capsys):
             begun()
             used.update(input_tokens=1000, output_tokens=100, cost_usd=0.006)
             if why:
-                raise rd.asking.NoAnswer(why, spent='credit' in why)
+                raise rd.asking.NoAnswer(why, spent='credit' in why, public=None if 'heron' in why else rd.asking.HUSHED % 'the Claude API')
             return {'summary': 'So so.', 'findings': list(findings)}
         run.asked, run.all, run.order = None, [], []
         monkeypatch.setattr(rd.asking, 'answered', answered)
@@ -153,8 +153,13 @@ def test_the_same_commit_is_not_read_twice(read, mark):
     ('Your credit balance is too low to access the Anthropic API. (400)', 0, '::warning title=Not read::Faults in the code: Your credit balance is too low'),
     ('invalid x-api-key (401)', 1, '::error title=Not read::Faults in the code: invalid x-api-key')])
 def test_a_used_up_credit_is_no_failure_and_everything_else_is(read, why, status, said):
+    read.box.answer(R, {'private': True})
     assert said in read(why=why, status=status) and not read.wrote()
     assert json.loads((read.box.tmp / 'output').read_text().split('usage=')[1])['input_tokens'] == 1000
+
+
+def test_in_public_a_used_up_credit_looks_like_every_other_error(read):
+    assert read(why='Your credit is used up', status=1) == read(why='invalid x-api-key', status=1) != ''
 
 
 def test_a_reason_that_is_not_fit_for_the_public_is_not_shown(read, monkeypatch):

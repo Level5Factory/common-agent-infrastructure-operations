@@ -14,7 +14,7 @@ A tool says what it wants to know as one dict, in words that name no vendor:
 The file of a vendor is called as the vendor is in the settings.  It has MODEL, for who names none, and `answer(asked, limit, used, begun)`, which
 asks once and returns the text of the answer.  It reads the key from API_KEY, and
 
-- raises NoAnswer if there is no answer,
+- raises NoAnswer if there is no answer, and gives it HUSHED as `public` where the reason is in the vendor's words,
 - adds to `used` what that took, also when nothing came of it, and names the model there that did answer,
 - asks only if all that there is to read, with a full answer, fits into `limit` tokens,
 - calls `begun` when the answer begins: from then on, another question finds in a cache what this one put there.
@@ -40,16 +40,17 @@ WITHOUT = {  # what a vendor may lack, and what happens then. Nothing here may w
     'form': 'It is told in words how to answer, and the answer is checked here as always.',
     'effort': 'It thinks as hard as it usually does.',
     'same': 'It reads all files anew for each question.'}
+HUSHED = '%s gave no answer. What it said instead can be about the account, so a public log leaves it out.'
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 KINDS = {'object': dict, 'array': list, 'string': str, 'integer': int, 'boolean': bool}
 
 
 class NoAnswer(Exception):
     """Why there is no answer, and in how many seconds to ask again: `wait` is None if that would not help.  `spent` says that the
-    credit is used up, which is no fault."""
-    def __init__(self, reason, wait=None, spent=False):
+    credit is used up, which is no fault.  `public` is what a log that everybody can read says instead of the reason."""
+    def __init__(self, reason, wait=None, spent=False, public=None):
         super().__init__(reason)
-        self.wait, self.spent = wait, spent
+        self.wait, self.spent, self.public = wait, spent, public or reason
 
 
 def known():
@@ -124,8 +125,9 @@ def answered(who, asked, limit, used, begun=lambda: None):
                 raise NoAnswer(fault + '.', 0)
             return found
         except NoAnswer as e:
-            why.append(str(e))
+            why.append((str(e), e.public))
             if e.wait is None or not left:
-                raise NoAnswer(' '.join(dict.fromkeys(why)), spent=e.spent)
+                reason, public = (' '.join(dict.fromkeys(one)) for one in zip(*why))
+                raise NoAnswer(reason, spent=e.spent, public=public)
             print('That gave no answer. The next try comes in %d seconds.' % e.wait)  # who asked decides whether the log may say why
             time.sleep(e.wait)

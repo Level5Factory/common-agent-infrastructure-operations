@@ -6,7 +6,7 @@ import re
 import urllib.error
 import urllib.request
 
-from asking import NoAnswer
+from asking import HUSHED, NoAnswer
 
 
 @contextlib.contextmanager
@@ -28,7 +28,7 @@ def sent(name, address, key, headers, body, spent=None):
         after = e.headers.get('retry-after') or ''
         busy = (e.code in (408, 409, 429) or e.code >= 500) and e.headers.get('x-should-retry') != 'false'
         raise NoAnswer('%s (%d)' % (said, e.code), (min(int(after), 120) if after.isdigit() else 20) if busy else None,
-                       bool(spent and re.search(spent, str(said))))
+                       bool(spent and re.search(spent, str(said))), HUSHED % name if e.code < 500 else None)  # from 500 on, it is about the vendor
     except (OSError, http.client.HTTPException) as e:
         raise NoAnswer('The connection to %s failed: %s' % (name, e), 20)
 
