@@ -509,7 +509,7 @@ def test_a_list_does_not_hold_for_its_own_private_repositories(box, private, sai
                                             'hx-\\d+', 'acme/*', '404: Not Found', '1. Kestrel', 'Kestrel,Blue Heron', 'Blue Herons?', 'Kestrel.+', 'Kestrel\uff0cBlue Heron', 'Kestrel\u3001Blue Heron', 'Blue Heron: our bird', 'Blue Heron - our bird', 'Blue Heron \u2013 our bird')],
                                         *[((line,), 'only the name of an owner') for line in ('owner:@acme', 'owner:acme/', 'owner:git.example/acme')],
                                         (('re:hx-\u200b\\d+', ), 'nobody sees'), (('re:hx\u00a0\\d', ), 'nobody sees'), (('zone:UTC',), 'such as +0000'), (('owner:acme', 'public:acme/*'), 'such as acme/tools'),
-                                        (('heron', 'public:acme/tools'), 'has no `owner:` line'), (('\0' * 4096,), 'zero bytes'), (('heron', '\0\0\0'), 'zero bytes'), (('he\0ron',), 'zero bytes'), (('<!DOCTYPE html>',), 'looks like more'), (('heron', '\u200b\u2060'), 'nothing that can be seen')])
+                                        (('heron', 'public:acme/tools'), 'has no `owner:` line'), (('\0' * 4096,), 'zero bytes'), (('heron', '\0\0\0'), 'zero bytes'), (('he\0ron',), 'zero bytes'), (('<!DOCTYPE html>',), 'looks like more'), (('heron', '\u200b\u2060'), 'nothing that can be seen'), (('heron', 'Teal \u247eorp'), 'line 3 is not found where it stands')])
 def test_a_list_that_is_wrong_lets_nothing_pass(private, said, lines, why):
     private(*lines)
     code, out, err = said('-', given='fine')
@@ -768,7 +768,7 @@ def test_lines_of_a_list_mean_what_they_look_like(box, private, said):
 @pytest.mark.parametrize('term, text, found', [
     ('acme-tools', 'AcmeTools, acme tools', True), ('re:gr\u00f6\u00dfe\\d', 'Gr\u00f6\u200b\u00dfe7', True), ('kestrel', 'pie\u200bk\u0435strel\u200bpie', True), ('kestrel', 'piek\u0435strel', False), ('k-', 'a k', False), ('--dry', '--dry', True), ('ab', 'runAbNow ab2', False), ('ab', 'run ab now', True), ('heron', 'theherons heronry', False), ('heron', 'HERON_2', True),
     ('zorb', 'com/zorb/a/b2/C.java', True), ('zorb', 'files/d/1A2b3C4d5E6f7G8h9I0jKlMnOpQrStUvWxYz0123456/zorb', True), ('zorb', '9cW+8QzXk1uVb7tYp0sR3wEq5aZ/zorb+9cW8QzXk1uVb7tYp0sR3wEq5aZ', True), ('zorb', '9cW+8QzXk1zorB7tYp0sR3wEq5aZ', False), ('zorb', 'search?q=zorb1+1A2b3C4d5E6f7G8h9I0jKlMnOpQrStUvWxYz0123456', True), ('hxt', 'src/hxt/x', True), ('defa', 'the commit d3fa', False), ('kestrel2', 'Kestrel 2', True),
-    ('BlueHeron', 'blue heron', True), ('blue heron', 'Blue\u2122 Heron', True), ('blue heron', 'BlueTM Heron', True), ('Blue\u2122 Heron', 'blue-heron', True), ('kestrel', 'KESTREL\u2122', True), ('Kestrel\u00ae', 'the kestrel', True), ('kestrel \u2116 7', 'Kestrel No. 7', True), ('kestrel \u2116 7', 'kestrel\u21167', True), ('kestrel', 'kestreltm', False), ('blue heron', 'It is blue.\n\nHeron', False), ('blue heron', '| blue%s |\n| heron' % (' ' * 60), True), ('acme.example', 'acme-example', True), ('acme.example', 'acme. Example', False),
+    ('Hawai\u02bbi Kea', 'hawaii-kea', True), ("Hawai'i Kea", 'HAWAI\u02bbI KEA', True), ('Agt \u0149rop', 'the agt \u0149rop', True), ('Blue \u02bcNorp', "blue_'norp", True), ('BlueHeron', 'blue heron', True), ('blue heron', 'Blue\u2122 Heron', True), ('blue heron', 'BlueTM Heron', True), ('Blue\u2122 Heron', 'blue-heron', True), ('kestrel', 'KESTREL\u2122', True), ('Kestrel\u00ae', 'the kestrel', True), ('kestrel \u2116 7', 'Kestrel No. 7', True), ('kestrel \u2116 7', 'kestrel\u21167', True), ('kestrel', 'kestreltm', False), ('blue heron', 'It is blue.\n\nHeron', False), ('blue heron', '| blue%s |\n| heron' % (' ' * 60), True), ('acme.example', 'acme-example', True), ('acme.example', 'acme. Example', False),
     ('acme/tools', '"owner": "acme",\n"repo": "tools"', True), ('acme/tools', 'the acme name tools', False), ('+++', 'a +++ b', True), ('c++', 'some C++ here', True), ('teal', 'sha512-9cW+8QzTealXk1uVb7tYp0sR3wEq5aZ', False), ('teal', 'src/base64/loadTealThings2.py', True), ('zorb', 'src/components/tools/zorb1/index.ts', True), ('zorb', 'src/components/tools/ZorbX/index.ts', True), ('zorb', 'src/components/tools/aZorb/index.ts', True), ('zorb', 'src/components/myZorbTool12X/index.ts', True), ('teal', '9cW+8QzXk1uVb7tYp0sR3wEq5aZ\nteal', True)])
 def test_where_a_word_ends(private, said, term, text, found):
     private(term)
@@ -847,12 +847,26 @@ def test_each_letter_of_western_europe_is_known_among_bytes(private):
     assert not missed
 
 
+@pytest.mark.parametrize('name, code', [('kestrel', 'ascii'), ('\u00c6rfugl', 'latin-1'), ('\u0421\u0430\u043f\u0441\u0430\u043d', 'cp1251')])
+def test_the_bytes_around_a_text_in_a_picture_are_no_letters(private, name, code):
+    """A length, a checksum or the mark of the next part."""
+    search, missed = leaks.Search([leaks.List(1, private(name))]), []
+    for more in range(130):
+        for text in (name.encode(code) + b' ' + b'.' * more, b'.' * more + b' ' + name.encode(code)):
+            pieces = b'!\xfe' + b''.join(bytes([len(text[at:at + 99])]) + text[at:at + 99] for at in range(0, len(text), 99))
+            for kind, data in (('jpeg', attempts.jpeg((b'\xfe', text), (b'\xe1', b'x'))), ('png', attempts.png((b'tEXt', b'Title\0' + text))), ('gif', b'GIF89a\1\0\1\0\0\0\0' + pieces + b'\0;')):
+                found, closed = search.look(data)
+                missed += [(kind, more)] * (not found or [why.partition(' (')[0] for _, why in closed] != ['a picture'])
+    assert not missed
+
+
 @pytest.mark.parametrize('code, text', [
     ('shift-jis', '\u3053\u306e\u6587\u66f8\u306fkestrel\u3067\u3059\u3002'), ('euc-jp', '\u3053\u306e\u6587\u66f8\u306fkestrel\u3067\u3059\u3002'), ('gb18030', '\u8fd9\u4e2a\u9879\u76ee\u53ebkestrel\u3002'),
-    ('big5', '\u9019\u500b\u5c08\u6848\u53ebkestrel\u3002'), ('euc-kr', '\uc774 \ud504\ub85c\uc81d\ud2b8\ub294kestrel\uc785\ub2c8\ub2e4'), ('iso2022_jp', '\u3053\u306e\u6587\u66f8\u306fkestrel\u3067\u3059\u3002')])
+    ('big5', '\u9019\u500b\u5c08\u6848\u53ebkestrel\u3002'), ('euc-kr', '\uc774 \ud504\ub85c\uc81d\ud2b8\ub294kestrel\uc785\ub2c8\ub2e4'), ('iso2022_jp', '\u3053\u306e\u6587\u66f8\u306fkestrel\u3067\u3059\u3002'), ('cp932', '\u2460\u306f' * 9 + 'kestrel'), ('cp949', '\ub618\ubc25\ub294kestrel'), ('euc-jp', '\u3053\u308c\u306fkestrel')])
 def test_a_term_between_letters_that_need_no_space(private, code, text):
     known = [leaks.List(1, private('kestrel', 'Gr'))]
     assert {term for _, term, _ in leaks.Search(known).look(b'one\n' + text.encode(code) + b'\n')[0]} == {'list 1, line 2'}
+    assert {term for _, term, _ in leaks.Search(known).look((text * 9).encode(code)[1 if code[:3] == 'cp9' else 0:] + b'\n')[0]} == {'list 1, line 2'}  # one letter is damaged
     assert leaks.Search(known).look('Gr\u00f6\u00dfen f\u00fcr G\u00e4ste\nGr\u00e9goire\n'.encode('latin-1')) == ([], [])
 
 

@@ -27,8 +27,8 @@ NOISE = re.compile(  # what steers a terminal, such as its colours, and what no 
 STRUCK = re.compile(r'(.)\x08(?=\1)|_\x08')  # bold and underlined words in a page of `man`
 FILLERS = '\u115f\u1160\u3164\uffa0'
 ALIKE = str.maketrans(  # letters of other alphabets that look like these, and the signs that a word processor writes
-    'авекмнорстухіјѕԁԛԝһӏАВЕКМНОРСТУХІЈЅԌοανρτυικχΑΒΕΖΗΙΚΜΝΟΡΤΥΧıɑɡɩłøđŁØĐ\u2010\u2012\u2013\u2014\u2015\u2212\u2018\u2019\u02bc\u2032\u2044\u2215\u29f8',
-    'abekmhopctyxijsdqwhlABEKMHOPCTYXIJSGoavptuikxABEZHIKMNOPTYXiagilodLOD------\'\'\'\'///')
+    'авекмнорстухіјѕԁԛԝһӏАВЕКМНОРСТУХІЈЅԌοανρτυικχΑΒΕΖΗΙΚΜΝΟΡΤΥΧıɑɡɩłøđŁØĐ\u2010\u2012\u2013\u2014\u2015\u2212\u2018\u2019\u02bb\u02bc\u2032\u2044\u2215\u29f8',
+    'abekmhopctyxijsdqwhlABEKMHOPCTYXIJSGoavptuikxABEZHIKMNOPTYXiagilodLOD------\'\'\'\'\'///')
 DIGITS = str.maketrans('013457@$', 'oieastas')
 PLUS = r'(?:(?:\+\+?|\|\||\.\.?|<>|[&*^])[ \t]*)?'  # what puts two strings together
 JOINS = [
@@ -475,8 +475,8 @@ def as_text(data):
 
 
 ONE_BYTE = ('cp1252', 'cp1250', 'iso8859-2', 'iso8859-15', 'cp1254', 'cp1257', 'cp850', 'cp852', 'mac-roman', 'cp1253', 'cp1251', 'koi8-r', 'cp866', 'iso8859-5', 'mac-cyrillic', 'cp1255', 'cp1256', 'cp874')
-MORE_BYTES = ('shift-jis', 'euc-jp', 'gb18030', 'big5', 'euc-kr')
-IN_PAIRS = re.compile(rb'(?:[\x81-\xfe][\x40-\xfe]){4}')
+MORE_BYTES = ('cp932', 'euc-jp', 'gb18030', 'cp950', 'cp949')
+IN_PAIRS = re.compile(rb'(?:[\x81-\xfe][\x40-\xfe]){3}')
 
 
 def in_other_letters(data):
@@ -495,7 +495,7 @@ def in_other_letters(data):
             text = rows.decode(code, 'replace')
             if text not in met:  # many codes have the same letters in the same places
                 met.add(text)
-                yield text, code in MORE_BYTES and '\ufffd' not in text and bool(IN_PAIRS.search(rows))
+                yield text, code in MORE_BYTES and bool(IN_PAIRS.search(rows)) and text.count('\ufffd') * 30 <= sum(not c.isascii() for c in text)
 
 
 class Closed(Exception):
@@ -594,6 +594,31 @@ def inside_pdf(data):
     return without(data, streams), parts()
 
 
+def inside_jpeg(data):
+    """The same, but for the marks between the parts of its head.  They can look like letters, and then no word next to them would end."""
+    marks, at = [], 2
+    while data[at:at + 1] == b'\xff':
+        size = 1 if data[at + 1:at + 2] == b'\xff' else 2 if data[at + 1:at + 2] in (b'\xda', b'\xd9', b'') else 4
+        marks.append((at, at + size))
+        if size == 2:  # the picture itself, or its end
+            break
+        at += 1 if size == 1 else 2 + int.from_bytes(data[at + 2:at + 4], 'big')
+    return without(data, marks), ()
+
+
+def inside_gif(data):
+    """Each remark lies there in pieces, with one byte before them that says how long they are and can look like a letter."""
+    remarks, at = [], 0
+    for found in re.finditer(rb'!\xfe', data):
+        if found.end() > at:
+            at, pieces = found.end(), []
+            while data[at:at + 1] > b'\0':
+                pieces.append(data[at + 1:at + 1 + data[at]])
+                at += 1 + data[at]
+            remarks.append(b''.join(pieces))
+    return data, (('', remark) for remark in remarks if as_text(remark)[1])  # else these two bytes stood there by chance
+
+
 def inside_png(data):
     at, dots, texts = 8, [], []
     while at + 8 <= len(data):
@@ -601,12 +626,17 @@ def inside_png(data):
         chunk = data[at + 8:at + 8 + size]
         if kind in (b'IDAT', b'fdAT'):
             dots.append((at + 8, at + 8 + size))
-        elif kind == b'zTXt':
+        elif data[at + 8 + size:at + 12 + size] == struct.pack('>I', zlib.crc32(kind + chunk)):  # a checksum can look like a letter, and then no word next to it would end
+            dots += [(at, at + 8), (at + 8 + size, at + 12 + size)]
+        if kind == b'zTXt':
             texts.append(chunk.partition(b'\0')[2][1:])
         elif kind == b'iTXt' and chunk.partition(b'\0')[2][:1] == b'\1':
             texts.append(chunk.partition(b'\0')[2][2:].split(b'\0', 2)[-1])
         at += 12 + size
     return without(data, dots), (('', zlib.decompressobj().decompress(text, LARGEST)) for text in texts)
+
+
+PICTURES = ((b'\x89PNG', inside_png), (b'\xff\xd8\xff', inside_jpeg), (b'GIF8', inside_gif))
 
 
 def inside_text(text):
@@ -675,16 +705,15 @@ def inside(data):
             return b'\n'.join(heads), [('', out)], True
     if data.startswith(b'%PDF-'):
         return *inside_pdf(data), False
-    if data.startswith(b'\x89PNG'):
-        return *inside_png(data), False
     if zipfile.is_zipfile(io.BytesIO(data)):
         return *inside_zip(data), True
     if data[257:262] == b'ustar':
         return *inside_tar(data), True
     if data.startswith(b'PK\3\4'):
         raise Closed('it is broken')
+    rest, parts = next((look(data) for mark, look in PICTURES if data.startswith(mark)), (data, ()))
     starts = [found.start() for found in BEHIND.finditer(data)]
-    return data, (('', data[start:end]) for start, end in zip(starts, [*starts[1:], len(data)])), False
+    return rest, itertools.chain(parts, (('', data[start:end]) for start, end in zip(starts, [*starts[1:], len(data)]))), False
 
 
 Part = collections.namedtuple('Part', 'name text why data raw')  # its text, why that is not all of it or '', what somebody has to look at then, and its bytes

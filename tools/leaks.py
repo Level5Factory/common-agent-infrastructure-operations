@@ -234,6 +234,7 @@ class List:
 
     def __init__(self, number, path, data=None):
         self.name, self.terms, self.zones, self.authors, self.homes, self.owners, self.public = 'list %d' % number, [], [], [], [], [], []
+        self.written = {}  # each term as it stands in the list
         self.rough = {}  # for each term with other letters than plain ones: how that word looks in small letters, whatever its code
         try:
             data = content(path) if data is None else data
@@ -273,6 +274,10 @@ class List:
                 self.rough[n] = roughly(owner)
         if not (self.terms or self.zones or self.authors):
             raise Unchecked('%s asks for nothing' % self.name)
+        found = {term for _, term, _ in Search([self]).hits('\n\n'.join(self.written.values()))}
+        for n in self.written:
+            if '%s, line %d' % (self.name, n) not in found:
+                raise Unchecked('%s, line %d is not found where it stands as it is written here: use `re:`' % (self.name, n))
 
     def add(self, n, word, rest):
         if not rest:
@@ -301,8 +306,10 @@ class List:
             if len(self.homes[-1]) < 2:
                 raise Unchecked('%s, line %d needs an owner and a name, such as acme/tools' % (self.name, n))
         elif word == 'term':  # not inside a longer word, and `Blue Heron` is also blue-heron and BlueHeron
+            self.written[n] = rest
             signs = {c: folded(c).strip('\0') for c in rest if not c.isalnum() and len(folded(c)) > 3}  # one sign for a word, such as the one for a number
             rest = ''.join(' %s ' % signs[c] if signs.get(c, 'TM') not in ('TM', 'SM') else ' ' if c in signs else c for c in rest).strip()
+            rest = ''.join(folded(c) if c.isalpha() and re.search(r'[^\w\0]', folded(c)) else c for c in rest)  # a letter that is an apostrophe, or has one in it
             plain = NOISE.sub('', ''.join(c for c in rest if folded(c) != '\0')).rstrip('.,;: \u00ae\u00a9')
             plain = plain.rstrip('/') or plain  # the end of an address
             split = BREAK.split(plain)

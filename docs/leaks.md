@@ -24,7 +24,7 @@ It is three files: `leaks.py`, `leaks_forms.py` and `leaks_keys.py`. If you copy
    public:acme/tools
    ```
 
-   `Blue Heron` is also found as `blue-heron`, `BlueHeron` and `myBlueHeronTool`, but not inside a longer word, such as `blue herons`. Terms with fewer than four letters count only as a word of their own. If a line looks like more than one term, for example because it has quotes, a comma or a remark, the guard refuses the whole list: such a term would never be found, and nobody would know. The same holds for a list with zero bytes in it. A line that starts with `#` is a comment, so write `term:#heron-ops` for the name of a channel. A line can also start with one of these:
+   `Blue Heron` is also found as `blue-heron`, `BlueHeron` and `myBlueHeronTool`, but not inside a longer word, such as `blue herons`. Terms with fewer than four letters count only as a word of their own. If a line looks like more than one term, for example because it has quotes, a comma or a remark, the guard refuses the whole list: such a term would never be found, and nobody would know. The same holds for a term that it does not find in the list itself, and for a list with zero bytes in it. A line that starts with `#` is a comment, so write `term:#heron-ops` for the name of a channel. A line can also start with one of these:
 
    | Line starts with | What it means |
    | --- | --- |
