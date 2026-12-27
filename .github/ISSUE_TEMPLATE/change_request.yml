@@ -1,0 +1,26 @@
+# Many repositories hold an equal copy of this form, so it has no names and no links. If copies.toml here lists it, change it at the source named there.
+name: Suggest a change
+description: Something new, or an improvement to what is there
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        In a public repository everybody can read this issue. Leave out passwords, keys, personal data and anything confidential.
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do?
+      description: The problem comes before the solution. What are you trying to do, and what stands in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help?
+      description: If you have an idea. How could somebody check that it works?
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What else did you try or consider?
+      description: Also how you manage without it now
