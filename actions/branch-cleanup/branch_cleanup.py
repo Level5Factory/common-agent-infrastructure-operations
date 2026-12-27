@@ -34,6 +34,7 @@ import tomllib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', 'hosts'))
 import hosting  # noqa: E402
 
+EMPTY = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'  # git's empty tree, which the first commit of a history starts from
 DEFAULTS = {
     'stale_days': 30,
     'keep': [],
@@ -123,7 +124,7 @@ class Repo:
 
     def adds_nothing(self, b):
         """No change between the branch and the commit where it left the default branch."""
-        return run('git', 'diff', '--quiet', 'refs/remotes/origin/%s...refs/remotes/origin/%s' % (self.default, b),
+        return run('git', 'diff', '--quiet', '--ignore-submodules=none', 'refs/remotes/origin/%s...refs/remotes/origin/%s' % (self.default, b),
                    check=False).returncode == 0
 
     def unmerged(self, b):
@@ -134,11 +135,13 @@ class Repo:
         if self._trees is None:
             self._trees = set(run('git', 'log', '--format=%T', main).stdout.split())
         out = run('git', 'rev-list', '--min-parents=2', '%s..%s' % (main, tip)).stdout.split()
-        for line in run('git', 'cherry', main, tip).stdout.splitlines():
+        # as if there were no work tree: its .gitmodules may let git leave out a submodule that moved, and `cherry` has no option about that
+        own = '--git-dir=' + run('git', 'rev-parse', '--absolute-git-dir').stdout.strip()
+        for line in run('git', own, '--bare', 'cherry', main, tip).stdout.splitlines():
             sign, c = line.split()
             if sign == '+':
                 tree = run('git', 'rev-parse', c + '^{tree}').stdout.strip()
-                before = run('git', 'rev-parse', '-q', '--verify', c + '^^{tree}', check=False).stdout.strip()
+                before = run('git', 'rev-parse', '-q', '--verify', c + '^^{tree}', check=False).stdout.strip() or EMPTY
                 if tree != before and tree not in self._trees:
                     out.append(c)
         return out

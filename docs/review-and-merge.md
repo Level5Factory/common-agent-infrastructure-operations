@@ -44,7 +44,7 @@ Only the commit that was reviewed and checked can merge. If a newer one arrives 
 
 Each review starts afresh, and its brief is to find the reason why the change must not merge. It sees three things and nothing else of the repository:
 
-- **The change**, with 20 lines around each part of it.
+- **The change**, with 20 lines around each part of it. What `.gitattributes` and `.gitmodules` say about showing it makes no difference. This takes git 2.41 or later, which GitHub's runners have.
 - **The spec:** the title and description, the issues that the description closes (`Closes #12`), and the files that you name under `spec`.
 - **The rules:** every `AGENTS.md`, `CLAUDE.md` and `REVIEW.md`. Put what only a review needs in `REVIEW.md`, such as "Every change to the parser needs a test". If you keep rules in another file, name it under `rules`. If a tool makes other files for agents out of a guide, name only the guide, or the reviewer reads the same text twice. The reviewer is told to take care with a change to a file that you name there. If only a person may merge such a change, name the file under `by-hand` too.
 
