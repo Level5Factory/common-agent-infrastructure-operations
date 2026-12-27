@@ -301,7 +301,7 @@ def check(conf, base):
         raise Failed('this clone holds a shallow history: check out with fetch-depth: 0')
     lines, fork = conf['line'], git('merge-base', base, 'HEAD').stdout.strip()
     touched, stray = {}, []
-    for f in git('diff', '--name-only', '--no-renames', '-z', fork, 'HEAD').stdout.split('\0'):
+    for f in git('diff', '--name-only', '--no-renames', '--ignore-submodules=none', '-z', fork, 'HEAD').stdout.split('\0'):
         ln = owner(f, lines) if f else None
         if ln:
             touched.setdefault(ln['tag'], []).append(f)

@@ -158,6 +158,18 @@ def test_work_without_a_pull_request_is_safe_by_default(repo):
     assert repo.run() == {'main'}
 
 
+def test_a_branch_that_moves_a_submodule_changes_something(repo):
+    repo.move('lib', 'a')
+    repo.push('main')
+    repo.branch('nothing', empty=True)
+    repo.sh('git', 'checkout', '-q', '-b', 'newer')
+    repo.move('lib', 'b')
+    repo.push('newer')
+    repo.sh('git', 'checkout', '-q', 'main')
+    repo.write('.github/branch-cleanup.toml', 'delete_empty = true')
+    assert repo.run() == {'main', 'newer'}
+
+
 def test_an_organizations_settings_apply_until_the_repository_changes_them(repo, capsys):
     repo.branch('used/migration/1', days_ago=40, files=False)
     repo.branch('empty', empty=True)

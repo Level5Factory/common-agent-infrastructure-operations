@@ -49,8 +49,11 @@ from merge import BY_HAND, for_a_person  # noqa: E402
 FOLDER = '.review'
 RULES = ('AGENTS.md', 'CLAUDE.md', 'REVIEW.md')
 COMMIT = re.compile('[0-9a-f]{40}')
-# The whole change as it is, and the same text on every machine: this command heeds few settings of the user, and these undo the rest
-DIFF = ('-c', 'core.quotePath=true', '-c', 'diff.suppressBlankEmpty=false', 'diff-tree', '-p', '--no-ext-diff', '--no-textconv', '--full-index',
+EACH = '--ignore-submodules=none'  # a submodule that moved counts, whatever .gitmodules says
+# The whole change as it is, and the same text on every machine: this command heeds few settings, and these undo the rest.  The attributes are
+# those of git's empty tree, so none
+DIFF = ('--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904', '-c', 'core.attributesFile=' + os.devnull, '-c', 'core.quotePath=true',
+        '-c', 'diff.suppressBlankEmpty=false', 'diff-tree', '-p', EACH, '--no-ext-diff', '--no-textconv', '--full-index',
         '--src-prefix=a/', '--dst-prefix=b/', '--find-renames', '--diff-algorithm=myers', '--indent-heuristic', '--unified=20')
 CLOSES = re.compile(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b', re.I)
 MOST = 32000  # how many tokens an answer may have, or twice that where the limit is large. Without that many left nobody is asked, because an answer that is cut short costs money for nothing
@@ -216,7 +219,7 @@ def elsewhere(diff, old='HEAD^1', new='HEAD'):
                    for key in ('url', 'path'))
     here = '/%s/' % os.environ['GITHUB_REPOSITORY']  # an address like ../tools.git starts from this repository
     urls = {name: posixpath.normpath(here + url) if url.startswith('.') else url for name, url in urls.items()}
-    moved = re.findall(r'^:160000 160000 (\w+) (\w+) M\t(.*)$', git('-c', 'core.quotePath=false', 'diff', '--raw', '--no-abbrev', old, new) or '', re.M)
+    moved = re.findall(r'^:160000 160000 (\w+) (\w+) M\t(.*)$', git('-c', 'core.quotePath=false', 'diff', '--raw', EACH, '--no-abbrev', old, new) or '', re.M)
     for repo in os.environ['TRUSTED'].split():
         uses = {'-': collections.defaultdict(set), '+': collections.defaultdict(set)}  # by what is used, so that each is compared with itself only
         for line in diff.splitlines():
@@ -302,7 +305,7 @@ def named(path, setting):
 
 def changed(old, new):
     """The names of the files that differ, the old name too, so that a new one does not hide what a file was."""
-    return [name for name in (git('diff-tree', '-r', '--name-only', '--no-renames', '-z', old, new) or '').split('\0') if name]
+    return [name for name in (git('diff-tree', '-r', EACH, '--name-only', '--no-renames', '-z', old, new) or '').split('\0') if name]
 
 
 def gather(number, old, new, base, special=()):
@@ -312,7 +315,7 @@ def gather(number, old, new, base, special=()):
     parts = {'pull-request.md': description,
              'changes.diff': git(*DIFF, old, new)}
     if not parts['changes.diff']:
-        sys.exit('The pull request changes nothing, or its changes could not be read.')
+        sys.exit('The pull request changes nothing, or its changes could not be read, which takes git 2.41 or later.')
     for issue_number in dict.fromkeys(CLOSES.findall(description)):
         text = issue(issue_number, spec=True)
         if text:

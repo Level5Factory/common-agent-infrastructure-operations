@@ -123,7 +123,7 @@ class Repo:
 
     def adds_nothing(self, b):
         """No change between the branch and the commit where it left the default branch."""
-        return run('git', 'diff', '--quiet', 'refs/remotes/origin/%s...refs/remotes/origin/%s' % (self.default, b),
+        return run('git', 'diff', '--quiet', '--ignore-submodules=none', 'refs/remotes/origin/%s...refs/remotes/origin/%s' % (self.default, b),
                    check=False).returncode == 0
 
     def unmerged(self, b):
