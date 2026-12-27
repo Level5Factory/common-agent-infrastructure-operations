@@ -1,4 +1,5 @@
 """The parts that no other test runs: the actions, the workflows and the examples."""
+import fnmatch
 import glob
 import json
 import os
@@ -12,7 +13,8 @@ from conftest import ROOT, load
 
 ACTIONS = sorted(glob.glob(ROOT + '/actions/*/action.yml'))
 LAYER = sorted(glob.glob(ROOT + '/examples/organization-layer/*.yml'))
-WORKFLOWS = sorted(glob.glob(ROOT + '/examples/*.yml')) + [path for path in LAYER if not path.endswith('pins.yml')]
+CALLED = [path for path in LAYER if not path.endswith('pins.yml')]
+WORKFLOWS = sorted(glob.glob(ROOT + '/examples/*.yml')) + [path for path in CALLED if not path.endswith('code-scanning.yml')]
 
 
 def read(path):
@@ -49,7 +51,7 @@ def test_an_example_calls_an_action_that_is_here(path):
         assert ref == 'COMMIT' and set(step.get('with', {})) <= set(inputs)
 
 
-@pytest.mark.parametrize('path', WORKFLOWS + LAYER)
+@pytest.mark.parametrize('path', sorted({*WORKFLOWS, *LAYER}))
 def test_an_example_passes_the_scan_that_the_check_action_runs(path):
     for step in re.split(r'(?m)^      - ', read(path))[1:]:
         assert not step.startswith('uses: actions/checkout') or 'persist-credentials: false' in step or 'zizmor: ignore[artipacked]' in step
@@ -101,13 +103,62 @@ def test_the_guide_names_every_setting_of_these_actions(action, guide):
 def test_the_layer_and_the_guide_to_it_fit_together():
     guide = read(ROOT + '/docs/organization-layer.md')
     assert [os.path.basename(path) for path in LAYER] == sorted(re.findall(r'(?m)^   \| `([\w-]+\.yml)` \|', guide))
-    for path in WORKFLOWS[-3:]:
+    for path in CALLED:
         flow = yaml.safe_load(read(path))
-        assert 'workflow_call' in flow[True] and flow['permissions'] == {}
-    (caller,) = [yaml.safe_load(block) for block in re.findall(r'(?m)^```yaml\n(.*?)```', guide, re.S)]
-    called = re.search(r'workflows/([\w-]+\.yml)', caller['jobs']['tidy']['uses']).group(1)
-    layer = yaml.safe_load(read(ROOT + '/examples/organization-layer/' + called))
-    assert layer['jobs']['tidy']['permissions'] == caller['permissions']  # a called workflow cannot have more than its caller
+        assert 'workflow_call' in flow[True] and 'pull_request_target' not in flow[True] and flow['permissions'] == {}
+
+
+@pytest.mark.parametrize('guide, workflow', [('organization-layer', 'branch-cleanup'), ('checks', 'code-scanning')])
+def test_a_caller_in_a_guide_gives_the_called_job_what_it_needs(guide, workflow):
+    callers = [yaml.safe_load(block) for block in re.findall(r'(?m)^```yaml\n(.*?)```', read('%s/docs/%s.md' % (ROOT, guide)), re.S)]
+    (caller,) = [flow for flow in callers if 'your-org/shared/.github/workflows/%s.yml@main' % workflow in [job.get('uses') for job in flow['jobs'].values()]]
+    layer = yaml.safe_load(read('%s/examples/organization-layer/%s.yml' % (ROOT, workflow)))
+    ((name, called),) = layer['jobs'].items()
+    assert list(caller['jobs']) == [name] and caller['permissions'] == called['permissions']  # a called workflow cannot have more than its caller
+
+
+def test_the_scan_runs_when_the_guide_says_and_the_merge_waits_for_it():
+    guide = read(ROOT + '/docs/checks.md').split("## GitHub's own code scanning")[1]
+    caller = yaml.safe_load(re.search(r'(?s)```yaml\n(.*?)```', guide).group(1))
+    (job,) = caller['jobs']
+    examples, merge = re.findall('`(code scanning: [^`]+)`', guide), load('actions/merge/merge.py')
+    assert merge.required([kind + ': all' for kind in merge.KINDS] + examples) == {'all', job + ' / scan', 'Analyze (python)'}
+    ours, layer = (yaml.safe_load(read(ROOT + path)) for path in ('/.github/workflows/code-scanning.yml', '/examples/organization-layer/code-scanning.yml'))
+    assert caller[True] == ours[True] == {when: how for when, how in layer[True].items() if when != 'workflow_call'}
+    assert set(caller[True]) == {'pull_request', 'push', 'schedule'}
+    checks = yaml.safe_load(read(ROOT + '/.github/workflows/review-and-merge.yml'))['env']['CHECKS'].splitlines()
+    assert 'code scanning: %s' % list(ours['jobs'])[0] in checks
+
+
+@pytest.mark.parametrize('files, more, languages', [
+    (['a.md'], '', 'actions'), (['a.md', 'src/b.py'], '', 'actions,python'), (['b.py'], 'ruby', 'actions,python,ruby')])
+def test_the_code_scanning_of_a_layer_finds_the_languages(tmp_path, files, more, languages):
+    job = yaml.safe_load(read(ROOT + '/examples/organization-layer/code-scanning.yml'))['jobs']['scan']
+    assert job['permissions'] == {'contents': 'read', 'security-events': 'write'} and job['if'] == '${{ !github.event.repository.private }}'
+    for name in files:
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text('')
+    subprocess.run('git init -q . && git add .', shell=True, cwd=tmp_path, check=True)
+    assert [step['uses'].split('@')[0] for step in job['steps'][-2:]] == ['github/codeql-action/init', 'github/codeql-action/analyze']
+    (script,) = [step['run'] for step in job['steps'] if 'run' in step]
+    assert '${{' not in script
+    subprocess.run(['bash', '-e', '-c', script], cwd=tmp_path, check=True, env={**os.environ, 'MORE': more, 'GITHUB_OUTPUT': str(tmp_path / 'out')})
+    assert read(tmp_path / 'out') == 'languages=%s\n' % languages
+
+
+def test_other_peoples_actions_are_at_one_version_everywhere_and_dependabot_raises_them_all():
+    versions, folders = {}, set()
+    for path in ACTIONS + LAYER + glob.glob(ROOT + '/examples/*.yml') + glob.glob(ROOT + '/.github/workflows/*.yml'):
+        for action, version in re.findall(r'(?m)^\s*(?:- )?uses: (?!Level5Factory/)([\w.-]+/[\w.-]+)\S*@(.+)$', read(path)):
+            versions.setdefault(action, set()).add(version)
+            folders.add(os.path.relpath(os.path.dirname(path), ROOT))
+    assert 'github/codeql-action' in versions  # its parts work together only at one version
+    assert not {action: found for action, found in versions.items() if len(found) > 1}
+    assert all(re.fullmatch(r'[0-9a-f]{40} # v[\d.]+', *found) for found in versions.values())
+    (settings,) = yaml.safe_load(read(ROOT + '/.github/dependabot.yml'))['updates']
+    assert settings['ignore'] == [{'dependency-name': 'Level5Factory/*'}] and [group['patterns'] for group in settings['groups'].values()] == [['*']]
+    looked_at = {'.github/workflows' if one == '/' else one.strip('/') for one in settings['directories']}
+    assert not {folder for folder in folders if not any(fnmatch.fnmatch(folder, one) for one in looked_at)}
 
 
 def test_the_form_for_a_tool_and_the_guide_to_it_fit_together():

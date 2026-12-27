@@ -1,0 +1,15 @@
+# Raises the versions of other people's actions: once a month, in one pull request.
+# Guide: https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/organization-layer.md#set-it-up
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories: [/, "/actions/*", /examples, /examples/organization-layer]
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7 # a bad version is often found and taken back within days
+    groups:
+      all:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "Level5Factory/*" # tools/pins.py raises these

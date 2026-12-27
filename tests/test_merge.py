@@ -48,7 +48,7 @@ def ready(box):
 
     def attempt(patience=0, pause=lambda s: None):
         try:
-            mg.merge(REPO, 5, SHA, 'main', RUN, 'squash', ALL, 300, ['default', 'policy/*'], 'hold', 2, 90, patience, pause)
+            mg.merge(REPO, 5, SHA, 'main', RUN, 'squash', ALL, 300, ['default', 'policy/*'], ['hold', 'needs: owner'], 2, 90, patience, pause)
         except mg.Leave as e:
             assert not merges()
             return str(e)
@@ -74,6 +74,7 @@ def test_it_merges_the_commit_that_was_reviewed(ready):
     ({'head': {'sha': SHA, 'repo': {'full_name': 'stranger/project'}}}, 'fork'),
     ({'head': {'sha': SHA, 'repo': None}}, 'fork'),
     ({'labels': [{'name': 'hold'}]}, 'label "hold"'),
+    ({'labels': [{'name': 'bug'}, {'name': 'needs: owner'}]}, 'label "needs: owner"'),
     ({'mergeable': False}, 'conflicts with main'),
     ({'mergeable': None}, 'work out if it can merge'),
     ({'additions': 201}, '301 lines'),
@@ -87,7 +88,7 @@ def test_a_pull_request_that_is_not_ready_is_left(ready, change, reason):
 @pytest.mark.parametrize('file', [
     '.github/workflows/test.yml', {'filename': 'x.yml', 'previous_filename': '.github/workflows/x.yml'}, 'app/package-lock.json', 'uv.lock',
     'go.sum', 'requirements-dev.txt', 'AGENTS.md', 'lib/agents.md', '.claude/settings.json', 'app/.claude/skills/a/run.py', '.gitleaks.toml', '.github/land.toml', 'app/pytest.ini', 'policy/a.toml',
-    'prompteng.toml', 'prompts/guide/branches.md', 'cognition.toml'])
+    'prompteng.toml', 'prompts/guide/branches.md', 'cognition.toml', 'agent-policy.toml', 'app/memory.toml'])
 def test_a_change_to_workflows_lockfiles_or_agent_policy_is_for_a_person(ready, file):
     ready.set_up(files=['a.py', file])
     assert 'a person merges it' in ready()
@@ -273,6 +274,11 @@ def main(ready, monkeypatch, tmp_path, capsys):
 
 def test_it_says_that_it_merged(main):
     assert main() == 'Merged.\n'
+
+
+def test_each_line_names_a_label_that_holds_it(ready, main):
+    ready.set_up(pull={**PULL, 'labels': [{'name': 'needs: owner'}]})
+    assert 'label "needs: owner"' in main(MERGE_HOLD_LABEL='hold\n  needs: owner\n')
 
 
 @pytest.mark.parametrize('state, said, status', [

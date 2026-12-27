@@ -669,6 +669,14 @@ def test_settings_that_make_no_sense_stop_it(repo, text):
     assert re.search('unknown or of the wrong kind|to be one of|cannot be read', repo('start', *settings(repo, text), fails=True))
 
 
+@pytest.mark.parametrize('text, held', [('', 'hold'), ('hold_label = "wait"', 'wait'), ('hold_label = ["hold", "needs: owner"]', 'needs: owner')])
+def test_a_label_keeps_it_open(repo, text, held):
+    repo.box.pull['labels'] = [{'name': 'bug'}, {'name': held}]
+    assert 'It has the label "%s".' % held in repo('start', *settings(repo, text + '\nmethod = "squash"'), fails=True)
+    repo.box.pull['labels'] = [{'name': 'bug'}]
+    assert 'Then run' in repo('start', *settings(repo, text + '\nmethod = "squash"'))
+
+
 def test_the_example_holds_every_setting():
     text = os.path.join(ROOT, 'examples', 'land.toml')
     with open(text, 'rb') as f:

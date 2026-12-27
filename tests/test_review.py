@@ -361,8 +361,19 @@ def test_a_limit_that_is_no_number_stops_the_review(pull, monkeypatch):
         rv.prepare()
 
 
-def test_what_was_asked_for_is_said_also_when_the_day_is_full(pull, digest, monkeypatch):
-    monkeypatch.setattr(rv, 'lately', lambda repo, most: most)
+def test_the_reviews_of_a_day_are_counted_beyond_the_first_page(pull, monkeypatch):
+    monkeypatch.setattr(rv.time, 'time', lambda: 1893672000)  # 2030-01-03T12:00:00Z
+    page = 'repos/example/project/pulls?state=all&sort=updated&direction=desc&per_page=100&page=%d'
+    pull.answer(page % 1, [{'number': n, 'updated_at': '2030-01-03T11:00:00Z'} for n in range(200, 100, -1)])
+    pull.answer(page % 2, [{'number': 5, 'updated_at': '2030-01-03T10:00:00Z'}])
+    for n in range(200, 100, -1):
+        pull.answer(REVIEWS.replace('/5/', '/%d/' % n), [])
+    pull.answer(REVIEWS, [posted('2030-01-03T10:00:00Z')])
+    assert rv.lately('example/project', 4) == 1
+
+
+def test_what_was_asked_for_is_said_without_counting_the_reviews_of_the_day(pull, digest, monkeypatch):
+    monkeypatch.setattr(rv, 'lately', lambda repo, most: pytest.fail('nobody needs the count'))
     monkeypatch.setenv('DAILY', '1')
     before(pull, 'changes', digest)
     with pytest.raises(SystemExit, match='asked for changes in exactly this already'):

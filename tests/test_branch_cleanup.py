@@ -69,7 +69,7 @@ def test_closed_without_merging_waits(repo):
 CLAIMS = 'issue_branches = ["held/issue-{number}"]\nexpire_only = ["used/*"]\n'
 
 
-def test_claims_follow_their_issue(repo):
+def test_claims_follow_their_issue(repo, capsys):
     for n, state in ((1, 'closed'), (2, 'open')):
         repo.branch('held/issue-%d' % n, days_ago=60)
         repo.answer('repos/{owner}/{repo}/issues/%d' % n, {'state': state})
@@ -77,6 +77,7 @@ def test_claims_follow_their_issue(repo):
     assert repo.run() == {'main', 'held/issue-1', 'held/issue-2', 'held/issue-3'}      # no name is special by itself
     repo.write('.github/branch-cleanup.toml', CLAIMS)
     assert repo.run() == {'main', 'held/issue-2', 'held/issue-3'}
+    assert 'issue #3 is unknown: GitHub did not answer, or refused: gh: Not Found (HTTP 404)' in capsys.readouterr().out
 
 
 def test_reservations_only_expire(repo):

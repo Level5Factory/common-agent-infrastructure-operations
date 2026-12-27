@@ -1,0 +1,46 @@
+# Scans the code with GitHub's CodeQL.  Your repositories call it, and it also looks after this one.
+name: code scanning
+
+on:
+  workflow_call:
+    inputs:
+      languages:
+        description: More languages to scan, with a comma between them. Workflows and Python are found without it.
+        type: string
+        default: ""
+  pull_request:
+  push:
+    branches: [main]
+  schedule: # new rules find faults in code that nobody has changed
+    - cron: "41 5 * * 2"
+
+permissions: {}
+
+concurrency:
+  group: code-scanning-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    if: ${{ !github.event.repository.private }} # there GitHub asks for a paid plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: find
+        env:
+          MORE: ${{ inputs.languages }}
+        run: |
+          languages=actions
+          if [ -n "$(git ls-files '*.py')" ]; then languages="$languages,python"; fi # CodeQL fails where it finds none
+          echo "languages=$languages${MORE:+,$MORE}" | tee -a "$GITHUB_OUTPUT"
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ steps.find.outputs.languages }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
