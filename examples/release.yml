@@ -5,6 +5,12 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # by hand, by an agent, or by the job that merges: `gh workflow run release.yml`
+    inputs:
+      dry-run:
+        description: Say what is due, and make nothing.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,7 +31,7 @@ jobs:
       - uses: Level5Factory/common-agent-infrastructure-operations/actions/release@COMMIT
 
   publish:
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
@@ -39,3 +45,5 @@ jobs:
           fetch-depth: 0
           persist-credentials: false # the release is made with gh; a `publish` hook that runs `git push` needs this line gone
       - uses: Level5Factory/common-agent-infrastructure-operations/actions/release@COMMIT
+        with:
+          dry-run: ${{ inputs.dry-run }}

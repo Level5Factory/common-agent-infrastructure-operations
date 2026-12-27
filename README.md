@@ -4,7 +4,7 @@ Small tools for repositories where several agents and people work at once. They 
 
 | Tool | What it does | How you use it | Guide |
 | --- | --- | --- | --- |
-| Release | Checks that a pull request leaves every part ready to release, and makes the releases when it merges | GitHub action | [docs/release.md](docs/release.md) |
+| Release | Checks that a pull request leaves every part ready to release, and prepares each release when it merges, with tag, text and files. A person publishes it, or whoever you trust publishes at once | GitHub action | [docs/release.md](docs/release.md) |
 | Branch clean-up | Deletes branches that are merged or whose issue is closed, and says why for each one | GitHub action | [docs/branch-cleanup.md](docs/branch-cleanup.md) |
 | Main guard | Opens an issue when a push goes around your pull requests or rewrites history | GitHub action | [docs/main-guard.md](docs/main-guard.md) |
 | Review and merge | Has Claude review each pull request, and merges it when the review, the tests and the scans all pass | Two GitHub actions | [docs/review-and-merge.md](docs/review-and-merge.md) |

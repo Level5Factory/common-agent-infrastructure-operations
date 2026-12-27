@@ -8,7 +8,10 @@ CODE_HOST, and has
     here(address)                                  whether this runs on that host, or the address of the clone's remote is there
     ask(path, method, fields)                      the answer, as JSON would give it.  `method` is None where a call only reads, or only makes
                                                    something new from `fields`.  In a path, `{owner}/{repo}` is the repository of the clone
-    release(tag, commit, title, notes, files)      make a release, with the text in the file `notes`.  Only the release action needs it
+    release(tag, commit, title, notes, files, draft, early)
+                                                   make a release with the text in the file `notes`, and return its address.  With `draft` it
+                                                   waits there until a person publishes it.  A host without drafts raises Nothing and makes
+                                                   none.  `early` marks a pre-release.  Only the release action needs it
 
     LINK                                           a pattern for the address of an issue or a pull request there: its `owner/name`, and its number
 
@@ -52,6 +55,7 @@ CALLS: dict[str, tuple[str, object]] = {  # the call: the fields that the tools 
     R + '/collaborators/LOGIN/permission': ('permission', None),
     R + '/branches?protected=true': ('name', []),
     R + '/releases/tags/TAG': ('tag_name', None),
+    R + '/releases': ('tag_name draft html_url', None),
 }  # the audit and the budget ask GitHub for more, because that is what they are about: what it protects, and what it bills
 
 

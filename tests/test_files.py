@@ -38,6 +38,18 @@ def test_an_action_puts_no_expression_into_a_script(path):
             assert name in action['inputs']
 
 
+@pytest.mark.parametrize('event, more, asked', [
+    ('pull_request', {}, ['check', 'origin/main']), ('push', {}, ['publish', '--since=1234', '--by=ann', '--by=bob']), ('schedule', {}, ['publish']),
+    ('workflow_dispatch', {'DRY_RUN': 'true'}, ['publish', '--by=ann', '--by=bob', '--dry-run']), ('push', {'GITHUB_REF': 'refs/heads/topic'}, None)])
+def test_the_release_action_says_who_started_it(tmp_path, event, more, asked):
+    (step,) = yaml.safe_load(read(ROOT + '/actions/release/action.yml'))['runs']['steps']
+    (tmp_path / 'show.py').write_text('import sys; print(sys.argv[1:])')
+    done = subprocess.run(['bash', '-e', '-c', step['run']], capture_output=True, text=True, env={
+        'PATH': os.environ['PATH'], 'SCRIPT': str(tmp_path / 'show.py'), 'CONFIG': 'my settings', 'DRY_RUN': '', 'BASE_REF': 'main', 'BEFORE': '1234', 'DEFAULT_REF': 'refs/heads/main',
+        'GITHUB_REF': 'refs/heads/main', 'GITHUB_EVENT_NAME': event, 'GITHUB_ACTOR': 'ann', 'GITHUB_TRIGGERING_ACTOR': 'bob', **more})
+    assert done.stdout == ('%s\n' % ['--config', 'my settings', *asked] if asked else '') and bool(done.returncode) == (not asked)
+
+
 @pytest.mark.parametrize('path', WORKFLOWS)
 def test_an_example_calls_an_action_that_is_here(path):
     flow = yaml.safe_load(read(path))

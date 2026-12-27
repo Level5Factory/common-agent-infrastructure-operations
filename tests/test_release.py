@@ -1,3 +1,5 @@
+import json
+import re
 import tarfile
 
 import pytest
@@ -6,6 +8,7 @@ from conftest import load
 rel = load('actions/release/release.py')
 
 SETTINGS = '''
+publish_at_once = ["*"]
 guarded = ["plugins/"]
 
 [[line]]
@@ -183,6 +186,87 @@ def test_a_failed_release_fails_the_run(repo, capsys):
     assert repo.publish() == 1 and 'no release for you' in capsys.readouterr().out
 
 
+def test_nothing_of_a_release_that_failed_half_way_is_left(repo, capsys):
+    (repo.gh / 'release-fails').write_text('edit')        # the files are there, and then GitHub fails
+    assert repo.publish() == 1 and 'no release for you' in capsys.readouterr().out and repo.log('releases.jsonl') == []
+    (repo.gh / 'release-fails').unlink()
+    (repo.gh / 'releases.jsonl').write_text(json.dumps({'tag': 'lib/v1.0.0-unfinished-1234', 'draft': True}) + '\n')  # a run that was stopped
+    assert repo.publish() == 0 and repo.tags() == {'lib/v1.0.0'}
+
+
+def test_a_release_waits_as_a_draft_until_a_person_publishes_it(repo, capsys, monkeypatch, tmp_path):
+    for name in ('GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY'):
+        monkeypatch.setenv(name, str(tmp_path / name))
+    configure(repo, 'publish_at_once = ["*"]', 'publish_at_once = ["Ann"]')
+    assert repo.publish('--dry-run') == 0 and 'would draft lib/v1.0.0' in capsys.readouterr().out and not (tmp_path / 'GITHUB_OUTPUT').exists()
+    assert repo.publish('--by=ann', '--by=bob') == 0      # bob ran ann's run again
+    (made,) = repo.log('releases.jsonl')
+    assert made['tag'] == 'lib/v1.0.0' and made['draft'] and made['title'] == 'The library 1.0.0' and made['files'] == ['lib-1.0.0.tar.gz']
+    assert repo.tags() == set() and (tmp_path / 'GITHUB_OUTPUT').read_text() == 'released=\nwaiting=lib/v1.0.0\n'
+    address = 'waits for a person to publish it: https://example.com/releases/untagged-1'
+    assert (tmp_path / 'GITHUB_STEP_SUMMARY').read_text() == '- lib/v1.0.0 %s\n' % address
+    repo.commit('later', **app('2.0.0'))
+    repo.push('main')
+    for _ in range(2):  # a draft is not made twice, because a person may have edited it, and what requires it waits too, even if ann starts it
+        assert repo.publish('--by=ANN') == 0 and [(r['tag'], r['draft']) for r in repo.log('releases.jsonl')] == [('lib/v1.0.0', True), ('app/v2.0.0', True)]
+    assert (tmp_path / 'GITHUB_STEP_SUMMARY').read_text().splitlines()[-1] == '- app/v2.0.0 %s (publish lib/v1.0.0 first)' % address
+    repo.answer('repos/{owner}/{repo}/releases?per_page=100&page=1', 'down')
+    assert repo.publish() == 1 and 'Nothing says which releases wait' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('names, by, at_once', [
+    ([], [], False), ([], ['ann'], False), (['ann'], [], False), (['ann'], ['Ann', 'ann'], True), (['ann'], ['bob'], False),
+    (['ann'], ['ann', 'bob'], False), (['ann', 'bob'], ['ann', 'bob'], True), (['*'], [], True)])
+def test_who_publishes_at_once(repo, names, by, at_once):
+    configure(repo, 'publish_at_once = ["*"]', 'publish_at_once = %s' % json.dumps(names))
+    assert repo.publish(*('--by=' + name for name in by)) == 0
+    assert repo.tags() == ({'lib/v1.0.0'} if at_once else set()) and repo.log('releases.jsonl')[0]['draft'] != at_once
+
+
+def test_a_push_publishes_at_once_only_what_it_raised(repo, capsys):
+    settings = SETTINGS.replace('["*"]', '["ann"]').replace('requires = ["lib 1.0.0"]\n', '')
+    before = repo.commit('by bob', **{'.github/release-lines.toml': settings})  # with a version of the library that nobody has released yet
+    repo.commit('by ann', **app('2.0.0'))
+    repo.push('main')
+    for unknown in ('0' * 40, ''):                        # as for the first push of a branch: nobody can say what is new
+        assert repo.publish('--dry-run', '--by=ann', '--since=' + unknown) == 0 and 'would release' not in capsys.readouterr().out
+    assert repo.publish('--by=ann', '--since=' + before) == 0 and repo.tags() == {'app/v2.0.0'}
+    assert [r['tag'] for r in repo.log('releases.jsonl') if r['draft']] == ['lib/v1.0.0']
+
+
+def test_the_order_of_versions():
+    for order in ('1.0.0-alpha 1.0.0-alpha.1 1.0.0-alpha.beta 1.0.0-beta 1.0.0-beta.2 1.0.0-beta.11 1.0.0-rc.1 1.0.0 1.0.1-0 1.0.1',  # semver.org, rule 11
+                  '1.0.0.dev1 1.0.0a1.dev1 1.0.0a1 1.0.0a2 1.0.0a12 1.0.0b1.dev2 1.0.0b1 1.0.0rc1 1.0.0 1.10.0a1 1.10.0'):  # the order that Python packages use
+        versions = [rel.parse(text, '') for text in order.split()]
+        assert sorted(reversed(versions)) == versions and len(set(versions)) == len(versions)
+        assert [rel.written(v) for v in versions if not v.early] == [text for text in order.split() if re.fullmatch('[0-9.]+', text)]
+    assert rel.parse('1.0.0a1', '') == rel.parse('1.0.0-alpha.1+7', '') and rel.written(rel.parse('1.0.0-rc.1+7', '')) == '1.0.0-rc.1'
+    for wrong in ('1.0', '1.0.0-', '1.0.0-rc..1', '1.0.0c1', '1.0.0.post1', '1.0.0rc', 'v1.0.0', '1.0.0 rc1', '1.0.0-rc_1', '\u0661.0.0'):
+        with pytest.raises(rel.Failed, match='is not a version'):
+            rel.parse(wrong, '')
+
+
+def test_a_pre_release(repo, capsys):
+    configure(repo, 'package_version = "lib/lib.py"', 'same_version = [{ file = "lib/package.json", pattern = \'"version": "(.+)?"\' }]')
+    repo.change({**lib('1.1.0rc1'), 'lib/package.json': '"version": "1.1.0-rc.1"'})
+    assert repo.check() == 0 and '1.1.0rc1: due when this merges' in capsys.readouterr().out
+    repo.merge()
+    assert repo.publish() == 0 and repo.tags() == {'lib/v1.1.0rc1'} and repo.log('releases.jsonl')[0]['early']
+    repo.change({**app('2.0.0'), '.github/release-lines.toml': SETTINGS.replace('lib 1.0.0', 'lib 1.1.0')})
+    assert repo.check() == 1 and 'it requires lib 1.1.0, which lib/pyproject.toml does not reach' in capsys.readouterr().out
+    repo.change({'.github/release-lines.toml': SETTINGS.replace('lib 1.0.0', 'lib 1.1.0-rc.1')})
+    assert repo.check() == 1 and 'it requires lib 1.1.0-rc.1: write 1.1.0rc1, as lib/pyproject.toml and the tag do' in capsys.readouterr().out
+    repo.sh('git', 'checkout', '-q', 'main')
+    repo.change({**lib('1.1.0'), 'lib/package.json': '"version": ""'})
+    assert repo.check() == 1 and 'lib/package.json' in capsys.readouterr().out
+    repo.change({'lib/package.json': '"version": "1.1.0"'})
+    assert repo.check() == 0
+    repo.merge()
+    assert repo.publish() == 0 and 'lib/v1.1.0' in repo.tags() and not repo.log('releases.jsonl')[1]['early']
+    repo.change({**lib('1.1.0rc2'), 'lib/package.json': '"version": "1.1.0rc2"'})
+    assert repo.check() == 1 and 'the version goes down, from 1.1.0 to 1.1.0rc2' in capsys.readouterr().out
+
+
 def configure(repo, old, new):
     repo.commit('settings', **{'.github/release-lines.toml': SETTINGS.replace(old, new)})
     repo.push('main')
@@ -251,6 +335,7 @@ def test_wrong_settings(repo, capsys, old, new, why):
 
 
 ONE = '''
+publish_at_once = ["*"]
 tag_format = "v{version}"
 changelog_heading = "### Version {version}"
 allowed = ["README.md"]

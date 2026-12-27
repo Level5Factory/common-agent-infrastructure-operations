@@ -1,7 +1,9 @@
 """Reach GitHub through its command gh, which finds the token itself.  See hosting.py for what a host's file does."""
+import contextlib
 import json
 import os
 import re
+import secrets
 import subprocess
 import time
 
@@ -45,5 +47,13 @@ def ask(path, method, fields):
     return json.loads(gh('api', *(['-X', method] if method else []), *given, path))
 
 
-def release(tag, commit, title, notes, files):
-    gh('release', 'create', tag, '--target', commit, '--title', title, '--notes-file', notes, '--latest=false', *files)
+def release(tag, commit, title, notes, files, draft, early):
+    part = '%s-unfinished-%s' % (tag, secrets.token_hex(4))  # its tag until all files are there, so that nobody takes half a release for the whole
+    about = ['--target', commit, *['--prerelease'] * early, '--latest=false']
+    try:
+        gh('release', 'create', part, '--title', 'Unfinished: ' + title, '--notes-file', notes, '--draft', *about, *files)
+        return gh('release', 'edit', part, '--tag', tag, '--title', title, '--draft=%s' % str(draft).lower(), *about).strip()
+    except Failed:
+        with contextlib.suppress(Failed):  # nothing was made, or it stays under the name that says so
+            gh('release', 'delete', part, '--yes')
+        raise

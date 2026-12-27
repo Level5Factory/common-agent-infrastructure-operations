@@ -18,27 +18,42 @@ home = os.environ['FAKE_GH']
 args = sys.argv[1:]
 with open(os.path.join(home, 'calls.jsonl'), 'a') as f:
     f.write(json.dumps(args) + '\\n')
-if args[:2] == ['release', 'create']:
-    if os.path.exists(os.path.join(home, 'release-fails')):
+def given(option):
+    return args[args.index(option) + 1]
+log = os.path.join(home, 'releases.jsonl')
+made = [json.loads(s) for s in open(log)] if os.path.exists(log) else []
+if args[0] == 'release':
+    fails = os.path.join(home, 'release-fails')
+    if os.path.exists(fails) and open(fails).read() in args[1]:
         sys.exit('no release for you')
-    tag, target = args[2], args[args.index('--target') + 1]
-    notes = open(args[args.index('--notes-file') + 1]).read()
-    files = [os.path.basename(a) for a in args[args.index('--latest=false') + 1:]]
-    subprocess.run(['git', 'push', '-q', 'origin', target + ':refs/tags/' + tag], check=True)
-    with open(os.path.join(home, 'releases.jsonl'), 'a') as f:
-        f.write(json.dumps(dict(tag=tag, notes=notes, files=files, title=args[args.index('--title') + 1])) + '\\n')
+    if args[1] == 'create':
+        made.append(dict(tag=args[2], target=given('--target'), notes=open(given('--notes-file')).read(), title=given('--title'),
+                         files=[os.path.basename(a) for a in args[args.index('--latest=false') + 1:]], draft='--draft' in args, early='--prerelease' in args))
+    else:
+        (one,) = [r for r in made if r['tag'] == args[2]]
+        if args[1] == 'delete':
+            made.remove(one)
+        else:
+            one.update(tag=given('--tag'), title=given('--title'), draft='--draft=true' in args)
+    if not made[-1:] or made[-1]['draft']:
+        print('https://example.com/releases/untagged-1')
+    else:
+        subprocess.run(['git', 'push', '-q', 'origin', made[-1]['target'] + ':refs/tags/' + made[-1]['tag']], check=True)
+    with open(log, 'w') as f:
+        f.writelines(json.dumps(r) + '\\n' for r in made)
     sys.exit(0)
 answers = json.load(open(os.path.join(home, 'answers.json')))
 path = next(a for a in args[1:] if a.startswith('repos/'))
 m = re.match(r'repos/\\{owner\\}/\\{repo\\}/releases/tags/(.*)', path)
 if m and path not in answers:
-    log = os.path.join(home, 'releases.jsonl')
-    made = [json.loads(s)['tag'] for s in open(log)] if os.path.exists(log) else []
     tag = m.group(1).replace('%%2F', '/')
-    if tag in made:
+    if tag in [r['tag'] for r in made if not r['draft']]:
         print(json.dumps({'tag_name': tag}))
         sys.exit(0)
     sys.exit('gh: Not Found (HTTP 404)')
+if path.startswith('repos/{owner}/{repo}/releases?') and path not in answers:
+    print(json.dumps([{'tag_name': r['tag'], 'draft': r['draft'], 'html_url': 'https://example.com/releases/untagged-1'} for r in made]))
+    sys.exit(0)
 if path not in answers:
     sys.exit('gh: Not Found (HTTP 404)')
 got = answers[path]
