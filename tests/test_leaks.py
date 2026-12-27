@@ -1234,7 +1234,7 @@ def test_the_history_says_which_branches_are_not_here(box, private, said):
 
 @pytest.mark.parametrize('text', [
     ("'q'" + ' ' * 900 + '|\n') * 40, '+' * 40000 + '.', '-----BEGIN ' + 'PRIVATE KEY-----\n' + 'level: error msg: no key\n' * 400, '\\' * 40000, '"kty" "d":' * 4000, '<!-- ' * 8000, 'blue ' * 8000, '=?' * 20000,
-    '%PDF-1.4\n' + 'stream\n' * 32000, '"kty": "RSA", ' * 3000, 'sk-' * 20000, 'sk-A1-' * 10000, 'eyJ' * 20000 + '.eyJ', 'a://b:cccccccc' * 3000, 'a://b:' + 'testmongodbpassword' * 40 + '!@h.io/x', '1, 2,\n' * 6000], ids=lambda text: text[:20])
+    '%PDF-1.4\n' + 'stream\n' * 32000, '"kty": "RSA", ' * 3000, 'sk-' * 20000, 'sk-A1-' * 10000, 'eyJ' * 20000 + '.eyJ', 'a://b:cccccccc' * 3000, 'a://b:' + 'testmongodbpassword' * 40 + '!@h.io/x', '1, 2,\n' * 6000, 'a.' * 400000 + ' ://'], ids=lambda text: text[:20])
 def test_no_text_keeps_it_busy(private, text):
     began = time.monotonic()
     leaks.unfit(text, [leaks.List(1, private('Blue Heron', 'owner:acme'))])

@@ -72,7 +72,7 @@ LOOKS: dict[str, tuple] = {
         r'://(?:\{\{[^{}\n]{1,80}\}\}|["\'] ?\+ ?[\w.()]{1,60} ?\+ ?["\']|[^\s/:"\'<>]|(?<=\w)\'(?=\w))*+:(?!\\*\$\$?(?:\w+(?:[:.]\w+)*@|\(|\{(?!(?:[\w.]+(?::[-=]|\|\|)|[A-Z][A-Z\d_]*-)["\']?[^\s}"\'$]))|\\*#?\{[^\s@]*\}|%\(\w+\)s@|\*+@)'
         r'(?:[^\s/@"\'<>]|(?<=\w)["\'<>](?=\w)|(?<=\|)["\']|["\'](?=\}))*+(?:@[^\s/@?,;&"\'<>]*)*@(?:[\w.-]+|\[[\da-fA-F:.]+\]|(?=[$%{<"\'`(#]))',
         r'://[^\s"\'<>]{0,300}?[?&;](?i:(?:ssl)?(?:password|passwd|pwd))=(?!\\*[$(*\[]|\\*#?\{|%(?![0-9a-fA-F]{2}))[^\s&;"\'<>]+',
-        r'(?<![\w/:])[\w.-]+:(?!\$|%[a-z]@|\{)[^\s"\'<>]{1,200}@tcp\([\w.-]*')}
+        r'(?<![\w.-])[\w.-]++:(?!\$|%[a-z]@|\{)[^\s"\'<>]{1,200}@tcp\([\w.-]*')}
 SIGNS = [(sign, whose) for whose, (signs, *_) in LOOKS.items() for sign in signs]
 KEYS = {whose: [*map(re.compile, patterns)] for whose, (_, *patterns) in LOOKS.items()}
 FOR_SHOW = re.compile(  # words that say so, the short ones only where they hardly come up by chance, and keys that the guides of their services show
