@@ -395,10 +395,10 @@ def prepare():
         sys.exit('::error title=Not reviewed::The setting `daily` is a number of reviews, not `%s`.' % quiet(daily))
     try:
         refused = refusals(hosting.every('repos/%s/pulls/%d/reviews' % (os.environ['GITHUB_REPOSITORY'], pull['number'])))
-        full = int(daily) and lately(os.environ['GITHUB_REPOSITORY'], int(daily)) >= int(daily)
+        before = [posted['html_url'] for words, posted in refused if words[1:2] == [digest]]
+        full = not before and int(daily) and lately(os.environ['GITHUB_REPOSITORY'], int(daily)) >= int(daily)
     except hosting.Failed as e:
         sys.exit('::error title=Not reviewed::The earlier reviews cannot be read. Run the job again. %s' % e)
-    before = [posted['html_url'] for words, posted in refused if words[1:2] == [digest]]
     if before:
         output('verdict', 'changes')
         sys.exit('::error title=Reviewed before::A review has asked for changes in exactly this already: %s. Push a commit, or change the '
