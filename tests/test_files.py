@@ -15,6 +15,9 @@ ACTIONS = sorted(glob.glob(ROOT + '/actions/*/action.yml'))
 LAYER = sorted(glob.glob(ROOT + '/examples/organization-layer/*.yml'))
 CALLED = [path for path in LAYER if not path.endswith('pins.yml')]
 WORKFLOWS = sorted(glob.glob(ROOT + '/examples/*.yml')) + [path for path in CALLED if not path.endswith('code-scanning.yml')]
+FORMS = sorted(glob.glob(ROOT + '/.github/ISSUE_TEMPLATE/*.yml'))
+GENERAL = ['.github/ISSUE_TEMPLATE/bug_report.yml', '.github/ISSUE_TEMPLATE/change_request.yml', '.github/ISSUE_TEMPLATE/question.yml',
+           '.github/pull_request_template.md']
 
 
 def read(path):
@@ -99,7 +102,8 @@ def test_the_guides_name_every_setting_and_every_link_leads_somewhere():
     guide = read(ROOT + '/docs/release.md')
     assert not [k for k in {**release.REQUIRED, **release.OPTIONAL, **release.TOP} if k != 'line' and '`%s`' % k not in guide and '`[%s]`' % k not in guide]
     for path in glob.glob(ROOT + '/*.md') + glob.glob(ROOT + '/docs/*.md'):
-        for link in re.findall(r'\]\((?!https?:)([^)#]+)', read(path)):
+        text = re.sub(r'(?ms)^````markdown$.*?^````$', '', read(path))  # an outline to copy has the links of its future place
+        for link in re.findall(r'\]\((?!https?:)([^)#]+)', text):
             assert os.path.exists(os.path.join(os.path.dirname(path), link)), '%s: %s' % (path, link)
 
 
@@ -176,12 +180,47 @@ def test_other_peoples_actions_are_at_one_version_everywhere_and_dependabot_rais
 def test_the_form_for_a_tool_and_the_guide_to_it_fit_together():
     form = yaml.safe_load(read(ROOT + '/.github/ISSUE_TEMPLATE/tool-request.yml'))
     guide = read(ROOT + '/docs/recurring-issues.md')
-    questions = [part for part in form['body'] if part['type'] != 'markdown']
+    questions = questions_of(form)
     assert form['name'] and form['description'] and 'starts with `%s`' % form['title'] in guide and 'in%3Atitle+%22tool+request%22' in guide
     rule = re.search(r'(?s)```markdown\n(.*?)```', guide).group(1)  # copied into other projects, where it stands alone
     assert 'docs/recurring-issues.md' in rule and 'public' in rule and 'name no project' in rule and 'three checks' in rule and 'docs/going-public.md' in rule
-    assert len(questions) == 4 and 'It has four questions: %s Only the first two ' % ' '.join(q['attributes']['label'] for q in questions) in guide
-    assert [q.get('validations', {}).get('required', False) for q in questions] == [True, True, False, False]
+    assert len(questions) == 4 and 'It has four questions: %s Only the first one ' % ' '.join(q['attributes']['label'] for q in questions) in guide
+    assert [q.get('validations', {}).get('required', False) for q in questions] == [True, False, False, False]
+
+
+def questions_of(form):
+    return [part for part in form['body'] if part['type'] != 'markdown']
+
+
+@pytest.mark.parametrize('path', FORMS)
+def test_a_form_is_one_that_github_accepts(path):
+    form = yaml.safe_load(read(path))  # the rules are those of GitHub's "Common validation errors when creating issue forms"
+    assert set(form) <= {'name', 'description', 'title', 'labels', 'body'} and len(form['name']) > 3 and form['description']
+    asked = questions_of(form)
+    assert asked and all(set(part) <= {'type', 'id', 'attributes', 'validations'} for part in form['body'])
+    assert {part['type'] for part in form['body']} <= {'markdown', 'input', 'textarea', 'dropdown', 'checkboxes'}
+    for name in ([part['id'] for part in asked if 'id' in part], [part['attributes']['label'] for part in asked]):
+        assert len(set(name)) == len(name) and all(isinstance(n, str) for n in name)
+    assert not [part for part in asked if re.search(r'(?i)password|token|secret|key', part['attributes']['label'])]
+    assert 'body can read this issue' in form['body'][0]['attributes']['value']  # the first thing that a visitor sees
+
+
+def test_the_general_forms_fit_any_repository_and_the_guide_brings_all_of_them():
+    guide = read(ROOT + '/docs/issue-forms.md')
+    organization, project = [tomllib.loads(block)['forms'] for block in re.findall(r'(?ms)^ *```toml\n(.*?)```', guide)]
+    assert organization['files'] == GENERAL and project['files'] == [*GENERAL[:-1], '.github/ISSUE_TEMPLATE/config.yml']
+    assert sorted(FORMS) == sorted(ROOT + '/' + path for path in [*GENERAL[:-1], '.github/ISSUE_TEMPLATE/tool-request.yml'])
+    for path in GENERAL:
+        # a number would name an issue to the review and the merge, which also read what a comment hides
+        assert not re.search(r'(?i)https?:|\]\(|level5factory|@\w|#\d|docs/', read('%s/%s' % (ROOT, path))), '%s: wrong in another repository' % path
+    names = [yaml.safe_load(read(path))['name'] for path in FORMS]
+    assert len(set(names)) == len(names)
+
+
+def test_the_readme_leads_to_every_guide():
+    readme = read(ROOT + '/README.md')
+    assert not [path for path in glob.glob(ROOT + '/docs/*.md') if '(docs/%s)' % os.path.basename(path) not in readme]
+    assert readme.index('## Try it') < readme.index('## The tools') and '/issues/new/choose)' in readme and '/security/policy)' in readme
 
 
 def test_no_file_names_another_repository_of_the_same_owner():
