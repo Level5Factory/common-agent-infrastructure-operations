@@ -66,12 +66,12 @@ jobs:
         if: matrix.slot != 'none'
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: matrix.slot != 'none'
         with:
           name: split-plan-${{ github.run_id }}
       # a later piece of a part that carries on from a saved point: what the piece before it saved ($SPLIT_STATE)
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: matrix.slot != 'none' && matrix.restore != ''
         with:
           name: split-state-${{ matrix.restore }}-${{ github.run_id }}
@@ -112,12 +112,12 @@ jobs:
         if: matrix.slot != 'none'
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: matrix.slot != 'none'
         with:
           name: split-plan-${{ github.run_id }}
       # a later piece of a part that carries on from a saved point: what the piece before it saved ($SPLIT_STATE)
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: matrix.slot != 'none' && matrix.restore != ''
         with:
           name: split-state-${{ matrix.restore }}-${{ github.run_id }}
@@ -147,15 +147,15 @@ jobs:
     runs-on: ${{ vars.SPLIT_CONTROL || 'ubuntu-latest' }}
     steps:
       # a machine of your own keeps its folders between runs: the check reads a folder of this run and attempt alone
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: split-plan-${{ github.run_id }}
           path: gathered-${{ github.run_id }}-${{ github.run_attempt }}/split-plan-${{ github.run_id }}
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: split-slot-*
           path: gathered-${{ github.run_id }}-${{ github.run_attempt }}
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: inputs.earlier != ''
         with:
           pattern: split-slot-*
