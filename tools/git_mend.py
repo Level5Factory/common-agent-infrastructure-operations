@@ -53,7 +53,7 @@ class Clone:
 
     def files(self, old, new):
         """The files that differ, both names if one was renamed"""
-        return self.names('diff-tree', '-r', '--name-only', old, new)
+        return self.names('diff-tree', '-r', '--name-only', '--ignore-submodules=none', old, new)
 
     def branches(self, prefix):
         """The commit of each branch under a prefix, the newest first"""

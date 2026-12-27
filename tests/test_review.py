@@ -100,6 +100,26 @@ def test_the_empty_folder_of_a_submodule_is_not_in_the_way(pull, inside):
         assert (pull.clone / 'tools').is_dir() and (pull.clone / '.review/changes.diff').exists()
 
 
+def test_the_change_is_shown_in_full_whatever_the_files_of_git_say(box, monkeypatch):
+    for name, value in {'GITHUB_REPOSITORY': 'example/project', 'SPEC': '', 'MORE_RULES': 'lib/tools', 'TRUSTED': 'example/s'}.items():
+        monkeypatch.setenv(name, value)
+    box.answer('repos/example/project/issues/5', {'title': 'Greet', 'body': ''})
+    box.answer('repos/example/s', {'default_branch': 'main'})
+    box.answer('repos/example/s/compare/%s...main' % ('b' * 40), {'status': 'ahead'})
+    box.commit('start', **{'.gitattributes': '*.py -diff\n', 'run.py': 'one\n'})
+    old = box.move('lib/tools', 'a')
+    box.write('run.py', 'two\n')
+    box.sh('git', 'add', 'run.py')
+    new = box.move('lib/tools', 'b')
+    parts = rv.gather(5, old, new, old)
+    assert '\n-one\n+two\n' in parts['changes.diff'] and '\n+Subproject commit bbbb' in parts['changes.diff']
+    assert parts['care.md'].endswith(':\n- "lib/tools"\n') and parts['elsewhere.md'].startswith('- %s is on main of example/s.' % ('b' * 40))
+    (box.tmp / 'mine').write_text('*.py -diff\n')
+    box.sh('git', 'config', 'core.attributesFile', str(box.tmp / 'mine'))
+    box.sh('git', 'config', 'diff.ignoreSubmodules', 'all')
+    assert rv.gather(5, old, new, old) == parts
+
+
 def test_in_files_that_a_tool_writes_the_reviewer_gets_no_long_runs(box, monkeypatch):
     run = 'eyJ_-+/9' * 11
     old = box.commit('base', **{'code.txt': '%s\n' % run + 'line\n' * 9, 'notes/gone.json': 'Z9' * 50, 'notes/pages.md': 'x'})

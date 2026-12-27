@@ -5,7 +5,7 @@ What costs time or tokens again and again is often work for a program, and so is
 ## Ask for a tool
 
 1. Look through the [requests](https://github.com/Level5Factory/common-agent-infrastructure-operations/issues?q=is%3Aissue+in%3Atitle+%22tool+request%22), closed ones too. If yours is there, add your case and how often it came up. A second project with the same problem says more than a second request.
-2. If not, fill in [the form](https://github.com/Level5Factory/common-agent-infrastructure-operations/issues/new?template=tool-request.yml). It has four questions: What keeps happening? How often, and in how many projects? What does it cost, or what goes wrong? What could stop it? Only the first two need an answer, because what a tool would save often shows only later. An agent opens an issue with the same headings and a title that starts with `Tool request: `, because that is how the search finds it.
+2. If not, fill in [the form](https://github.com/Level5Factory/common-agent-infrastructure-operations/issues/new?template=tool-request.yml). It has four questions: What keeps happening? How often, and in how many projects? What does it cost, or what goes wrong? What could stop it? Only the first one needs an answer, because the rest often shows only later. An agent opens an issue with the same headings and a title that starts with `Tool request: `, because that is how the search finds it.
 3. Go on with your work. The answer comes in the request, which is closed with the setting, the tool, or the reason why there will be none.
 
 **Don't name your project or repository.** The tools here are for everybody, so who asks doesn't matter. Say how many projects have the problem, and describe it in general words.

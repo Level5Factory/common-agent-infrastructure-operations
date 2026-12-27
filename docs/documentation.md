@@ -21,7 +21,8 @@ AI-XF contains all of OKF, and OpenWiki writes OKF. So there is one set of files
 | `openwiki/` | How the code works now, starting at `quickstart.md` | An agent, through OpenWiki. Do not edit it by hand |
 | `openwiki/INSTRUCTIONS.md` | What the wiki should cover, if you want to say so | You. OpenWiki reads it and leaves it alone |
 | `docs/` | What people decide and explain: specifications, plans, guides | You, or an agent that you ask |
-| `README.md`, `AGENTS.md` | As before | As before |
+| `README.md` | What this is and how to begin, in a public repository [for strangers](public-readme.md) | You, or an agent that you ask |
+| `AGENTS.md` | As before | As before |
 
 The wiki links to `docs/` and does not repeat it. What is in `docs/` needs no change. To have it checked too, give it an `index.md` with `okf_version: "0.3"` at the top, and give each page a `type`.
 
