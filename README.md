@@ -13,6 +13,7 @@ They are for anybody who lets agents such as Claude Code, Codex or Cursor work o
 | Agents open more pull requests than you can read | [Review and merge](docs/review-and-merge.md), and [Checks](docs/checks.md) to go with it |
 | Two agents do the same work, or overwrite each other's | [Coordination](docs/coordination.md) and [Git mend](docs/git-mend.md) |
 | Something private could end up in a public repository | [Leak guard](docs/leaks.md) |
+| Agents ask again what you decided last week, or do the opposite | [A shared memory of decisions](docs/shared-memory.md) |
 | Somebody has to fill in every release by hand | [Release](docs/release.md) |
 | Old branches pile up | [Branch clean-up](docs/branch-cleanup.md) |
 | Reviews and repairs go round in circles, or nobody knows whether a new rule helped | [Improving on purpose](docs/improving.md) |
@@ -74,6 +75,7 @@ This is the whole list, so look here before you build a tool of your own. If not
 | --- | --- | --- | --- |
 | [Coordination](docs/coordination.md) | Lets agents claim issues, hand them over and take a number that nobody else can take, without a server | Only one agent works at a time | Command |
 | [Issues from a plan](docs/plan-issues.md) | Opens an issue for each package of a plan, says what each one waits for, and changes them when the plan changes | You have a handful of tasks, or change them on the issues themselves and not in a file: open them by hand | Command |
+| [A shared memory of decisions](docs/shared-memory.md) | How agents of any vendor read and keep what people decided, in a private repository, and a weekly check that nothing in it was lost or changed | One project has one `AGENTS.md`, and what is decided fits into that | Guide and command |
 | [Git mend](docs/git-mend.md) | One call to commit, bring a branch up to date and push, even after a squash; to find the commit that brought work into the main branch; and to see who else changes the same files | Your main branch gets merge commits only: then `git pull origin main` brings a branch up to date, and after `git fetch`, `git branch -r --merged origin/main` lists the branches that were merged | Command |
 | [Branch clean-up](docs/branch-cleanup.md) | Deletes branches whose pull request was merged, or was closed some time ago (30 days by default), and says why for each one. If you set it, also those of closed issues | Branches should only go when their pull request merges: GitHub has a setting for that | Action |
 
