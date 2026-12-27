@@ -6,7 +6,7 @@ on 2026-12-22.
 import json
 import os
 
-from asking import NoAnswer
+from asking import NoAnswer, hushed
 from shared import web
 
 NAME = 'the Claude API'
@@ -18,6 +18,7 @@ PRICES = {'claude-fable-5-2': (8, 40, .2), 'claude-opus-5-6': (4, 20, .2), 'clau
           'claude-sonnet-5-6': (2, 10, .1), 'claude-sonnet-5-5': (2, 10, .1), 'claude-haiku-5-5': (.1, .5, .01)}
 LARGE = {'claude-haiku-5-5': (100000, (.5, 2.5, .05))}  # above so many tokens to read, the cached ones too, all of a request costs this
 SPENT = 'credit balance is too low'  # https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers
+SERVERS = ('api_error', 'overloaded_error', 'timeout_error')  # faults of its own: https://platform.claude.com/docs/en/api/errors on 2026-12-27
 CACHED = {'cache_control': {'type': 'ephemeral'}}  # what comes up to here costs a quarter more, and next to nothing if it is read again within five minutes
 
 
@@ -67,7 +68,7 @@ def answer(asked, limit, used, begun):
                     stop = event['delta']['stop_reason']
                     took.update({k: event['usage'].get(k) or took[k] for k in took})
                 elif kind == 'error':
-                    raise NoAnswer(event['error']['message'], 20)
+                    raise NoAnswer(event['error']['message'], 20, public=hushed(NAME, event['error'].get('type') in SERVERS))
                 elif kind == 'message_stop':
                     break
             else:

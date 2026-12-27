@@ -468,7 +468,7 @@ def ask():
     try:
         answer = asking.answered(who, asked, limit, used)
     except asking.NoAnswer as e:
-        answer = {'failed': quiet(str(e))}
+        answer = {'failed': quiet(str(e) if private() else e.public)}
     finally:
         with open(USAGE, 'w', encoding='utf-8') as f:
             json.dump(used, f)
@@ -600,7 +600,7 @@ def publish():
         output('verdict', 'changes')
         end = last_words()
         failed = review['failed'] if isinstance(review, dict) and 'failed' in review else \
-            quiet(str(end.get('result') or '')) if end.get('is_error') is True else None
+            quiet(asking.hushed('Claude Code') if public else str(end.get('result') or '')) if end.get('is_error') is True else None
         sys.exit('::error title=Not reviewed::The review gave no answer that can be used, so this does not count as approved. '
                  'Run the job again once that is solved. %s The reason: %s' % (INSTEAD, cleared(failed, public) if failed else 'see the log of the step before.'))
     mark = [verdict, os.environ['DIGEST']]
