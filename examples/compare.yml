@@ -32,4 +32,4 @@ jobs:
           vendor: gemini # whose key the next line gives
           api-key: ${{ secrets.GEMINI_API_KEY }}
           model: ${{ inputs.model }}
-          private-terms: ${{ secrets.PRIVATE_TERMS }} # what must not become public: docs/leaks.md
+          private-terms: ${{ secrets.PRIVATE_TERMS }} # what must not become public, as docs/leaks.md says, or: none

@@ -152,7 +152,7 @@ def box(tmp_path, monkeypatch):
     monkeypatch.setenv('FAKE_GH', str(tmp_path / 'gh'))
     monkeypatch.setenv('GIT_CONFIG_GLOBAL', str(tmp_path / 'gitconfig'))
     monkeypatch.setenv('GIT_CONFIG_NOSYSTEM', '1')
-    (tmp_path / 'gitconfig').write_text('[user]\nname = Tester\nemail = tester@example.com\n')
+    (tmp_path / 'gitconfig').write_text('[user]\nname = Tester\nemail = tester@example.com\n[leaks]\nlist = none\n')
     b = Box(tmp_path)
     monkeypatch.setattr(hosting.found('github', ''), 'PAUSES', (0, 0))
     real = hosting.found('github', '').ask  # so that nothing gets a field that hosting.CALLS does not name

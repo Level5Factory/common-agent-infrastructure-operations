@@ -71,7 +71,7 @@ def shown(case, answer, used, seconds, public):
     """What to print about one change: its known faults, and below them what the model says, or without `used` why it says nothing."""
     lines = ['', '## #%d at %s' % (case['pull'], case['commit'][:10]), '', 'Known faults:', '', *('- ' + quiet(fault) for fault in case['faults'] or ['none']), '']
     if used is None:
-        return lines + ['No answer after %d seconds: %s' % (seconds, review.cleared(quiet(str(answer)), public))]
+        return lines + ['No answer after %d seconds: %s' % (seconds, review.cleared(quiet(str(answer)), public, ours=isinstance(answer, str)))]
     lines += ['The model %s answers after %d seconds:' % (quiet(used['model']), seconds), '']
     said = review.comment(answer['verdict'], answer)
     if public and not review.fit(said):

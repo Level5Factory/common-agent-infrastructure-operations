@@ -204,7 +204,7 @@ def main():
             told = isinstance(e, asking.NoAnswer)
             spent = told and private and e.spent  # which is no fault, but in public the colour of the run would tell it
             why = e.public if told and not private else str(e) if isinstance(e, (asking.NoAnswer, hosting.Failed)) else repr(e)
-            print('::%s title=Not read::%s: %s' % ('warning' if spent else 'error', job['title'], review.cleared(quiet(why), not private)))
+            print('::%s title=Not read::%s: %s' % ('warning' if spent else 'error', job['title'], review.cleared(quiet(why), not private, ours=told)))
             status = status or int(not spent)
     return status
 

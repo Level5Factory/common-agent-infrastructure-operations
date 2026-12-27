@@ -18,7 +18,6 @@ a workflow reviews first, this only does what that one left undone.  Run it in a
 It exits with 1 and says why if the pull request stays open.
 """
 import argparse
-import functools
 import hashlib
 import json
 import os
@@ -265,21 +264,12 @@ def start(repo, pull, settings, options):
           'Then run: land.py finish %d %s' % (model, path, number, answer))
 
 
-@functools.lru_cache(None)
-def say(text):
-    """Once in a run."""
-    print(text, file=sys.stderr)
-
-
 def unfit(text, private):
     """What keeps a text out of the repository, unless that is private.  It is said only here: a session is private, and the pull request is not."""
     if private:
         return []
     try:
-        known = leaks.lists([], needed=False)
-        if not known:
-            say('No list of private terms is set up here, so what goes out is only searched for keys and tokens. See docs/leaks.md.')
-        return leaks.unfit(text, known)
+        return leaks.unfit(text, leaks.lists([]))
     except Exception as e:  # whatever it is, nothing goes out unchecked
         return ['it could not be checked: %s' % e]
 

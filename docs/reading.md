@@ -32,7 +32,7 @@ It changes no file. Check a finding against the code before you mend it, because
 | `model` | the one that the vendor's file names: `claude-opus-5-6` for `claude` | The full name of the model |
 | `effort` | `high` | How hard the model thinks, from `low` to `max`. More finds more, and costs more |
 | `max-tokens` | `300000` | How many tokens each question may read and write. A repository that needs more is not read, and the run says so |
-| `private-terms` | none | Words that must not become public, from a secret. [The leak guard](review-and-merge.md#what-a-review-may-say-in-public) looks for them in each issue |
+| `private-terms` | no list, so in public an issue only says how much was found | Words that must not become public, from a secret, or `none` if you have no such words. [The leak guard](review-and-merge.md#what-a-review-may-say-in-public) looks for them in each issue |
 | `show-usage` | `private` | Where the log shows the tokens and the cost: in `private` repositories, `always` or `never` |
 | `token` | GitHub's own | A token that may write issues |
 

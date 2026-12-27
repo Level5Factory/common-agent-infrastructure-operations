@@ -62,8 +62,10 @@ It goes through eight areas one after the other: correctness, corner cases, test
 
 The reviewer sees titles of commits, issues and pull requests, and a model can also write what nobody expected. So in a public repository the [leak guard](leaks.md) searches each review before it is posted, and before it gets into the log.
 
-- **Name your private terms** in a secret with the name `PRIVATE_TERMS`, in the [form of the guard's list](leaks.md#set-it-up). For an organisation, one secret for all its public repositories is enough. Without it, the guard only looks for keys and tokens, and the run says so.
-- **If it finds something, only the verdict is posted.** The same happens if the guard could not check. The verdict counts as always. Neither the review nor the log says what was found, because that would be the leak.
+- **Name your private terms** in a secret with the name `PRIVATE_TERMS`, in the [form of the guard's list](leaks.md#set-it-up). For an organisation, one secret for all its public repositories is enough. Then give it to the review as `private-terms`. If you have no such terms, give it the word `none`: the guard then only looks for keys and tokens.
+- **Without a list that can be used, only the verdict and the places are posted**: which files and lines of the change a finding is about, and its area, such as `tests`. The run does not say what is the matter with the list. Try it with [`leaks.py`](leaks.md).
+- **The secret is a copy.** It does not change with your list, and nothing tells you that it is old. If nobody sees to that, leave `private-terms` out.
+- **If it finds something, only the verdict and the places are posted.** The same happens if the guard could not check. The verdict counts as always. Neither the review nor the log says what was found, because that would be the leak.
 - **To learn what such a review asks for**, have the commit [reviewed in a session](land.md). There the agent reads the whole review, and what the guard found in it.
 
 GitHub keeps no copy of a review that was held back.
@@ -90,7 +92,7 @@ Set these under `with:` in the workflow.
 | `review` | `spec` | none | Files that say what the software must do, one pattern on each line |
 | `review` | `rules` | none | More files with rules for working in the repository, one pattern on each line. `careful-model` is for a change to one of them too |
 | `review` | `trusted` | none | Other repositories, as `owner/name`, one on each line, whose default branch counts as reviewed |
-| `review` | `private-terms` | none | Words that must not become public, from a secret, for [the leak guard](#what-a-review-may-say-in-public) |
+| `review` | `private-terms` | no list, so in public only the verdict and the places are shown | Words that must not become public, from a secret, for [the leak guard](#what-a-review-may-say-in-public), or `none` if you have no such words |
 | `review` | `generated` | none | Files that a tool writes, one pattern on each line. [The reviewer gets them shorter](#what-a-review-costs) |
 | `merge` | `method` | the only one that the repository allows | `squash`, `merge` or `rebase` |
 | `merge` | `checks` | none | The check that covers each kind, as `kind: name`, one on each line. The name is the one that GitHub shows. For a commit status, which tools outside GitHub Actions often set, write `kind: status:name` |

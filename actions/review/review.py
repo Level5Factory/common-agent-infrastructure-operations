@@ -66,6 +66,7 @@ MARKS = '(?:claude-)?review'  # with the one that older versions wrote
 USAGE, REVIEW = os.path.join(FOLDER, 'usage.json'), os.path.join(FOLDER, 'answer.json')
 LAND = 'land'  # the mark of those that tools/land.py posts
 HIDDEN = 'hidden'  # the last word in the mark, where the reasons of a review are not shown
+SEVERITIES = {'blocking': 'To fix before this can merge', 'minor': 'Worth a look, but not in the way'}
 
 # what a review looks at, one after the other
 AREAS = {'correctness': 'it does what its title, its description and the spec say, and nothing that they leave out',
@@ -507,29 +508,45 @@ def private():
 
 @functools.lru_cache(None)
 def terms(given):
-    """The list of private terms, or None if it cannot be used.  What is the matter with it is said once."""
-    if not given.strip():
-        print('::notice title=Leak guard::There is no list of private terms here, so what a model writes is only searched for keys and tokens. See docs/leaks.md.')
+    """The list of private terms, or None if there is none that can be used, which is not said in public.  `none` stands for a list without terms."""
+    if given.strip().lower() == 'none':
         return []
     try:
         return [leaks.List(1, None, given.encode())]
     except Exception:  # its reason could show a part of the list
-        print('::warning title=Leak guard::The list of private terms cannot be used, so nothing that a model writes is shown. Try the text of the secret with leaks.py. See docs/leaks.md.')
+        print('::notice title=Leak guard::What a model writes is not shown here. The guide says how to change that: docs/review-and-merge.md#what-a-review-may-say-in-public')
         return None
 
 
-def fit(text):
-    """Whether what a model wrote may go to a public repository and its logs.  Nobody is told what is wrong with it, because that would be the leak."""
+def fit(text, ours=False):
+    """Whether what a model wrote may go to a public repository and its logs.  Nobody is told what is wrong with it, because that would be the leak.
+    `ours` is what one of the programs here wrote.  That does not need a list, but if there is one it counts."""
     known = terms(os.environ.get('PRIVATE_TERMS') or '')
+    known = [] if known is None and ours else known
     try:
         return known is not None and not leaks.unfit(text, known)
     except Exception:  # whatever it is, nothing goes out unchecked
         return False
 
 
-def cleared(text, public):
-    """Why something failed, as the log may say it.  A vendor or a code host wrote it, or a model."""
-    return text[:500] if not public or fit(text) else 'it is not shown, because it was not cleared for the public.'
+def cleared(text, public, ours=False):
+    """Why something failed, as the log may say it."""
+    return text[:500] if not public or fit(text, ours) else 'it is not shown, because it was not cleared for the public.'
+
+
+def place(finding):
+    return '`%s` (%s)' % (quiet(finding['path']).replace('`', "'") + (':%d' % finding['line'] if finding['line'] > 0 else ''), finding['area'])
+
+
+def places(review, names):
+    """Where to look, for a review whose words nobody sees: only files of the change, which everybody knows already, and how much is elsewhere."""
+    lines = []
+    for severity, title in SEVERITIES.items():
+        found = [f for f in review['findings'] if f['severity'] == severity]
+        here = [place(f) for f in found if f['path'] in names and f['area'] in AREAS]
+        if found:
+            lines.append('\n\n%s: %s' % (title, ', '.join(dict.fromkeys(here + ['%d elsewhere' % (len(found) - len(here))] * (len(here) < len(found))))))
+    return ''.join(lines)
 
 
 def comment(verdict, review):
@@ -537,12 +554,11 @@ def comment(verdict, review):
     if review is None:
         return '**Review: %s.** The rest of this review is not shown, because it was not cleared for the public.' % ('approved' if verdict == 'approve' else 'changes needed')
     lines = ['**Review: %s.** %s' % ('approved' if verdict == 'approve' else 'changes needed', quiet(review['summary']))]
-    for severity, title in (('blocking', 'To fix before this can merge'), ('minor', 'Worth a look, but not in the way')):
+    for severity, title in SEVERITIES.items():
         found = [f for f in review['findings'] if f['severity'] == severity]
         if found:
             lines += ['', '%s:' % title, '']
-            lines += ['- `%s` (%s): %s' % (quiet(f['path']).replace('`', "'") + (':%d' % f['line'] if f['line'] > 0 else ''),
-                                           f['area'], quiet(f['text'])) for f in found]
+            lines += ['- %s: %s' % (place(f), quiet(f['text'])) for f in found]
     if review['not_checked']:
         lines += ['', 'Not checked, because the reviewer could not see enough for it:', '', *('- ' + quiet(text) for text in review['not_checked'])]
     return '\n'.join(lines)
@@ -618,10 +634,11 @@ def publish():
         failed = review['failed'] if isinstance(review, dict) and 'failed' in review else \
             quiet(asking.hushed('Claude Code') if public else str(end.get('result') or '')) if end.get('is_error') is True else None
         sys.exit('::error title=Not reviewed::The review gave no answer that can be used, so this does not count as approved. '
-                 'Run the job again once that is solved. %s The reason: %s' % (INSTEAD, cleared(failed, public) if failed else 'see the log of the step before.'))
+                 'Run the job again once that is solved. %s The reason: %s' % (INSTEAD, cleared(failed, public, ours=True) if failed else 'see the log of the step before.'))
     mark = [verdict, os.environ['DIGEST']]
     if public and not fit(text):
-        text = comment(verdict, None) + (' To learn what it asks for, have this commit reviewed in a session of an agent: ' + INSTEAD.split()[-1]) * (not approved)
+        text = comment(verdict, None) + (' To learn what it asks for, have this commit reviewed in a session of an agent: ' + INSTEAD.split()[-1]) * (not approved) \
+            + places(review, changed('HEAD^1', 'HEAD'))
         mark.append(HIDDEN)
     if verdict == 'changes' and os.environ.get('LATE'):
         text += METHOD

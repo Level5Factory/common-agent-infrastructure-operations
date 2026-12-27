@@ -27,7 +27,7 @@ Stops private terms before they reach a repository or a page that others can rea
 
    A comment needs a line of its own.
 
-2. Say where it is: `git config --global leaks.list ~/lists/private-terms.txt`. `LEAKS_LISTS` in the environment comes before that, and `--list` before both. Several lists can hold at once, such as one for each organization.
+2. Say where it is: `git config --global leaks.list ~/lists/private-terms.txt`. `LEAKS_LISTS` in the environment comes before that, and `--list` before both. Several lists can hold at once, such as one for each organization. If you have no such terms, write `none` in place of the file. Without any of these, it counts as not checked.
 3. Have git ask it before each push. Put this into `.git/hooks/pre-push`, and make the file executable:
 
    ```sh
@@ -52,7 +52,7 @@ Before a push it asks the destination what it has already, and looks at the rest
 
 ## Where else it looks
 
-The [reviews](review-and-merge.md#what-a-review-may-say-in-public) and the [readings](reading.md) that a workflow writes in a public repository, and the reviews that [an agent's session](land.md) posts there, pass this guard first. In them it also looks for the usual forms of keys and tokens. A workflow gets the list from a secret, and never prints it.
+The [reviews](review-and-merge.md#what-a-review-may-say-in-public) and the [readings](reading.md) that a workflow writes in a public repository, and the reviews that [an agent's session](land.md) posts there, pass this guard first. In them it also looks for the usual forms of keys and tokens. A workflow gets the list from a secret, and never prints it. Without a list, they only say what the result was.
 
 ## What it cannot do
 
