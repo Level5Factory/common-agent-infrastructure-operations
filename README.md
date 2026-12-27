@@ -105,7 +105,7 @@ This is the whole list, so look here before you build a tool of your own. If not
 | --- | --- | --- | --- |
 | [A layer for your organization](docs/organization-layer.md) | Holds your choice of tools and settings in one repository, which all others call | You have one repository: call the actions directly | Guide and workflows |
 | [Shared files](docs/copies.md) | Keeps copies of files equal to their source, and brings them up to date | A link, or a call to a shared workflow, does the job | Command |
-| [Audit](docs/audit.md) | Lists what each repository lacks: files, protection, security settings, passing workflows | You want faults mended: it only reads, and lists them | Command |
+| [Audit](docs/audit.md) | Lists what each repository lacks: files, protection, security settings, passing workflows. Also says which repositories your lists of them have forgotten | You want faults mended: it only reads, and lists them | Command |
 
 ## Use an action
 
