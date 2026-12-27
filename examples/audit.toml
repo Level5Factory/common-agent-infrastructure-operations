@@ -1,4 +1,4 @@
-# The repositories to audit. Leave them out if you name `owners`: then it audits all of theirs.
+# The repositories to audit. Leave them out if you name `owners`: then it audits all of theirs but those in `leave_out`.
 # Every other key is optional; the values here are the defaults.
 repositories = ["acme/widgets", "acme/handbook"]
 

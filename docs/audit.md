@@ -25,12 +25,12 @@ Lists of repositories have to follow when one is added, renamed or moved: the au
 
 ```toml
 owners = ["acme"]
-leave_out = ["acme/old-*"]          # these need not be in any list
+leave_out = ["acme/old-*"]          # these need not be in any list, and are only audited if `repositories` names them
 named_in = ["budgets.toml"]         # files that must name each repository, whatever their format
 guarded_by = ["private-terms.txt"]  # lists of the leak guard that must stop the name of each private one
 ```
 
-Without `repositories`, the audit takes all that the owners have, and there is one list less to keep. The files are looked for beside the settings. A file names a repository if `acme/widgets` stands in it, even in a comment or with backslashes, as in a pattern.
+Without `repositories`, the audit takes all that the owners have but those in `leave_out`, and there is one list less to keep. The files are looked for beside the settings. A file names a repository if `acme/widgets` stands in it, even in a comment, in an address or with backslashes, as in a pattern. For the leak guard, too, the name is the full one: a list with the term `acme/vault` is complete here, and still lets a text pass that says only `vault`.
 
 It can only see what your account may see. So it prints a line such as `SEEN acme: 12 repositories, 5 of them private`: compare that with what you expect. An account that may not ask GitHub for the list, as in some agents' sandboxes, gets `NOT READ`. Then hand it in, one repository on each line:
 
@@ -47,7 +47,7 @@ What it prints names private repositories. With `owners`, it refuses to run in a
 | `unlisted` | An owner has it, and `repositories` lacks it |
 | `unnamed` | A file in `named_in` does not name it |
 | `unguarded` | It is private, and a list in `guarded_by` does not stop its name |
-| `moved` | It has another name or owner now. GitHub still forwards the old one |
+| `moved` | It has another name or owner now. GitHub still forwards the old one. A workflow leaves out the new name of a private repository |
 | `description` | The repository has no description |
 | `empty` | It has no commits. Nothing else is checked. |
 | `default-branch` | Its default branch is not `default_branch` |

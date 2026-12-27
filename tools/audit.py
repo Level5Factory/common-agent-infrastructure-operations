@@ -18,6 +18,8 @@ import sys
 import tomllib
 import urllib.parse
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # there is the leak guard
+
 DEFAULTS = {
     'default_branch': 'main',
     'stale_days': 14,
@@ -68,7 +70,9 @@ def every(path, get):
     while got := get('%s%sper_page=100&page=%d' % (path, '&' if '?' in path else '?', page)):
         found += got
         page += 1
-    return None if got is None and page == 1 else found
+    if got is None and found:
+        raise Unreadable('%s: page %d did not come' % (path, page))
+    return None if got is None else found
 
 
 def existing(owner, get, given=None):
@@ -77,8 +81,8 @@ def existing(owner, get, given=None):
         found = given
     else:
         found = every('orgs/%s/repos' % owner, get)
-        if found is None:  # not an organization.  GitHub shows a person's private repositories to that person alone.
-            found = (every('users/%s/repos' % owner, get) or []) + (every('user/repos?affiliation=owner', get) or [])
+        if found is None:  # not an organization.  Only those who may work on a person's private repositories see them.
+            found = (every('users/%s/repos' % owner, get) or []) + (every('user/repos?affiliation=owner,collaborator', get) or [])
         found = [(r['full_name'], r['private']) for r in found]
     own = {name: private for name, private in found if name.lower().startswith(owner.lower() + '/')}
     if not own:
@@ -91,6 +95,7 @@ def given(path):
     out = []
     with sys.stdin if path == '-' else open(path, encoding='utf-8') as f:
         for number, line in enumerate(f, 1):
+            line = line.lstrip('\ufeff')  # some editors put this sign in front of a file, and nobody sees it
             words = line.lower().split()
             if words and not (len(words) == 2 and re.fullmatch(r'[^/]+/[^/]+', words[0]) and words[1] in ('public', 'private', 'internal')):
                 raise Unreadable('%s, line %d: is not like `acme/widgets private`' % (path, number))
@@ -100,34 +105,35 @@ def given(path):
 
 
 def named(repository, text):
-    """Whether a file names a repository in full.  It may stand in a pattern, as `acme/widgets\\.js`."""
-    return re.search(r'(?<![\w.-])%s(?![\w-]|\.\w)' % re.escape(repository), re.sub(r'\\b|\\', '', text), re.I)
+    """Whether a file names a repository in full.  It may stand in an address, in a pattern as `acme/widgets\\.js`, or before a `\\n`."""
+    text = re.sub(r'\\[AbBdDnrsStwWZ]', ' ', text).replace('\\', '')
+    return re.search(r'(?<![\w.-])%s(?![\w-]|\.(?!git\b)\w)' % re.escape(repository), text, re.I)
 
 
-def guarded(repository, path):
-    """Whether the leak guard, with this list, stops a text that names the repository."""
-    guard = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'leaks.py')
-    done = subprocess.run([sys.executable, guard, '--list', path, '-'], input=repository + '\n', capture_output=True, text=True)
-    if done.returncode not in (0, 1):
-        raise Unreadable('%s: the leak guard cannot use it: %s' % (path, (done.stderr.strip().splitlines() or ['no reason'])[-1]))
-    return done.returncode == 1
+def unlisted(known, repositories):
+    have = {one.lower() for one in repositories}
+    return [(name, 'unlisted', 'is not in `repositories`') for name in known if have and name.lower() not in have]
 
 
-def compare(known, listed, settings, folder):
-    """What the lists lack, as (repository, kind, text).  `known` is {name: whether it is private}."""
-    texts = {}
-    for name in settings['named_in']:
-        with open(os.path.join(folder, name), encoding='utf-8') as f:
-            texts[name] = f.read()
-    for repository, private in sorted(known.items()):
-        if listed and repository.lower() not in {one.lower() for one in listed}:
-            yield repository, 'unlisted', 'is not in `repositories`'
-        for name, text in texts.items():
-            if not named(repository, text):
-                yield repository, 'unnamed', 'is not in %s' % name
-        for name in settings['guarded_by'] if private else []:
-            if not guarded(repository, os.path.join(folder, name)):
-                yield repository, 'unguarded', 'is private, and %s does not stop its name' % name
+def unnamed(known, folder, file):
+    try:
+        with open(os.path.join(folder, file), encoding='utf-8') as f:
+            text = f.read()
+    except ValueError as e:
+        raise Unreadable('%s: is not in UTF-8' % file) from e
+    return [(name, 'unnamed', 'is not in %s' % file) for name in known if not named(name, text)]
+
+
+def unguarded(known, folder, file):
+    """The private repositories whose full name the leak guard lets pass with this list."""
+    try:
+        import leaks  # only here, so that all else works without that file
+        # not `leaks.unfit`, which also stops a name that only looks like a key
+        guard = leaks.Search(leaks.lists([os.path.join(folder, file)]))
+        return [(name, 'unguarded', 'is private, and %s does not stop its name' % file) for name, private in known.items()
+                if private and not any(guard.hits(name))]
+    except Exception as e:  # whatever it is, no name may count as guarded
+        raise Unreadable('%s: the leak guard cannot use it: %s' % (file, e)) from e
 
 
 def unseen(get):
@@ -144,9 +150,12 @@ def audit(full_name, settings, get=gh, now=None):
     repo = get(base)
     if repo is None:
         raise Unreadable('%s: not found, or not open to this account' % full_name)
-    out = []
-    if repo.get('full_name', full_name).lower() != full_name.lower():
-        out.append(('moved', 'is now %s' % repo['full_name']))
+    out, now_called = [], repo.get('full_name', full_name)
+    moved = now_called.lower() != full_name.lower()
+    # a workflow's log can be public, and the new name of a private repository stands in no file here
+    hidden = moved and repo.get('private', True) and os.environ.get('GITHUB_ACTIONS') == 'true'
+    if moved:
+        out.append(('moved', 'has another name or owner now' + ('' if hidden else ': ' + now_called)))
     if not repo.get('description'):
         out.append(('description', 'has no description'))
 
@@ -190,7 +199,8 @@ def audit(full_name, settings, get=gh, now=None):
         if run['workflow_id'] not in seen and not run['event'].startswith('pull_request'):
             seen.add(run['workflow_id'])
             if run['conclusion'] in ('failure', 'timed_out', 'startup_failure'):
-                out.append(('ci', 'fails "%s" on %s: %s' % (run['name'], ref, run['html_url'])))
+                address = run['html_url'].replace(now_called, full_name) if hidden else run['html_url']  # GitHub forwards the old one
+                out.append(('ci', 'fails "%s" on %s: %s' % (run['name'], ref, address)))
 
     for pull in get(base + '/pulls?state=open&sort=updated&direction=asc&per_page=100') or []:
         days = age(pull['updated_at'], now)
@@ -237,14 +247,17 @@ def main(argv, get=gh):
         except Unreadable as e:
             unread += 1
             print('NOT READ %s' % e)
-    try:
-        for name, kind, text in compare(seen, repositories, settings, os.path.dirname(argv[0])):
-            found += 1
-            print('%s %s: %s' % (name, kind, text))
-    except (Unreadable, OSError, ValueError) as e:
-        unread += 1
-        print('NOT READ %s' % e)
-    repositories = repositories or sorted(seen)
+    seen, folder = dict(sorted(seen.items())), os.path.dirname(argv[0])
+    for look, *what in [(unlisted, repositories), *((unnamed, folder, file) for file in settings['named_in']),
+                        *((unguarded, folder, file) for file in settings['guarded_by'])]:
+        try:
+            for name, kind, text in look(seen, *what):
+                found += 1
+                print('%s %s: %s' % (name, kind, text))
+        except (Unreadable, OSError, ValueError) as e:
+            unread += 1
+            print('NOT READ %s' % e)
+    repositories = repositories or list(seen)
     for name in repositories:
         try:
             for kind, text in audit(name, settings, get):
