@@ -13,6 +13,7 @@ They are for anybody who lets agents such as Claude Code, Codex or Cursor work o
 | Agents open more pull requests than you can read | [Review and merge](docs/review-and-merge.md), and [Checks](docs/checks.md) to go with it |
 | Two agents do the same work, or overwrite each other's | [Coordination](docs/coordination.md) and [Git mend](docs/git-mend.md) |
 | Something private could end up in a public repository | [Leak guard](docs/leaks.md) |
+| Somebody has to fill in every release by hand | [Release](docs/release.md) |
 | Old branches pile up | [Branch clean-up](docs/branch-cleanup.md) |
 | Reviews and repairs go round in circles, or nobody knows whether a new rule helped | [Improving on purpose](docs/improving.md) |
 | Nobody knows what the automation in your private repositories costs | [Budget](docs/budget.md) |
@@ -65,7 +66,7 @@ This is the whole list, so look here before you build a tool of your own. If not
 | [Review and merge](docs/review-and-merge.md) ◆ | Has a model review each pull request, and merges it when the review and all checks pass | A person should merge each change: then take the review alone. Where a workflow's minutes cost money, as in a private repository, review from a session | Two actions |
 | [Review and merge from a session](docs/land.md) ◆ | The same from the conversation in which an agent works, without a workflow or a key: a second agent, which knows nothing of the work, reviews the change | No agent's session is there to start it, such as for changes that people write | Command |
 | [Main guard](docs/main-guard.md) | Opens an issue when a push goes around your pull requests or rewrites history | Your plan has rulesets or branch protection: set those up, because they stop such a push | Action |
-| [Release](docs/release.md) | Checks that a pull request leaves every part ready to release, and makes the releases when it merges | Unfinished work may be in your main branch | Action |
+| [Release](docs/release.md) | Checks that a pull request leaves every part ready to release, and prepares each release when it merges, with tag, text and files. A person publishes it, or whoever you trust publishes at once | Unfinished work may be in your main branch | Action |
 
 **Work that is shared out**
 
