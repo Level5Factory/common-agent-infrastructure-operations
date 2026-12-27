@@ -35,15 +35,29 @@ A branch is deleted only if it still points at the commit that was examined, so 
 With `only_merged = true`, the branch of a pull request goes only if all of this holds:
 
 - The pull request was merged when the branch was at its present last commit, and the history of the default branch still has that merge. How it was merged does not matter: merge commit, squash or rebase.
-- No tag is on a commit that came from the branch, because a release may be built from such a branch. Commits of all earlier pull requests from a branch with this name count too, merged or not, and also if the branch began anew in between. A tag on the default branch's own line of commits does not, even if the branch took that commit in. If git cannot tell the two apart, for example after a fast-forward, any tag in the branch's history keeps it. Only a tag on a commit that a rebase took out of a pull request before it was merged is not seen. A branch that releases will come from later has no tag yet, so name it in `keep`.
+- No tag is on a commit of its pull requests, because a release may be built from such a branch. [Which tags count](#which-tags-count) also says which ones are not seen.
 - No open pull request uses it.
 - No workflow run, check or status on it is still going. The branch then stays until the next run of the clean-up. A build that does not report to the code host is not seen.
 
-All of this is looked at again before the first branch goes. A dry run also says which branches would stay because something is still going on them. If something cannot be found out, the branch stays and the run fails with the reason. Branches of pull requests closed without merging stay too, however old. They are named at the end like other unmerged work.
+All of this is looked at again before the first branch goes. A dry run also says which branches would stay because something is still going on them. If something cannot be found out, the branch stays and the run says why. Branches of pull requests closed without merging stay too, however old. They are named at the end like other unmerged work.
 
 `issue_branches` and `expire_only` still work as in the table above. `delete_empty` and `delete_unmerged` cannot be combined with `only_merged`.
 
 In a private repository, the workflow needs three more permissions for this: `actions: read`, `checks: read` and `statuses: read`. If it calls a workflow of your organization, the calling one needs them first, or GitHub refuses to start it.
+
+### Which tags count
+
+A tag keeps the branch if it is on a commit that one of its pull requests held when it was merged or closed. This looks at all pull requests from a branch with this name, also if the branch began anew in between.
+
+A tag on the default branch's own line of commits, which `git log --first-parent` shows, does not count. Every branch that starts after it has that commit too. If git cannot tell the commits of a pull request from older ones, for example after a fast-forward, any tag in the history of that pull request keeps the branch.
+
+So a tag may go unseen in these cases:
+
+- Its commit was taken out of the branch before the pull request was merged or closed, for example by a rebase, by `git commit --amend` or by a reset.
+- Its commit got into the default branch in another way than through a pull request from this branch, for example because somebody pushed the branch there directly.
+- There is no tag yet, because the release comes later.
+
+**If one of these can happen to a branch that you release from, name the branch in `keep`.**
 
 ## Keep the list of branches somewhere else
 

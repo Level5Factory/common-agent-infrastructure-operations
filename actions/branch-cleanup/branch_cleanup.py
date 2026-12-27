@@ -245,12 +245,12 @@ class Repo:
         return bool(commit) and run('git', 'merge-base', '--is-ancestor', commit, where or 'refs/remotes/origin/' + self.default, check=False).returncode == 0
 
     def released(self, pulls):
-        """Why a release may come from a branch, or None: a tag is on a commit that came from it, or that cannot be found out.  `pulls` are all
-        pull requests from a branch with this name.  What they brought in is in the default branch by now, like what others did, and only
-        the commit before the merge tells the two apart."""
+        """Why a release may come from a branch, or None: a tag is on a commit that one of its pull requests held at its end, or that cannot be
+        found out.  `pulls` are all pull requests from a branch with this name.  What they brought in is in the default branch by now, like what
+        others did, and only the commit before the merge tells the two apart.  The guide names the commits that this does not see."""
         main = 'refs/remotes/origin/' + self.default
         if self._tags is None:
-            self._tags = dict(line.split('\t') for line in run('git', 'ls-remote', '--tags', 'origin').stdout.splitlines())
+            self._tags = dict(line.split('\t') for line in run('git', 'ls-remote', '--tags', 'origin').stdout.split('\n') if line)
             self._line = set(self.commits('--first-parent', main))
         if not self._tags:
             return None
@@ -352,7 +352,7 @@ def filled(conf, repo):
     shown = run('git', 'show', 'refs/remotes/origin/%s:%s' % (repo.default, conf['keep_list'].partition('#')[0]), check=False)
     if '\ufffd' in shown.stdout:
         raise Failed('%s: the file is not in UTF-8' % conf['keep_list'])
-    more = listed(shown.stdout, conf['keep_list']) if shown.returncode == 0 else None
+    more = listed(shown.stdout.removeprefix('\ufeff'), conf['keep_list']) if shown.returncode == 0 else None
     return None if more is None else {**conf, 'keep': conf['keep'] + more}
 
 

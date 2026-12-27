@@ -364,6 +364,29 @@ def test_a_tag_counts_too_if_the_branch_was_merged_without_a_pull_request(rounds
     assert rounds.run() == {'main', 'v1'}
 
 
+def test_a_tag_on_a_commit_that_was_pushed_to_main_directly_counts_as_one_of_main(rounds):
+    rounds.tag(rounds.merge('fast-forward', known=False))
+    rounds.merge('merge')
+    assert rounds.run() == {'main'}  # like every branch that begins at a release of main.  The guide says so
+
+
+def test_a_tag_on_a_commit_that_the_branch_gave_up_is_not_seen(rounds):
+    rounds.tag(rounds.merge('squash'))
+    rounds.sh('git', 'reset', '-q', '--hard', 'main~1')
+    rounds.sh('git', 'branch', '-q', '-f', 'v1', 'main')
+    rounds.push('+main')
+    del rounds.pulls[0]
+    rounds.merge('merge')
+    assert rounds.run() == {'main'}  # nothing says any more where that commit came from.  The guide says so
+
+
+def test_a_tag_may_have_any_name_that_git_allows(rounds):
+    rounds.tag(rounds.merge('merge'))
+    rounds.sh('git', 'tag', 'one\u2028two', 'main')
+    rounds.push('one\u2028two')
+    assert rounds.run() == {'main', 'v1'}
+
+
 @pytest.mark.parametrize('last', ['v1', 'v1~1'])
 def test_a_tag_counts_if_the_branch_took_in_main_and_became_it(rounds, last):
     rounds.commit('meanwhile', other='x')
@@ -533,6 +556,7 @@ def test_a_list_changed_meanwhile_counts(strict, monkeypatch, text, left):
     ('about.yaml', 'project:\n  keep:\n    - "do*"  # why\n', {'main', 'done'}),
     ('about.yaml', 'project:\n  keep: []\n', {'main'}),
     ('about.yaml', 'project:\n  keep: # such as build/*\n', None),
+    ('about.yaml', '\ufeffproject:\n  keep: [done]\n', {'main', 'done'}),  # as some editors begin a file
     ('about.toml', '[project]\nkeep = ["done"]', {'main', 'done'}),
     ('about.toml', '[project]\nkeep = []', {'main'}),
     ('about.toml', 'project = 1', None),
