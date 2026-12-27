@@ -90,7 +90,7 @@ python3 leaks.py - < description.md   # any text
 
 In a folder it looks at the files that git keeps or would add. It leaves out what git ignores, and says so if that is all there is, or if a sparse checkout left files out.
 
-One megabyte takes one to three seconds, and a packed file as long as what is in it. A text in an older code takes up to ten if the list has terms in such letters. If a file with all that is packed in it takes longer than a minute and another ten seconds for each megabyte, it counts as one that [the guard cannot read](#what-it-cannot-read), and what was found until then still counts. Windows has no clock for this, so there it goes on.
+One megabyte takes one to three seconds, and a packed file as long as what is in it. A text in an older code takes up to twenty if the list has terms with letters beyond a to z, and a Chinese, Japanese or Korean one up to fifty. If a file with all that is packed in it takes longer than a minute and another ten seconds for each megabyte, it counts as one that [the guard cannot read](#what-it-cannot-read), and what was found until then still counts. Windows has no clock for this, so there it goes on.
 
 It ends with 0 if nothing was found, with 1 if something was, and with 2 if it could not check. Git pushes only after a 0. `list 1, line 6` means line 6 of the first list. Where a name of a file holds a term, `***` stands in its place.
 

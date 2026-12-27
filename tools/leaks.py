@@ -606,25 +606,34 @@ class Search:
         closed += [(within, part.why, part.data)] if part.why else []
         if name:
             found += [(within, term, None) for _, term, _ in self.hits(name, unread=unread, until=until)]
-            for other in in_other_letters(part.name.encode('utf-8', 'surrogateescape')) if self.accented else ():
-                found += [(within, term, None) for _, term, _ in self.hits(tidy(other), self.accented, unread=unread, until=until)]
-        found += [('%s:%d' % (within, line), term, None if number else whole) for line, term, whole in self.hits(tidy(part.text), binary=bool(part.why), unread=unread, until=until)]
-        if self.accented and not (part.raw.isascii() and b'\x1b$' not in part.raw):
-            for text in in_other_letters(part.raw):
-                if time.monotonic() < until and (text := self.narrowed(text, bool(part.why))):  # if there is no time, `unread` has it already
-                    found += [('%s:%d' % (within, line), term, None) for line, term, _ in self.hits(tidy(text), self.accented, binary=bool(part.why), unread=unread, until=until)]
+            for other, asian in in_other_letters(part.name.encode('utf-8', 'surrogateescape')):
+                if rules := self.rules if asian else self.accented:
+                    found += [(within, term, None) for _, term, _ in self.hits(tidy(other), rules, unread=unread, until=until)]
+        there = [*self.hits(tidy(part.text), binary=bool(part.why), unread=unread, until=until)]
+        if (self.accented or not part.why) and not (part.raw.isascii() and b'\x1b$' not in part.raw):
+            known = {(line, term) for line, term, _ in there}
+            for text, asian in in_other_letters(part.raw):
+                all_of_them = asian and not part.why  # there, a plain term may stand between other letters without a space
+                if time.monotonic() < until and (all_of_them or (text := self.narrowed(text, bool(part.why)))):  # if there is no time, `unread` has it already
+                    more = self.hits(tidy(text), self.rules if all_of_them else self.accented, binary=bool(part.why), unread=unread, until=until)
+                    there += [(line, term, whole) for line, term, whole in more if (line, term) not in known]
+        found += [('%s:%d' % (within, line), term, None if number else whole) for line, term, whole in there]
         closed += [('%s:%d' % (within, line), why, part.data if more is None else more) for line, why, more in unread]
 
     def narrowed(self, text, binary):
         """What is worth a search of a text that was read in the letters of another code.  Most codes lack the letters of a term.  Bytes
-        that are no text make letters in each code, so there it is only the lines in which the term stands as it is written."""
+        that are no text make letters in each code, so there it is only the lines around the longest word of the term as it is written."""
         low = text.lower()
         rough = [ls.rough[n] for ls in self.accented for n, *_ in ls.terms]
         if not binary:
             signs = {sign for pattern in rough for sign in pattern.pattern if not sign.isascii()}
             return text if any(sign in low for sign in signs) or any(pattern.flags & re.I for pattern in rough) else ''  # a pattern of the list may name none
-        rough = [pattern for pattern in rough if pattern.search(low)]
-        return '\n'.join(row if any(pattern.search(plain) for pattern in rough) else '' for row, plain in zip(text.split('\n'), low.split('\n'))) if rough else ''
+        found = [m.start() for pattern in rough for m in pattern.finditer(low)]
+        if not found:
+            return ''
+        ends = [m.start() for m in re.finditer('\n', low)]
+        lines = {n + more for n in {bisect.bisect_left(ends, at) for at in found} for more in range(-2, 3)}  # the other words of the term may stand there
+        return '\n'.join(row if n in lines else '' for n, row in enumerate(text.split('\n')))
 
     def read(self, name):
         """The kind and the content of a git object."""
@@ -655,8 +664,8 @@ class Search:
 
     def shown(self, text, instead, but=()):
         """The text, if no term stands in it but these, also none that only shows in the letters of another code."""
-        others = [tidy(way) for data in bytes_of(text) for way in in_other_letters(data)] if self.hidden and not text.isascii() else []
-        return instead if any(term not in but for hits in (self.hits(text, self.all), *(self.hits(way, self.hidden) for way in others)) for _, term, _ in hits) else text
+        others = [(tidy(way), self.all if asian else self.hidden) for data in bytes_of(text) for way, asian in in_other_letters(data)] if not text.isascii() else []
+        return instead if any(term not in but for hits in (self.hits(text, self.all), *(self.hits(way, rules) for way, rules in others if rules)) for _, term, _ in hits) else text
 
     def data(self, data, path):
         found, closed = self.look(data)
@@ -770,7 +779,7 @@ class Search:
         before = ['\n%s\n' % text_of(self.read(t)[1]) for t in old] if found else []
         seen = {why for t in old for _, why in self.known_look(t)[1]} if closed else ()
         for place, term, whole in found:
-            if whole is None or not any('\n%s\n' % whole in text for text in before):
+            if whole is None or not (any('\n%s\n' % whole in text for text in before) or any((term, whole) == one[1:] for t in old for one in self.known_look(t)[0])):
                 self.note('%s%s%s: %s' % (shown, place, where, term))
         for place, why in closed:
             if why not in seen:
@@ -929,7 +938,7 @@ class Search:
             raise Unchecked('nobody but you can read the repository for --mark, or it is empty or away')
         if run('cat-file', '-e', main[0]).returncode:
             raise Unchecked('the newest commit of the repository for --mark is missing here: get it with `git fetch`')
-        rows = [row.split(None, 3) for row in git('ls-tree', '-r', '-z', main[0]).split(b'\0') if row]
+        rows = [row.split(None, 3) for row in git('ls-tree', '-r', '-z', '--full-tree', main[0]).split(b'\0') if row]
         public = {line for row in rows if row[1] == b'blob' for line in text_of(self.read(row[2].decode())[1]).split('\n') if line.strip()}
         return ''.join(('= ' if line in public or line[:1] in ('+', '-', ' ') and line[1:] in public else '  ') + line + '\n' for line in text.split('\n'))
 

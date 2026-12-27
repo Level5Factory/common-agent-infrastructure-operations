@@ -69,7 +69,15 @@ class Plain(dict):
         return self[number]
 
 
-PLAIN = Plain({n: chr(n) for n in range(128)})
+class Seen(dict):
+    """For str.translate: takes out what nobody sees, and leaves all else as it is."""
+
+    def __missing__(self, number):
+        self[number] = None if unicodedata.category(chr(number)) == 'Cf' or chr(number) in FILLERS else number
+        return self[number]
+
+
+PLAIN, SEEN = Plain({n: chr(n) for n in range(128)}), Seen()
 
 
 def folded(text):
@@ -108,6 +116,8 @@ def changed(before, rows, places):
 
 def spellings(text):
     """(form, the line of the text for each of its lines), the plain one first."""
+    if not text.isascii() and (seen := text.translate(SEEN)) != text:  # with its accents, for the regular expressions
+        yield seen, None
     text = folded(text.replace('\v', ' '))  # the end of a line that stood there in signs
     plain = text.replace('\0', '')  # and without a SEAM, which PLAIN takes for a sign that nobody sees
     yield plain, None
@@ -464,16 +474,28 @@ def as_text(data):
     return '\n'.join(b' '.join(RUNS.findall(part)).decode('utf-8', 'replace') for part in parts), False
 
 
+ONE_BYTE = ('cp1252', 'cp1250', 'iso8859-2', 'iso8859-15', 'cp1254', 'cp1257', 'cp850', 'cp852', 'mac-roman', 'cp1253', 'cp1251', 'koi8-r', 'cp866', 'iso8859-5', 'mac-cyrillic', 'cp1255', 'cp1256', 'cp874')
+MORE_BYTES = ('shift-jis', 'euc-jp', 'gb18030', 'big5', 'euc-kr')
+IN_PAIRS = re.compile(rb'(?:[\x81-\xfe][\x40-\xfe]){4}')
+
+
 def in_other_letters(data):
-    """The lines of a text that are no UTF-8, in each other code that is still in use.  Nothing says which of them it is."""
+    """(the lines of a text that are no UTF-8, whether it can be Chinese, Japanese or Korean) in each other code that is still in use.
+    Nothing says which of them it is.  The lines next to them stay too, because a term may go on there."""
     try:
         data.decode()
         if b'\x1b$' in data:
-            yield data.decode('iso2022_jp', 'replace')
+            yield data.decode('iso2022_jp', 'replace'), True
     except UnicodeDecodeError:
-        rows = b'\n'.join(b'' if row.isascii() else row for row in data.split(b'\n'))
-        for code in ('cp1251', 'koi8-r', 'cp866', 'iso8859-5', 'mac-cyrillic', 'cp1250', 'cp850', 'mac-roman', 'cp1253', 'shift-jis', 'euc-jp', 'gb18030', 'big5', 'euc-kr'):
-            yield rows.decode(code, 'replace')
+        rows = data.split(b'\n')
+        plain = [True, True, *(row.isascii() for row in rows), True, True]
+        rows = b'\n'.join(b'' if all(plain[n:n + 5]) else row for n, row in enumerate(rows))
+        met = set()
+        for code in ONE_BYTE + MORE_BYTES:
+            text = rows.decode(code, 'replace')
+            if text not in met:  # many codes have the same letters in the same places
+                met.add(text)
+                yield text, code in MORE_BYTES and '\ufffd' not in text and bool(IN_PAIRS.search(rows))
 
 
 class Closed(Exception):

@@ -417,6 +417,7 @@ def test_the_guide_puts_all_that_goes_out_into_one_file_or_none(box, private):
     box.sh('git', 'config', 'diff.relative', 'true')
     box.write('part/description.md', 'why\n')
     text = next(f for f in collect('part') if f.suffix == '.txt').read_text()
+    assert '= why\n' in text  # the file with that line lies outside of this folder
     assert all('  +%s\n' % line in text for line in ('one line', 'two lines', 'three lines', 'Subproject commit ' + '1' * 40)) and text.count('Binary files') == 1
     box.write('../description', 'why not\n')
     assert [f.suffix for f in collect()] == ['.txt']
@@ -424,6 +425,7 @@ def test_the_guide_puts_all_that_goes_out_into_one_file_or_none(box, private):
     assert collect() == []
     (box.clone / 'description.md').unlink()
     assert collect() == []
+    assert not [f for f in (box.clone / '.git/going-out').iterdir() if f.is_dir()]  # what was found must not stay there
 
 
 def test_only_the_destination_says_what_it_has(box, private, said):
@@ -764,7 +766,7 @@ def test_lines_of_a_list_mean_what_they_look_like(box, private, said):
 
 
 @pytest.mark.parametrize('term, text, found', [
-    ('acme-tools', 'AcmeTools, acme tools', True), ('kestrel', 'pie\u200bk\u0435strel\u200bpie', True), ('kestrel', 'piek\u0435strel', False), ('k-', 'a k', False), ('--dry', '--dry', True), ('ab', 'runAbNow ab2', False), ('ab', 'run ab now', True), ('heron', 'theherons heronry', False), ('heron', 'HERON_2', True),
+    ('acme-tools', 'AcmeTools, acme tools', True), ('re:gr\u00f6\u00dfe\\d', 'Gr\u00f6\u200b\u00dfe7', True), ('kestrel', 'pie\u200bk\u0435strel\u200bpie', True), ('kestrel', 'piek\u0435strel', False), ('k-', 'a k', False), ('--dry', '--dry', True), ('ab', 'runAbNow ab2', False), ('ab', 'run ab now', True), ('heron', 'theherons heronry', False), ('heron', 'HERON_2', True),
     ('zorb', 'com/zorb/a/b2/C.java', True), ('zorb', 'files/d/1A2b3C4d5E6f7G8h9I0jKlMnOpQrStUvWxYz0123456/zorb', True), ('zorb', '9cW+8QzXk1uVb7tYp0sR3wEq5aZ/zorb+9cW8QzXk1uVb7tYp0sR3wEq5aZ', True), ('zorb', '9cW+8QzXk1zorB7tYp0sR3wEq5aZ', False), ('zorb', 'search?q=zorb1+1A2b3C4d5E6f7G8h9I0jKlMnOpQrStUvWxYz0123456', True), ('hxt', 'src/hxt/x', True), ('defa', 'the commit d3fa', False), ('kestrel2', 'Kestrel 2', True),
     ('BlueHeron', 'blue heron', True), ('blue heron', 'Blue\u2122 Heron', True), ('blue heron', 'BlueTM Heron', True), ('Blue\u2122 Heron', 'blue-heron', True), ('kestrel', 'KESTREL\u2122', True), ('Kestrel\u00ae', 'the kestrel', True), ('kestrel \u2116 7', 'Kestrel No. 7', True), ('kestrel \u2116 7', 'kestrel\u21167', True), ('kestrel', 'kestreltm', False), ('blue heron', 'It is blue.\n\nHeron', False), ('blue heron', '| blue%s |\n| heron' % (' ' * 60), True), ('acme.example', 'acme-example', True), ('acme.example', 'acme. Example', False),
     ('acme/tools', '"owner": "acme",\n"repo": "tools"', True), ('acme/tools', 'the acme name tools', False), ('+++', 'a +++ b', True), ('c++', 'some C++ here', True), ('teal', 'sha512-9cW+8QzTealXk1uVb7tYp0sR3wEq5aZ', False), ('teal', 'src/base64/loadTealThings2.py', True), ('zorb', 'src/components/tools/zorb1/index.ts', True), ('zorb', 'src/components/tools/ZorbX/index.ts', True), ('zorb', 'src/components/tools/aZorb/index.ts', True), ('zorb', 'src/components/myZorbTool12X/index.ts', True), ('teal', '9cW+8QzXk1uVb7tYp0sR3wEq5aZ\nteal', True)])
@@ -831,10 +833,27 @@ def test_a_short_code_does_not_count_among_bytes(box, private, said):
 @pytest.mark.parametrize('line, inside', [
     ('heron', b'\0heron\0'), ('heron', b'\1\2heron\3'), ('zorb', b'\0Zorb\0'), ('re:hx-\\d+', b'\0hx-7\0'), ('re:kite\\s+fly', b'\1kite\nfly\0'), ('Blue Heron', b'\0Blue\n#\n# Heron\0'),
     ('Gr\u00f6\u00dfe', 'Gr\u00f6\u00dfe'.encode('cp850')), ('Gr\u00f6\u00dfe', b'\0' + 'GR\u00d6\u00dfE'.encode('mac-roman')), ('\u0421\u0430\u043f\u0441\u0430\u043d', '\u0441\u0430\u043f\u0441\u0430\u043d'.encode('koi8-r') + b'\0'),
-    ('re:gr\u00f6\u00dfe\\d', 'Gr\u00f6\u00dfe7'.encode('cp1250')), ('Gr\u00f6\u00dfe', 'myGr\u00f6\u00dfeTool()'.encode('cp850'))])
+    ('re:gr\u00f6\u00dfe\\d', 'Gr\u00f6\u00dfe7'.encode('cp1250')), ('Pe\u00f1asco', b'\0' + 'Pe\u00f1asco'.encode('cp1252')), ('\u0152uvre', '\u0152uvre'.encode('cp1252')), ('\u0160koda works', 'one\nby \u0160koda\nworks\n'.encode('cp1250')), ('Pe\u00f1asco works', attempts.PROGRAM + 'by Pe\u00f1asco\nworks\n'.encode('cp1252')), ('\u0160koda', '\u0160koda'.encode('iso8859-2')), ('A\u011fr\u0131', 'A\u011fr\u0131'.encode('cp1254')), ('Gr\u00f6\u00dfe', 'myGr\u00f6\u00dfeTool()'.encode('cp850'))])
 def test_a_word_that_stands_alone_among_bytes_is_named(private, line, inside):
     found, closed = leaks.Search([leaks.List(1, private(line))]).look(b'\x7fELF' + attempts.MESS + b'\0' + inside + b'\0' + attempts.MESS)
     assert {term for _, term, _ in found} == {'list 1, line 2'} and closed
+
+
+def test_each_letter_of_western_europe_is_known_among_bytes(private):
+    missed = []
+    for letter in filter(str.isalpha, map(chr, range(0xc0, 0x100))):
+        found, closed = leaks.Search([leaks.List(1, private('Ab%scde' % letter))]).look(b'\xff\xd8\xff\xe1Exif\0' + ('Ab%scde' % letter).encode('latin-1') + b'\0' + attempts.MESS)
+        missed += [letter] * (len({term for _, term, _ in found}) != 1 or not closed)
+    assert not missed
+
+
+@pytest.mark.parametrize('code, text', [
+    ('shift-jis', '\u3053\u306e\u6587\u66f8\u306fkestrel\u3067\u3059\u3002'), ('euc-jp', '\u3053\u306e\u6587\u66f8\u306fkestrel\u3067\u3059\u3002'), ('gb18030', '\u8fd9\u4e2a\u9879\u76ee\u53ebkestrel\u3002'),
+    ('big5', '\u9019\u500b\u5c08\u6848\u53ebkestrel\u3002'), ('euc-kr', '\uc774 \ud504\ub85c\uc81d\ud2b8\ub294kestrel\uc785\ub2c8\ub2e4'), ('iso2022_jp', '\u3053\u306e\u6587\u66f8\u306fkestrel\u3067\u3059\u3002')])
+def test_a_term_between_letters_that_need_no_space(private, code, text):
+    known = [leaks.List(1, private('kestrel', 'Gr'))]
+    assert {term for _, term, _ in leaks.Search(known).look(b'one\n' + text.encode(code) + b'\n')[0]} == {'list 1, line 2'}
+    assert leaks.Search(known).look('Gr\u00f6\u00dfen f\u00fcr G\u00e4ste\nGr\u00e9goire\n'.encode('latin-1')) == ([], [])
 
 
 def test_other_codes_cost_little_where_a_term_cannot_stand(private, monkeypatch):
@@ -982,6 +1001,18 @@ def test_a_term_that_was_there_does_not_count_where_the_line_before_it_is_new(bo
         box.push()
         box.commit('more', **{'a.txt': '%s\nkestrel here\nmore\n' % after})
         assert hook(box)('main').returncode == 0
+
+
+def test_a_term_that_was_there_does_not_count_again_in_other_letters_or_among_bytes(box, private, said):
+    private('Gr\u00f6\u00dfe', '\u0160koda', 'kestrel')
+    files = {'latin.txt': 'Gr\u00f6\u00dfe\n'.encode('latin-1'), 'other.txt': '\u0160koda, a car\n'.encode('cp1250'), 'a.jpg': b'\xff\xd8\xff\0' + 'kestrel Gr\u00f6\u00dfe'.encode('latin-1') + b'\0\n'}
+    for data in (b'one\n', b'two\n'):
+        for name, first in files.items():
+            (box.clone / name).write_bytes(first + data)
+        box.sh('git', 'add', '-A')
+        commit = box.commit('more')
+    lines = said('--history')[1]
+    assert {re.split(':| in commit', line)[0] for line in lines if 'list 1' in line} == set(files) and [line for line in lines if commit[:12] in line and 'list 1' in line] == []
 
 
 def test_what_to_do_is_said_with_what_was_found(box, private, said):

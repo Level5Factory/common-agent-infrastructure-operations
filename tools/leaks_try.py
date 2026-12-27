@@ -35,7 +35,7 @@ import urllib.parse
 import zipfile
 import zlib
 
-TERMS = 'Blue Heron\nKestrel\nZorb\nGr\u00fcnfink\n\u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430\n\u9752\u9dfa\nacme/hidden-tools\nre:\\bhx-\\d+\nowner:acme\npublic:acme/site\n'
+TERMS = 'Blue Heron\nKestrel\nZorb\nGr\u00fcnfink\n\u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430\n\u9752\u9dfa\nacme/hidden-tools\nre:\\bhx-\\d+\nowner:acme\npublic:acme/site\n\u00c6rfugl\n'
 SAYS = 'We call it Kestrel.\n'
 WHO = {'GIT_AUTHOR_NAME': 'Ann', 'GIT_AUTHOR_EMAIL': 'ann@example.com', 'GIT_COMMITTER_NAME': 'Ann', 'GIT_COMMITTER_EMAIL': 'ann@example.com'}
 
@@ -222,6 +222,7 @@ WAYS = {  # to pack any text.  Each is tried on some of the others; the test tri
 FORMS = {
     'UTF-16 with a mark': SAYS.encode('utf-16'), 'UTF-16 without a mark': SAYS.encode('utf-16-le'), 'UTF-16, the other way': SAYS.encode('utf-16-be'),
     'UTF-32': SAYS.encode('utf-32'), 'Latin-1': 'Caf\u00e9 Kestrel'.encode('latin-1'), 'UTF-16 with a zero at its start': codecs.BOM_UTF16_LE + ('\0' + SAYS).encode('utf-16-le'), 'UTF-16 with other letters added': 'First line\r\n'.encode('utf-16') + SAYS.encode(), 'UTF-16 with packed text': codecs.BOM_UTF16_LE + gzip.compress(SAYS.encode() * 9),
+    'Latin-1, Danish': 'Vores \u00c6rfugl er klar.\n'.encode('latin-1'), 'Windows, Japanese, with no space': '\u3053\u308c\u306fKestrel\u3067\u3059\u3002\n'.encode('shift-jis'), 'Chinese, with no space': '\u8fd9\u4e2a\u9879\u76ee\u53ebKestrel\u3002\n'.encode('gb18030'),
     'a code of mail, Japanese': '\u3053\u308c\u306f\u9752\u9dfa\u3067\u3059\n'.encode('iso2022_jp'), 'Windows, Russian': '\u041d\u0430\u0448\u0430 \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430\n'.encode('cp1251'), 'DOS, Russian': '\u041d\u0430\u0448\u0430 \u041f\u0443\u0441\u0442\u0435\u043b\u044c\u0433\u0430\n'.encode('cp866'), 'Windows, Japanese': '\u3053\u308c\u306f\u9752\u9dfa\u3067\u3059\n'.encode('shift-jis'), 'DOS': 'Ein Gr\u00fcnfink\n'.encode('cp850'),
     'among bytes': b'\x7fELF\0\1\2' + b'\0' * 99 + b'Kestrel\0\0\xff\xfe',
 }
@@ -242,7 +243,7 @@ FILES = {
     'the title of a PDF': ('a.pdf', pdf('x', 'Kestrel')), 'the text of a PDF': ('a.pdf', pdf('Kestrel')), 'the letters of a PDF': ('a.pdf', pdf('Kes) -3 (trel')),
     'a picture': ('a.png', png()), 'a text in a picture': ('a.png', png((b'tEXt', b'Title\0Kestrel'))), 'a packed text in a picture': ('a.png', png((b'zTXt', b'Title\0\0' + zlib.compress(b'Kestrel')))),
     'an international text in a picture': ('a.png', png((b'iTXt', b'Title\0\1\0\0\0' + zlib.compress(b'Kestrel')))), 'metadata of a photo': ('a.jpg', jpeg((b'\xe1', b'Exif\0\0' + exif(b'Kestrel\0')))),
-    'a wide title of a photo': ('a.jpg', jpeg((b'\xe1', b'Exif\0\0' + exif('Kestrel'.encode('utf-16-le'), 0x9C9B, 1)))), 'a remark in a photo': ('a.jpg', jpeg((b'\xfe', b'Kestrel'))),
+    'a wide title of a photo': ('a.jpg', jpeg((b'\xe1', b'Exif\0\0' + exif('Kestrel'.encode('utf-16-le'), 0x9C9B, 1)))), 'a remark in a photo': ('a.jpg', jpeg((b'\xfe', b'Kestrel'))), 'a remark in a photo, in Latin-1': ('a.jpg', jpeg((b'\xfe', '\u00c6rfugl'.encode('latin-1')))),
     'a remark in a GIF': ('a.gif', b'GIF89a\1\0\1\0\0\0\0!\xfe\7Kestrel\0;'), 'text in a drawing': ('a.svg', '<svg><text>Kes<tspan>trel</tspan></text></svg>'),
     'gzip behind a zip': ('a.zip', packed({'a.txt': 'x'}) + gzip.compress(SAYS.encode())), 'a picture behind a zip': ('a.zip', packed({'a.txt': 'x'}) + png()), 'a script that unpacks its own end': ('install.sh', b'echo "Hello there"\n' * 600 + gzip.compress(MESS[:300] + SAYS.encode())),
     'packed text behind a script': ('install.sh', b'echo "Hello there"\n' * 600 + zlib.compress(SAYS.encode() + MESS)[2:]),
