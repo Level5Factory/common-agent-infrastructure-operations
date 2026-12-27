@@ -73,6 +73,7 @@ def test_no_commit_on_the_remote_is_ever_replaced(work, capsys, pushed, later, c
     if pushed == 'theirs':  # and I never saw it
         work.sh('git', 'reset', '-q', '--hard', work.second)
     work.commit('mine', c='mine\n')
+    work.sh('git', 'config', 'merge.conflictStyle', 'diff3')  # which must not change the answer
     if pushed == 'mine':
         work.push('fix')
     there = work.sh('git', 'rev-parse', 'fix', cwd=work.remote)
@@ -82,6 +83,35 @@ def test_no_commit_on_the_remote_is_ever_replaced(work, capsys, pushed, later, c
     work.sh('git', 'merge-base', '--is-ancestor', there, 'refs/heads/fix', cwd=work.remote)
     if not conflict:
         assert (work.clone / 'a').read_text() == (*later, 'ONE')[len(later) and -2] + '\n2\n3\n'
+
+
+@pytest.mark.parametrize('conflict', [False, True])
+def test_main_took_the_work_back_and_the_branch_is_gone_there(work, capsys, conflict):
+    on_main(work, 'Fix (#1)', squash='fix')
+    on_main(work, a='1\n2\n3\n', **({'c': 'main\n'} if conflict else {}))
+    work.sh('git', 'push', '-q', 'origin', ':fix')
+    work.commit('mine', c='mine\n')
+    status, said = sync(capsys)
+    assert status == 1 and 'main took back' in said and 'pushed; ' in said and log(work)[-3:] == ['mine', 'second', 'first']
+
+
+def test_somebody_replaced_commits_on_the_remote(work, capsys, tmp_path):
+    """As to remove something from the history, so nothing may bring it back"""
+    shutil.copytree(work.clone, tmp_path / 'two')
+    work.commit('third', c='c\n')
+    work.sh('git', 'push', '-q', '--force', 'origin', 'HEAD~2:fix')
+    work.clone = tmp_path / 'two'
+    work.commit('mine', d='d\n')
+    for _ in range(2):
+        status, said = sync(capsys, '-C', str(work.clone))
+        assert status == 1 and 'not pushed: somebody replaced commits of origin/fix' in said and 'git rebase --onto origin/fix ' + work.second[:7] in said
+        assert work.sh('git', 'rev-parse', 'fix', cwd=work.remote) == work.first
+    work.sh('git', 'rebase', '-q', '--onto', 'origin/fix', work.second)  # as it says
+    assert sync(capsys, '-C', str(work.clone))[0] == 0 and log(work) == ['mine', 'first']
+    on_main(work, 'Fix (#1)', squash='fix')
+    work.sh('git', 'push', '-q', '--force', 'origin', 'main:fix')
+    work.commit('more', e='e\n')
+    assert sync(capsys, '-C', str(work.clone))[0] == 0 and log(work) == ['more']  # main has them, so nothing comes back
 
 
 @pytest.mark.parametrize('later', ['eins', 'ONE'])  # a new line, or back to the one that was squashed
@@ -206,6 +236,7 @@ def test_an_open_branch_takes_main_in(work, capsys):
     on_main(work, b='B\n')
     work.write('c', 'c\n')
     work.sh('git', 'push', '-q', 'origin', 'HEAD^:refs/heads/fix', '--force')
+    work.sh('git', 'branch', '-dr', 'origin/fix')  # with what this clone knows of the commit that was there
     assert sync(capsys, '--no-push', '-m', 'third')[0] == 0
     assert work.sh('git', 'rev-parse', 'fix', cwd=work.remote) == work.first
     assert sync(capsys) == (0, 'fix: pushed; 4 commits ahead of main\n')
@@ -319,10 +350,12 @@ def test_a_new_branch_and_several_clones_at_once(work, capsys, tmp_path):
     assert 'there is work on main itself' in sync(capsys, '-m', 'New', '--onto', 'fix')[1]
     work.write('.env', 'KEY=1\n')
     work.write('server.PEM', 'x\n')
+    work.write('local.env', 'KEY=1\n')
     assert 'origin has a branch fix already' in sync(capsys, '-m', 'New', '--branch', 'fix')[1]
     status, said = sync(capsys, '-m', 'New', '--branch', 'new')
-    assert status == 1 and '.env, server.PEM' in said and log(work, 'HEAD') == ['start']
+    assert status == 1 and '.env, local.env, server.PEM' in said and log(work, 'HEAD') == ['start']
     (work.clone / 'server.PEM').unlink()
+    (work.clone / 'local.env').unlink()
     (work.clone / '.env').rename(work.clone / '.env.example')
     status, said = sync(capsys, '-C', str(tmp_path), '-m', 'New', 'clone', 'two', 'none')
     assert status == 1 and [line.split(':')[0] for line in sorted(said.splitlines()) if 'ahead of main' in line] == ['clone', 'two'] and 'none: ' in said
@@ -445,7 +478,7 @@ def test_what_stops_it(work, capsys):
 
 
 def test_options_and_variables_that_mean_nothing_here(work, capsys, monkeypatch):
-    for args in (['trace', '-m', 'x'], ['trace', '--no-push'], ['trace', '--branch', 'x']):
+    for args in (['trace', '-m', 'x'], ['trace', '--no-push'], ['look', '--onto', 'fix'], ['sync', '--offline']):
         with pytest.raises(SystemExit) as stop:
             mend.main(args)
         assert stop.value.code == 2 and args[1] + ' goes with ' in capsys.readouterr().err
@@ -567,6 +600,7 @@ def test_work_that_was_taken_back_after_it_was_merged(work, capsys):
     assert 'HEAD: 2 commits not in main; the work up to %s is, as ' % work.second[:7] in trace(capsys, 'HEAD')[1]
     by = on_main(work, 'Back', a='1\n2\n3\n')[:7]
     assert trace(capsys, 'HEAD') == (0, 'HEAD: in main, as %s Back\n' % by)
+    assert trace(capsys, 'origin/fix')[1].endswith(' Fix (#1); main took back a part of it since, in a\n') and trace(capsys, 'origin/fix')[0] == 1
 
 
 def test_a_true_merge_and_a_branch_that_the_remote_deleted(work, capsys, tmp_path):
@@ -582,6 +616,13 @@ def test_a_true_merge_and_a_branch_that_the_remote_deleted(work, capsys, tmp_pat
     assert trace(capsys, 'fix') == (0, 'fix: in main, as %s Merge fix; no longer on origin\n' % by)
     on_main(work, b='B\n')
     assert trace(capsys, work.second, work.first, 'HEAD') == (0, '{1}: in main, as {0} Merge fix\n{2}: in main, as {0} Merge fix\nHEAD: in main\n'.format(by, work.second, work.first))
+
+
+def test_a_passing_fault_of_the_network(monkeypatch):
+    clone, pauses, status = mend.Clone(), [], [0, 128, 128]
+    monkeypatch.setattr(mend.time, 'sleep', pauses.append)
+    monkeypatch.setattr(clone, 'git', lambda *args, ok, stdin: mend.subprocess.CompletedProcess(args, status.pop(), '', 'error: 502'))
+    assert clone.online('fetch').returncode == 0 and pauses == [2, 4]
 
 
 def test_who_else_changes_the_same_files(work, capsys):
@@ -640,6 +681,16 @@ def test_where_a_merge_would_conflict(work, capsys):
     assert 'Fix (#1); also changes a, b (' in trace(capsys)[1] and 'fix: 1 commit not' in trace(capsys, 'fix')[1]
 
 
+def test_my_own_branch_before_i_amended_it(work, capsys):
+    work.sh('git', 'commit', '-q', '--amend', '-m', 'better')
+    assert trace(capsys) == (0, 'no other branch changes the same files\n') and trace(capsys, 'origin/fix')[0] == 1
+    work.sh('git', 'checkout', '-q', '--detach', 'origin/fix')
+    work.commit('theirs', a='uno\n2\n3\n')
+    work.sh('git', 'push', '-q', 'origin', 'HEAD:fix')
+    work.sh('git', 'checkout', '-q', 'fix')
+    assert trace(capsys)[1].startswith('fix: 3 commits not in main; conflicts with you in a (')
+
+
 def test_a_merge_after_a_part_has_landed(work, capsys):
     on_main(work, 'Fix (#1)', squash='fix', c='c\n')
     work.sh('git', 'checkout', '-qb', 'other', 'origin/main')
@@ -678,7 +729,7 @@ def test_what_both_have_is_not_a_change_of_the_other(work, capsys):
     work.commit('ours', b='B\n')
     work.write('c', 'C\n')
     said = trace(capsys)[1]
-    assert said.count('3 commits not in main; also changes c (') == 2 and 'fix: ' in said and 'next: ' in said
+    assert said.startswith('next: 3 commits not in main; also changes c (') and 'fix: ' not in said  # what I pushed and went back from
     (work.clone / 'c').unlink()
     on_main(work, 'Fix (#1)', squash='fix')
     work.sh('git', 'checkout', '-qb', 'last', 'origin/main')
@@ -686,3 +737,82 @@ def test_what_both_have_is_not_a_change_of_the_other(work, capsys):
     work.push('last')
     work.sh('git', 'checkout', '-q', 'fix')
     assert trace(capsys) == (0, 'no other branch changes the same files\n')  # my change of `a` is in main
+
+
+def look(capsys, *args):
+    status = mend.main(['look', *args])
+    said = capsys.readouterr()
+    return status, said.out + said.err
+
+
+def test_nothing_is_wrong(work, capsys):
+    assert look(capsys) == (0, '1 clone, nothing to mend\n')
+    on_main(work, b='B\n')
+    status, said = look(capsys)
+    assert status == 1 and 'fix lacks 1 commit of origin/main -> ' in said and 'sync -C .' in said
+    on_main(work, 'Fix (#1)', squash='fix')
+    work.push(':fix')
+    assert 'main has the work of fix, as ' in look(capsys)[1] and 'only here' not in look(capsys)[1]
+    assert look(capsys, '-C', str(work.remote.parent / 'gh')) == (0, 'there is no clone here\n')
+    work.sh('git', 'checkout', '-q', '--orphan', 'pages')
+    assert look(capsys)[1].startswith('.: 2 files not committed -> ')
+    work.commit('pages')
+    work.push('pages')
+    assert look(capsys) == (0, '1 clone, nothing to mend\n')
+
+
+def test_a_damaged_disk(work, capsys, monkeypatch):
+    for disk, errors in (('sda1', 0), ('sdb1', 3)):
+        (work.tmp / disk).mkdir()
+        (work.tmp / disk / 'errors_count').write_text('%d\n' % errors)
+    monkeypatch.setattr(mend, 'DISKS', str(work.tmp / '*' / 'errors_count'))
+    status, said = look(capsys)
+    assert status == 1 and said.startswith('the disk sdb1 has errors, ') and said.count('\n') == 1
+
+
+@pytest.mark.parametrize('how', [(), ('--offline',)])
+def test_work_that_is_only_here(work, capsys, how):
+    work.write('b', 'x')
+    work.sh('git', 'stash', '-q')
+    work.sh('git', 'checkout', '-qb', 'local')
+    work.commit('local', c='c\n')
+    work.sh('git', 'checkout', '-q', '--detach', 'main')
+    work.commit('lost', d='d\n')
+    work.write('b', 'y')
+    work.write('new', 'n')
+    (work.clone / '.git' / 'MERGE_HEAD').write_text(work.first + '\n')
+    status, said = look(capsys, *how)
+    assert status == 1
+    for part in ('a merge is half done', '2 files not committed, 1 of them new', '--branch NAME', '1 change only in the stash',
+                 '1 commit of local only here -> git -C . push -u origin local', '1 commit on no branch, and only here'):
+        assert part in said
+    work.sh('git', 'remote', 'remove', 'origin')
+    assert 'no remote called origin' in look(capsys, *how)[1]
+
+
+@pytest.fixture
+def hub(work):
+    """The remote as acme/old on GitHub"""
+    with open(work.tmp / 'gitconfig', 'a') as f:
+        f.write('[url "%s"]\ninsteadOf = https://github.com/acme/old\n[protocol "file"]\nallow = always\n' % work.remote)
+    work.sh('git', 'remote', 'set-url', 'origin', 'https://github.com/acme/old')
+    return work
+
+
+def test_submodules_and_many_clones(hub, capsys):
+    hub.sh('git', 'clone', '-q', '-b', 'main', str(hub.remote), str(hub.tmp / 'all' / 'app'), cwd=hub.tmp)
+    app = hub.tmp / 'all' / 'app'
+    hub.sh('git', 'submodule', '--quiet', 'add', 'https://github.com/acme/old', 'lib', cwd=app)
+    hub.sh('git', 'commit', '-qm', 'lib', cwd=app)
+    hub.sh('git', 'push', '-q', cwd=app)
+    hub.sh('git', 'commit', '-q', '--allow-empty', '-m', 'inside', cwd=app / 'lib')
+    hub.sh('git', 'clone', '-q', '-b', 'main', str(hub.remote), str(hub.tmp / 'all' / 'two'), cwd=hub.tmp)
+    status, said = look(capsys, '-C', str(hub.tmp / 'all'))
+    assert status == 1 and said.count('\n') == 3
+    for part in ('submodule lib is not at the commit recorded', '1 commit of main only here',
+                 'two: submodule lib is not downloaded -> '):
+        assert part in said
+    hub.sh('git', 'submodule', '--quiet', 'update', '--init', '--depth=1', cwd=hub.tmp / 'all' / 'two')
+    assert 'two' not in look(capsys, '-C', str(hub.tmp / 'all'), '--offline')[1]
+    status, said = sync(capsys, '-C', str(app), '-m', 'raise lib', '--branch', 'raise')
+    assert status == 1 and 'not be found on any remote: lib' in said
