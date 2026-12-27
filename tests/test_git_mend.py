@@ -42,26 +42,46 @@ def log(box, what='origin/main..HEAD'):
     return box.sh('git', 'log', '--format=%s', what).split('\n')
 
 
-def test_a_branch_goes_on_after_its_first_part_was_squashed(work, capsys):
+@pytest.mark.parametrize('deleted', [False, True])  # the branch on the remote, as many code hosts do after a merge
+def test_a_branch_goes_on_after_its_first_part_was_squashed(work, capsys, deleted):
     on_main(work, 'Fix (#1)', squash='fix')
     on_main(work, a='uno\n2\n3\n')  # the same line changes again, so git alone would find a conflict
     work.commit('third', c='c\n')
     work.write('d', 'd\n')
+    if deleted:
+        work.sh('git', 'push', '-q', 'origin', ':fix')
     status, said = sync(capsys, '-m', 'fourth')
-    assert status == 0 and 'Fix (#1)' in said and 'pushed; 2 commits ahead of main' in said
-    assert log(work) == ['fourth', 'third'] and (work.clone / 'a').read_text() == 'uno\n2\n3\n'
+    assert status == 0 and 'Fix (#1)' in said and 'pushed; %d commits ahead of main' % (2 if deleted else 5) in said
+    assert log(work) == (['fourth', 'third'] if deleted else ['Merge origin/main into fix', 'fourth', 'third', 'second', 'first'])
+    assert (work.clone / 'a').read_text() == 'uno\n2\n3\n'
     assert work.sh('git', 'rev-parse', 'fix', cwd=work.remote) == work.sh('git', 'rev-parse', 'HEAD')
-    assert sync(capsys) == (0, 'fix: 2 commits ahead of main\n')
+    assert sync(capsys) == (0, 'fix: %d commits ahead of main\n' % (2 if deleted else 5))
 
 
-def test_commits_on_the_remote_are_never_replaced_unless_main_has_their_work(work, capsys):
+@pytest.mark.parametrize('pushed', ['second', 'mine', 'theirs'])  # the last commit there: from before the squash, a new one, or one of somebody else
+@pytest.mark.parametrize('later', [(), ('uno',), ('1',), ('1', 'uno')])  # main stays, changes the line again, takes it back, or does both
+@pytest.mark.parametrize('conflict', [False, True])
+def test_no_commit_on_the_remote_is_ever_replaced(work, capsys, pushed, later, conflict):
+    if pushed == 'theirs':
+        work.commit('theirs', d='d\n')
+        work.push('fix')
     on_main(work, 'Fix (#1)', squash='fix')
-    on_main(work, a='uno\n2\n3\n')
-    pushed = work.commit('third', c='c\n')
-    work.push('fix')
-    assert sync(capsys)[0] == 0
-    assert (work.clone / 'a').read_text() == 'uno\n2\n3\n' and (work.clone / 'c').exists()
-    work.sh('git', 'merge-base', '--is-ancestor', pushed, 'refs/heads/fix', cwd=work.remote)
+    for value in later:
+        on_main(work, a=value + '\n2\n3\n')
+    if conflict:
+        on_main(work, c='main\n')
+    if pushed == 'theirs':  # and I never saw it
+        work.sh('git', 'reset', '-q', '--hard', work.second)
+    work.commit('mine', c='mine\n')
+    if pushed == 'mine':
+        work.push('fix')
+    there = work.sh('git', 'rev-parse', 'fix', cwd=work.remote)
+    status, said = sync(capsys)
+    assert status == (conflict or later == ('1',)) and 'not pushed' not in said and ('conflicts with main in c' in said) == conflict
+    assert ('main took back' in said) == (later == ('1',)) and (work.clone / 'c').read_text() == 'mine\n'
+    work.sh('git', 'merge-base', '--is-ancestor', there, 'refs/heads/fix', cwd=work.remote)
+    if not conflict:
+        assert (work.clone / 'a').read_text() == (*later, 'ONE')[len(later) and -2] + '\n2\n3\n'
 
 
 @pytest.mark.parametrize('later', ['eins', 'ONE'])  # a new line, or back to the one that was squashed
@@ -91,7 +111,24 @@ def test_a_part_was_squashed_after_main_was_taken_in(work, capsys, later):
 def test_work_taken_back_after_the_merge_is_not_lost(work, capsys):
     on_main(work, 'Fix (#1)', squash='fix')
     work.sh('git', 'revert', '--no-edit', work.second, work.first)
-    assert sync(capsys)[0] == 0 and len(log(work)) == 2 and (work.clone / 'a').read_text() == '1\n2\n3\n'
+    assert sync(capsys)[0] == 0 and (work.clone / 'a').read_text() == '1\n2\n3\n'
+
+
+def test_a_stop_in_the_middle_of_a_merge(work, capsys, monkeypatch):
+    on_main(work, 'Fix (#1)', squash='fix')
+    on_main(work, b='B\n')
+    work.commit('third', c='c\n')
+    git = mend.Clone.git
+
+    def stop(self, *args, **how):
+        done = git(self, *args, **how)
+        if args[0] == 'read-tree':
+            raise KeyboardInterrupt
+        return done
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(mend.Clone, 'git', stop)
+        sync(capsys)
+    assert sync(capsys, '-m', 'the rest')[0] == 0 and (work.clone / 'b').read_text() == 'B\n'
 
 
 def test_a_merge_that_holds_a_change_of_its_own(work, capsys):
@@ -115,6 +152,22 @@ def test_a_part_that_main_took_back_and_brought_again(work, capsys):
     assert 'main took back' in sync(capsys)[1]
     on_main(work, a='ONE\n2\n3\n', c='c\n')
     assert sync(capsys)[0] == 0 and (work.clone / 'a').read_text() == 'ONE\n2\n3\n'
+
+
+def test_main_went_back_to_the_middle_of_the_branch(work, capsys):
+    on_main(work, 'Fix (#1)', squash='fix')
+    on_main(work, a='one\n2\n3\n')
+    work.commit('third', c='c\n')
+    assert 'up to %s already, as ' % work.second[:7] in sync(capsys)[1] and (work.clone / 'a').read_text() == 'one\n2\n3\n'
+
+
+def test_the_branch_takes_back_a_part_that_main_has(work, capsys):
+    work.sh('git', 'checkout', '-qb', 'more', 'origin/main')
+    work.commit('part', a='one\n2\n3\n', d='d\n')
+    work.commit('not so', a='1\n2\n3\n', c='c\n', d='')
+    on_main(work, a='one\n2\n3\n', c='c\n')  # now main has what came with `not so`, but not what it took back
+    on_main(work, d='d\n')
+    assert sync(capsys)[0] == 0 and [(work.clone / name).read_text() for name in 'acd'] == ['1\n2\n3\n', 'c\n', '']
 
 
 @pytest.mark.parametrize('again', [False, True])
@@ -214,14 +267,30 @@ def test_two_who_work_on_one_branch_after_a_squash(work, capsys, tmp_path, later
     on_main(work, 'Fix (#1)', squash='fix')
     on_main(work, a=later + '\n2\n3\n')
     work.commit('third', c='c\n')
-    old = ['second', 'first'] if later == '1' else []  # the old commits are gone there, unless main took the work back
-    assert sync(capsys)[0] == bool(old) and log(work, 'origin/main..origin/fix')[bool(old):] == ['third', *old]
+    old = ['second', 'first']
+    assert sync(capsys)[0] == (later == '1') and log(work, 'origin/main..origin/fix')[1:] == ['third', *old]
     work.clone = tmp_path / 'two'
     if more:
         work.commit('fourth', d='d\n')
     status, said = sync(capsys, '-C', str(work.clone))
     assert status == 0 and 'took in what origin/fix had' in said
     assert (work.clone / 'a').read_text() == later + '\n2\n3\n' and [one for one in log(work) if 'erge' not in one] == ['fourth'] * more + ['third', *old]
+
+
+def test_one_of_two_took_in_main_by_hand(work, capsys, tmp_path):
+    """The other one changed what main changed too, so their work conflicts, also where the commits may not be moved"""
+    shutil.copytree(work.clone, tmp_path / 'two')
+    on_main(work, 'Fix (#1)', squash='fix')
+    on_main(work, b='main\n')
+    work.commit('third', b='mine\n')
+    assert 'took in ' in sync(capsys)[1]
+    work.clone = tmp_path / 'two'
+    work.sh('git', 'fetch', '-q', 'origin', 'main:refs/remotes/origin/main')
+    work.sh('git', 'merge', '-q', '--no-edit', 'origin/main')
+    work.commit('fourth', c='c\n')
+    work.sh('git', 'push', '-q', 'origin', 'HEAD:refs/heads/copy')
+    status, said = sync(capsys, '-C', str(work.clone))
+    assert status == 1 and 'not pushed: origin/fix has other commits, which conflict in b' in said and (work.clone / 'b').read_text() == 'main\n'
 
 
 @pytest.mark.parametrize('later', ['uno', '1'])
