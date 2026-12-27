@@ -13,7 +13,7 @@ The rule is that the default branch holds only finished work. A pull request tha
 ## What starts it
 
 - **A push to the default branch**, such as the merge of a pull request.
-- **By hand or by an agent:** `gh workflow run release.yml`, or *Run workflow* on the page of the workflow. With `-f dry-run=true` it only says what is due. It is safe to start it at any time, because what is released, or waits as a draft, is not made again.
+- **By hand or by an agent:** `gh workflow run release.yml`, or *Run workflow* on the page of the workflow. With `-f dry-run=true` it only says what is due. You can start it at any time: what is released, or waits as a draft, is not made again. Only a `publish` hook of yours runs each time.
 - **After a merge by a workflow.** GitHub starts nothing on a push that was made with its built-in token, but it does start what such a token asks for by name. So give the job that merges `actions: write`, and this as its last step:
 
   ```yaml
@@ -24,7 +24,7 @@ The rule is that the default branch holds only finished work. A pull request tha
 
 ## Who publishes
 
-Unless you set something else, a person does. Each release waits as a draft, which only those see who may write to the repository. It has everything already: the tag, the text, the files and the mark of a pre-release. Open it from the summary of the run, choose *Edit*, read it, and press *Publish release*. Only then does GitHub make the tag, on the commit that the draft was made from.
+Unless you set something else, a person does. Each release waits as a draft, which only those see who may write to the repository. It has everything already: the tag, the text, the files and the mark of a pre-release. Open it from the summary of the run, choose *Edit*, read it, and press *Publish release*. Look at *Set as the latest release* there too, because a draft can't hold that choice. Only then does GitHub make the tag, on the commit that the draft was made from.
 
 `publish_at_once` names the accounts that need no second look:
 
@@ -35,8 +35,9 @@ Unless you set something else, a person does. Each release waits as a draft, whi
 | `["*"]` | Everything, whoever started it. This tool did so before it had the setting |
 
 - **GitHub sees accounts, not people.** An agent that works with Ann's account is Ann. The right to push and the right to publish are also one there, `contents: write`. So a draft makes sure that nothing is published unless somebody means to, but it doesn't stop a program whose token may write. A [ruleset for tags](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) can say who may create them.
+- **When in doubt, a release waits.** If two pushes come close together, GitHub may run the workflow only for the later one. What the earlier one raised then becomes a draft, even if Ann merged it.
 - **A line waits with what it requires.** While that is a draft, the line becomes one too, even if it could be published at once. The summary says which one to publish first.
-- **Guard the settings file**, because it decides this and holds commands that run with a token that may write. [Review and merge](review-and-merge.md) leaves a change to it to a person, unless you set its `by-hand` to something else.
+- **Guard the settings file**, because it decides this and holds commands that run with a token that may write. [Review and merge](review-and-merge.md) leaves a change to it to a person, unless you set its `by-hand` to something else. If you give the file another name with `config`, add that name there.
 - **GitHub tells nobody that a draft waits.** The log and the summary of the run link to it. For anything more, use the action's output `waiting` in a next step.
 - **A draft is never changed or replaced**, because somebody may have edited it. If you delete it, the next run makes it anew. If you don't want the release, leave the draft there until the version goes up. The next version gets a draft of its own. One whose title begins with *Unfinished* is what a stopped run left behind: delete it.
 - **What comes after a release**, such as an upload to a package index, goes into a workflow `on: release` with `types: [published]`. It starts when a person publishes the draft, but not after a release at once, which is made with the built-in token. There, use the output `released` in a next step of the same job.

@@ -1,5 +1,5 @@
 # Copy to .github/release-lines.toml.  Two parts in one repository: a library, and an app that needs it.
-publish_at_once = [] # each release waits as a draft until a person publishes it.  ["ann"]: not what ann merges
+publish_at_once = [] # each release waits as a draft until a person publishes it.  ["ann"]: what ann merges is published at once
 [[line]]
 tag = "library"
 title = "The library"

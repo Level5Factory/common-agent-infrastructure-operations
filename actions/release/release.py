@@ -282,7 +282,7 @@ def examine(ln, lines, made, done, releasing):
             raise Failed('it requires %s %s: write %s, as %s and the tag do' % (need, written(nv), written(have), by_tag[need]['version']))
         # a version raised in the same pull request is released first, by the same run
         if releasing and tag not in made and tag_commit(tag) is None and have != nv:
-            raise Failed('it requires %s %s, which was never released' % (need, written(nv)))
+            raise Failed('it requires %s %s, which was never released: there is no tag %s' % (need, written(nv), tag))
         notes.append('Requires %s %s.' % (need, written(nv)))
     if ln.get('setup') and ln['setup'] not in done and os.environ.get('CI'):    # never into a person's own Python
         shell(ln['setup'], 'the set-up')
@@ -433,19 +433,20 @@ def publish(conf, dry_run, by=(), since=None):
                 say(ln['tag'], '%s is released' % written(v))
                 continue
             needed = {release_tag(next(x for x in lines if x['tag'] == need), nv): (need, written(nv)) for need, nv in requires(ln)}
-            first = ', '.join(want for want in needed if want in waiting)
+            held = {**drafted(), **waiting}             # what waits for a person, from earlier runs and from this one
+            first = ', '.join(want for want in needed if want in held)
             after = first and ' (publish %s first)' % first
-            if tag in drafted():
-                waiting[tag] = drafted()[tag] + after
+            if tag in held:
+                waiting[tag] = held[tag] + after
                 say(ln['tag'], '%s waits for a person: %s' % (written(v), waiting[tag]))
                 continue
             if at and at != head:
                 raise Failed('the tag %s stands on an earlier commit and has no release: remove it, or raise the version'
                              % tag)
             for want, what in needed.items():           # one that failed in this run is not there either
-                if want not in released and want not in waiting and not tag_commit(want):
+                if want not in released and want not in held and not tag_commit(want):
                     raise Failed('it requires %s %s, which is not released' % what)
-            notes = examine(ln, lines, {*released, *waiting}, done, True)
+            notes = examine(ln, lines, {*released, *held}, done, True)
             at_once = not first and trusted(ln, v)
             with tempfile.TemporaryDirectory(prefix='release-') as stage:
                 files = assets(ln, v, stage)

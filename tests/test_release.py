@@ -223,14 +223,26 @@ def test_who_publishes_at_once(repo, names, by, at_once):
     assert repo.tags() == ({'lib/v1.0.0'} if at_once else set()) and repo.log('releases.jsonl')[0]['draft'] != at_once
 
 
-def test_a_push_publishes_at_once_only_what_it_raised(repo, capsys):
+def test_a_line_waits_for_an_older_draft_too(repo, capsys):
+    configure(repo, 'publish_at_once = ["*"]', '')
+    assert repo.publish() == 0
+    repo.commit('the library moves on', **lib('1.1.0'), **app('2.0.0'))
+    repo.push('main')
+    for _ in range(2):
+        assert repo.publish() == 0 and '(publish lib/v1.0.0 first)' in capsys.readouterr().out
+    assert [r['tag'] for r in repo.log('releases.jsonl')] == ['lib/v1.0.0', 'lib/v1.1.0', 'app/v2.0.0']
+
+
+def test_a_push_publishes_at_once_only_what_it_raised(repo, capsys, monkeypatch, tmp_path):
     settings = SETTINGS.replace('["*"]', '["ann"]').replace('requires = ["lib 1.0.0"]\n', '')
     before = repo.commit('by bob', **{'.github/release-lines.toml': settings})  # with a version of the library that nobody has released yet
     repo.commit('by ann', **app('2.0.0'))
     repo.push('main')
     for unknown in ('0' * 40, ''):                        # as for the first push of a branch: nobody can say what is new
         assert repo.publish('--dry-run', '--by=ann', '--since=' + unknown) == 0 and 'would release' not in capsys.readouterr().out
+    monkeypatch.setenv('GITHUB_OUTPUT', str(tmp_path / 'output'))
     assert repo.publish('--by=ann', '--since=' + before) == 0 and repo.tags() == {'app/v2.0.0'}
+    assert (tmp_path / 'output').read_text() == 'released=app/v2.0.0\nwaiting=lib/v1.0.0\n'
     assert [r['tag'] for r in repo.log('releases.jsonl') if r['draft']] == ['lib/v1.0.0']
 
 
@@ -257,12 +269,17 @@ def test_a_pre_release(repo, capsys):
     repo.change({'.github/release-lines.toml': SETTINGS.replace('lib 1.0.0', 'lib 1.1.0-rc.1')})
     assert repo.check() == 1 and 'it requires lib 1.1.0-rc.1: write 1.1.0rc1, as lib/pyproject.toml and the tag do' in capsys.readouterr().out
     repo.sh('git', 'checkout', '-q', 'main')
-    repo.change({**lib('1.1.0'), 'lib/package.json': '"version": ""'})
+    changelog = '## 1.1.0-rc.2\n\nToo early.\n\n## 1.1.0rc1\n\nEarly.\n'
+    repo.change({**lib('1.1.0'), 'lib/package.json': '"version": "1.1.0"', 'lib/CHANGELOG.md': changelog})
+    assert repo.check() == 1 and 'has no section "## 1.1.0"' in capsys.readouterr().out
+    repo.change({**lib('1.1.0'), 'lib/package.json': '"version": ""', 'lib/CHANGELOG.md': changelog + '\n## 1.1.0\n\nDone.\n'})
     assert repo.check() == 1 and 'lib/package.json' in capsys.readouterr().out
     repo.change({'lib/package.json': '"version": "1.1.0"'})
     assert repo.check() == 0
     repo.merge()
-    assert repo.publish() == 0 and 'lib/v1.1.0' in repo.tags() and not repo.log('releases.jsonl')[1]['early']
+    assert repo.publish() == 0 and 'lib/v1.1.0' in repo.tags()
+    made = repo.log('releases.jsonl')[1]
+    assert not made['early'] and made['notes'].startswith('Done.')
     repo.change({**lib('1.1.0rc2'), 'lib/package.json': '"version": "1.1.0rc2"'})
     assert repo.check() == 1 and 'the version goes down, from 1.1.0 to 1.1.0rc2' in capsys.readouterr().out
 
@@ -322,6 +339,8 @@ def test_hooks(repo, capsys):
     ('"lib 1.0.0"', '"core 1.0.0"', 'not a line here'),
     ('archive = "lib"', 'requires = ["app 1.0.0"]', 'require each other'),
     ('guarded = ["plugins/"]', '[hooks]\nbefore = "x"', "unknown hook 'before'"),
+    ('publish_at_once = ["*"]', 'publish_at_once = "ann"', 'wrong kind'),
+    ('publish_at_once = ["*"]', 'publish_at_once = [true]', 'wrong kind'),
     ('guarded = ["plugins/"]', 'tag_format = "v{version}"', 'tag_format must hold'),
     ('guarded = ["plugins/"]', 'tag_format = "{line} {version}"', 'cannot be a tag'),
     ('guarded = ["plugins/"]', 'changelog_heading = "{version}"', 'changelog_heading must hold'),
