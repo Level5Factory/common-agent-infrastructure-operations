@@ -38,7 +38,7 @@ CALLS: dict[str, tuple[str, object]] = {  # the call: the fields that the tools 
     R + '/pulls/N/files': ('filename previous_filename', None),
     R + '/pulls/N/reviews': ('user.login state body commit_id submitted_at html_url : event commit_id body', None),
     R + '/pulls/N/merge': ('sha : sha merge_method commit_title commit_message', None),
-    R + '/pulls?state=all': ('number state title body merged_at closed_at user.login head.ref head.sha head.repo.full_name base.ref', None),
+    R + '/pulls?state=all': ('number state title body merged_at merge_commit_sha closed_at user.login head.ref head.sha head.repo.full_name base.ref', None),
     R + '/pulls?state=all&sort=updated&direction=desc': ('number updated_at', None),
     R + '/issues/N': ('number title body state html_url pull_request labels.name : title body state', None),
     R + '/issues/N/labels': ('name : labels', None),
@@ -53,6 +53,7 @@ CALLS: dict[str, tuple[str, object]] = {  # the call: the fields that the tools 
     R + '/check-runs/N/annotations': ('title message', []),
     R + '/actions/runs?head_sha=SHA': ('workflow_runs.id workflow_runs.workflow_id workflow_runs.name workflow_runs.path workflow_runs.conclusion '
                                        'workflow_runs.head_repository.full_name workflow_runs.run_started_at workflow_runs.html_url', {'workflow_runs': []}),
+    R + '/actions/runs?branch=BRANCH': ('workflow_runs.id workflow_runs.status workflow_runs.html_url', {'workflow_runs': []}),
     R + '/actions/runs/N': ('workflow_id', {'workflow_id': None}),
     R + '/compare/BRANCH...SHA': ('status total_commits commits.commit.message base_commit.sha merge_base_commit.sha', None),
     R + '/collaborators/LOGIN/permission': ('permission', None),
