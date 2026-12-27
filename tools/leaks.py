@@ -521,7 +521,9 @@ class Search:
 
     def compare(self, text, rules, found, binary, unread):
         rows = glued = None
-        for form, lines in itertools.chain([(text, None)], forms(text, unread)):  # the text as it is only for the regular expressions
+        for number, (form, lines) in enumerate(itertools.chain([(text, None)], forms(text, unread))):  # the text as it is only for the regular expressions
+            if number and lines is None and form == text:
+                continue
             low, ends = form.replace('\u0130', 'I').lower(), None  # the only letter that becomes two
             near = self.likely(low)
             terms = ((a, n, *m.span(), '%s, line %d' % (ls.name, n), term if n in ls.of else None) for a, ls in enumerate(rules) for n, term, word, edge in ls.terms
@@ -970,7 +972,7 @@ def main(argv=None):
             search.history()
         else:
             search.push(*a.push, text_of(sys.stdin.buffer.read()).split('\n'))
-        code = tell(search, bool(a.paths))
+        code = tell(search)
     except Exception as e:  # also one that nobody thought of: what was not looked at must not pass
         why = str(e) if isinstance(e, (Unchecked, OSError)) else 'the guard itself failed, ' + fault(e)
         print('leaks: not checked: %s' % search.shown(why, 'the reason holds a private term'), file=sys.stderr)
@@ -985,7 +987,7 @@ def only_named(search):
     return not any(FAULT % '' in what for what in search.closed) and run('config', 'leaks.unread').stdout.strip() == b'name'
 
 
-def tell(search, texts):
+def tell(search):
     """Print what was found, and what to do about it; the code to end with."""
     alike = {}
     for what in [*search.found, *search.closed]:

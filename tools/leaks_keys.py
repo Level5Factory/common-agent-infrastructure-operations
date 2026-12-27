@@ -70,9 +70,9 @@ LOOKS: dict[str, tuple] = {
     'a password in an address': (  # a name in its place passes, but not with a password behind it for where nobody sets that name
         ('://', '@tcp('),
         r'://(?:\{\{[^{}\n]{1,80}\}\}|["\'] ?\+ ?[\w.()]{1,60} ?\+ ?["\']|[^\s/:"\'<>]|(?<=\w)\'(?=\w))*+:(?!\\*\$\$?(?:\w+(?:[:.]\w+)*@|\(|\{(?!(?:[\w.]+(?::[-=]|\|\|)|[A-Z][A-Z\d_]*-)["\']?[^\s}"\'$]))|\\*#?\{[^\s@]*\}|%\(\w+\)s@|\*+@)'
-        r'(?:[^\s/@"\'<>]|(?<=\w)["\'<>](?=\w)|(?<=\|)["\']|["\'](?=\}))++(?:@[^\s/@?,;&"\'<>]+)*@(?:[\w.-]+|\[[\da-fA-F:.]+\]|(?=[$%{<"\'`(#]))',
+        r'(?:[^\s/@"\'<>]|(?<=\w)["\'<>](?=\w)|(?<=\|)["\']|["\'](?=\}))*+(?:@[^\s/@?,;&"\'<>]*)*@(?:[\w.-]+|\[[\da-fA-F:.]+\]|(?=[$%{<"\'`(#]))',
         r'://[^\s"\'<>]{0,300}?[?&;](?i:(?:ssl)?(?:password|passwd|pwd))=(?!\\*[$(*\[]|\\*#?\{|%(?![0-9a-fA-F]{2}))[^\s&;"\'<>]+',
-        r'(?<![\w/:])[\w.-]+:(?!\$|%|\{)[^\s@/:"\'<>]+@tcp\([\w.-]*')}
+        r'(?<![\w/:])[\w.-]+:(?!\$|%[a-z]@|\{)[^\s"\'<>]{1,200}@tcp\([\w.-]*')}
 SIGNS = [(sign, whose) for whose, (signs, *_) in LOOKS.items() for sign in signs]
 KEYS = {whose: [*map(re.compile, patterns)] for whose, (_, *patterns) in LOOKS.items()}
 FOR_SHOW = re.compile(  # words that say so, the short ones only where they hardly come up by chance, and keys that the guides of their services show
@@ -80,7 +80,7 @@ FOR_SHOW = re.compile(  # words that say so, the short ones only where they hard
     r'|d0phbHJYVXRuRkVNSS9LN01ERU5H|SflKxwRJSMeKKF2QT4fwpMeJf36POk6|Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50u|4eC39HqLyjWDarjtT1z|16C7e42F292c6912E77|1B4a2e77838347a7E42')
 FILLED = re.compile(r'\{\{[^{}]*\}\}')  # a name that a template fills in, which may hold a colon
 ADDRESS = re.compile(r'(?:://)?([^/:]*):(.*)')
-SETTING = re.compile(r'://(?:[^@/?;]*@)?([\w.-]*|\[[\da-fA-F:.]+\]).*[?&;](?i:(?:ssl)?(?:password|passwd|pwd))=([^=]*)')
+SETTING = re.compile(r'://(?:[^@/?;]*@)?([\w.-]*|\[[\da-fA-F:.]+\]).*?[?&;](?i:(?:ssl)?(?:password|passwd|pwd))=([^&;]*)')
 DEFAULT = re.compile(r'\$\{[\w.]+(?::?[-=]|\|\|)["\']?(.*?)["\']?\}')
 HOST = re.compile(r'@(\[[\da-fA-F:.]+\]|[\w.-]*)')
 NOWHERE = re.compile(r'(?i)(?:.*\.)?(?:example(?:\.(?:com|net|org|edu))?|test|invalid)\.*|sha(?:256|512)')  # names that nobody can have, and the digest of an image
@@ -91,21 +91,22 @@ USUAL = re.compile(r'(?i)(?:(?:db|dev|local|demo|user|guest|some|super|app|admin
                    r'|password|passwd|pass|pwd|pw|secret|token|abc)(?:\d{1,3}|1234\d*)?[-_.]?)+')
 
 
-def for_show(found):
-    """Whether this only shows how a key looks.  A password in an address does if it is a word in the place of one, if no such server can
-    be, or if it is one of the usual ones on this computer.  What is too short for one counts as a word too."""
+def for_show(found, setting=False):
+    """Whether this only shows how a key looks.  A password in an address, or in a setting behind one, does if it is a word in the place of
+    one, if no such server can be, or if it is one of the usual ones on this computer.  What is too short for one counts as a word too."""
     if '://' not in found and '@tcp(' not in found:
         return bool(FOR_SHOW.search(found))
     bare = found.replace('@tcp(', '@')
-    if '@' in found and (address := ADDRESS.fullmatch(FILLED.sub(lambda m: '-' * len(m[0]), bare))) and not SETTING.fullmatch(found):
-        name, rest = bare[slice(*address.span(1))], bare[address.start(2):]
-        places = [(rest[:at.start()], at[1]) for at in HOST.finditer(rest)]  # each may be the end of the password
-    else:  # ?user=ann&password=
+    if setting:  # ?user=ann&password=
         name, (host, word) = ''.join(re.findall(r'(?i)[?&;]user(?:name)?=([^&;]*)', found)[:1]), SETTING.fullmatch(found).groups()
         places = [(word, host)]
+    else:
+        address = ADDRESS.fullmatch(FILLED.sub(lambda m: '-' * len(m[0]), bare))
+        name, rest = bare[slice(*address.span(1))], bare[address.start(2):]
+        places = [(rest[:at.start()], at[1]) for at in HOST.finditer(rest)]  # each may be the end of the password
     for word, host in places:
         word, host = DEFAULT.sub(r'\1', word), host or 'a-name'  # which the code puts there
-        if not (len(word) < 6 or NO_WORD.match(word) or FOR_SHOW.search(word) or SAYS_SO.fullmatch(word) or NOWHERE.fullmatch(host) or NEAR.fullmatch(host) and (word == name or USUAL.fullmatch(word))):
+        if not (len(word) < 6 or found[0] == ':' and not setting and NO_WORD.match(word) or FOR_SHOW.search(word) or SAYS_SO.fullmatch(word) or NOWHERE.fullmatch(host) or NEAR.fullmatch(host) and (word == name or USUAL.fullmatch(word))):
             return False
     return True
 
@@ -119,5 +120,5 @@ def keys(text):
                 key, at = found[found.lastindex or 0], found.end()
                 if not labelled and found[0][0].isalnum() and re.search(r'[A-Za-z0-9]\Z', text[max(0, found.start() - 1):found.start()]):
                     at = found.start() + 1  # within a longer word; the key itself may start behind that
-                elif len(set(key[-24:])) > 7 and not for_show(key):
+                elif len(set(key[-24:])) > 7 and not for_show(key, found[0].startswith('://') and labelled):
                     yield found.start(), found.end(), whose

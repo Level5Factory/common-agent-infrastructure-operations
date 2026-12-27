@@ -951,7 +951,8 @@ def test_a_folder_in_which_nothing_was_looked_at_is_named(box, private, said):
 
 
 @pytest.mark.parametrize('before, after', [
-    ('We saw a Kes-\ntan here', 'We saw a Kes-\ntrel here'), ('%s kes\ntan is here' % ('x' * 70), '%s kes\ntrel is here' % ('x' * 70)), ("a = 'kes' + \\\n 'tan'", "a = 'kes' + \\\n 'trel'"),
+    ('We saw a Kes-\ntan here', 'We saw a Kes-\ntrel here'), ('We saw a Kes-\ntan *here*', 'We saw a Kes-\ntrel *here*'), ('We saw a Kes=\ntan caf=C3=A9', 'We saw a Kes=\ntrel caf=C3=A9'),
+    ("a = 'ke' +\n 'st' +\n 'r' 'on'", "a = 'ke' +\n 'st' +\n 'r' 'el'"), ('a K=65s<i\n class="x"\n>tan *is*', 'a K=65s<i\n class="x"\n>trel *is*'), ('%s kes\ntan is here' % ('x' * 70), '%s kes\ntrel is here' % ('x' * 70)), ("a = 'kes' + \\\n 'tan'", "a = 'kes' + \\\n 'trel'"),
     ('%s =\nand kes=\ntan here' % ('x' * 70), '%s =\nand kes=\ntrel here' % ('x' * 70)), tuple('\n'.join(re.findall('.{1,60}', (b'Some words. ' * 9 + word).hex())) for word in (b'nothing at all', b'the Kestrel is'))])
 def test_a_term_counts_where_only_the_last_of_its_lines_is_new(box, private, said, before, after):
     private('kestrel')
@@ -959,8 +960,19 @@ def test_a_term_counts_where_only_the_last_of_its_lines_is_new(box, private, sai
     commit = box.commit('more', **{'a.txt': after + '\n'})
     assert before.splitlines()[0] == after.splitlines()[0]
     code, out, _ = said('--history')
-    first = next((n for n, line in enumerate(after.splitlines(), 1) if 'kes' in line.lower()), 1)
+    first = next((n for n, line in enumerate(after.splitlines(), 1) if re.search("kes|k=65s|'ke'", line.lower())), 1)
     assert (code, out) == (1, ['a.txt:%d in commit %s: list 1, line 2' % (first, commit[:12])])
+
+
+def test_each_form_knows_which_lines_it_is_made_of():
+    """Whatever stands together, also a sign that the guard uses itself, plain or written in another way."""
+    forms = sys.modules['leaks_forms']
+    pieces = ('=?utf-8?Q?a=62?=\n =?utf-8?Q?c?=', '=?x?B?###?=\n =?x?B?###?=', '=\n', 'ab', "\\'ff", '\uffff', '\\uffff', '"\n"', '-\n', '<b\n>', '<!--\n\n-->', '\n')
+    for text in map(''.join, itertools.product(pieces, repeat=4)):
+        last = 1 + text.count('\n')
+        assert forms.numbered(forms.unescaped(text))[1][-1][1] == last, text
+        for form, lines in forms.forms(text):
+            assert lines is None and form.count('\n') == last - 1 or len(lines) == form.count('\n') + 1 and all(1 <= a <= b <= last for a, b in map(forms.span, lines)), text
 
 
 def test_a_term_that_was_there_does_not_count_where_the_line_before_it_is_new(box, private, said):
@@ -1472,10 +1484,12 @@ def test_each_form_of_a_key_has_an_attempt():
     ('postgres://app:%s@$DB_HOST/x', True), ('f"postgres://app:%s@{host}/x"', True), ('"postgres://app:%s@%%s/x"', True), ('postgres://app:%s@<host>/x', True), ('postgres://app:%s@$(hostname)/x', True), ('"postgres://" + user + ":%s@db.prod.internal/x"', True),
     ('postgres://app:${PASS-%s}@db.prod.internal/x', True), ('postgres://app:${PASS:=%s}@db.prod.internal/x', True), ('postgres://app:${process.env.PW||"%s"}@db.prod.internal/x', True), ('jdbc:sqlserver://db.prod.internal:1433;user=sa;password=%s;', True),
     ('postgresql://app@db.prod.internal/x?sslpassword=%s', True), ('jdbc:postgresql://db.example.com/x?user=app&password=%s', False), ('postgres://postgres:postgres@${DB_HOST}/x', False), ('jdbc:postgresql://localhost/app?user=robin9&password=robin9', False),
-    ('jdbc:postgresql://db.prod.internal/x?password=${PW}', False), ('jdbc:postgresql://db.prod.internal/x?password={password}', False), ('postgres://app:${db-password}@db.prod.internal/x', False), ('user:password@tcp(db.prod.internal:3306)/x', False), ('app:%s@tcp(127.0.0.1:3306)/x', True)])
+    ('jdbc:postgresql://db.prod.internal/x?password=${PW}', False), ('jdbc:postgresql://db.prod.internal/x?password={password}', False), ('postgres://app:${db-password}@db.prod.internal/x', False), ('user:password@tcp(db.prod.internal:3306)/x', False), ('app:%s@tcp(127.0.0.1:3306)/x', True),
+    ('jdbc:postgresql://db.prod.internal/x?user=app&password=%s==', True), ('jdbc:postgresql://app@db.prod.internal:5432/x?password=%s==', True), ('jdbc:postgresql://app@db.prod.internal/x?password=8:%s', True), ('https://example.com/login?password=a=b', False),
+    ('app:%s/@x@tcp(db.prod.internal:3306)/x', True), ('app:%s:x@tcp(db.prod.internal:3306)/x', True), ('app:%%%s@tcp(db.prod.internal)/x', True), ('app:{password}@tcp({host})/x', False), ('postgres://app:@%s@db.prod.internal/x', True), ('postgres://app:%s@@db.prod.internal/x', True), ('https://app:@db.prod.internal/x', False)])
 def test_a_password_in_more_kinds_of_addresses(address, found):
     text = address % 'Zk4mQ8Lw2x' if '%s' in address else address
-    assert bool(leaks.unfit(text, [])) == found
+    assert leaks.unfit(text, []) == ['the text:1: what looks like a key, a password in an address'] * found
 
 
 def test_each_service_has_an_attempt():

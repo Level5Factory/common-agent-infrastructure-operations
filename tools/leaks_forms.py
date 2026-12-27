@@ -20,7 +20,8 @@ DEPTH, DEEPEST, LARGEST, MOST = 4, 8, 1 << 28, 20000  # how often a file and a t
 
 
 # ---- a text -----------------------------------------------------------------------------------------------------------
-# Every form of a text has as many lines as the text, so that a place in one is a place in the other.
+# Every line of a form knows which lines of the text it is made of, so that a place in one is a place in the other.
+SEAM = '\uffff'  # stands where the end of a line was, if what stood on both sides of it belongs together
 NOISE = re.compile(  # what steers a terminal, such as its colours, and what no screen shows
     r'(?:\x1b\[[0-?]*[ -/]*[@-~]|\x1b[()*+][0-9A-Z]|\x1b\]8;;(?:\x1b\\|\x07)|[\0-\x08\x0b\x0c\x0e-\x1f\x7f])+')
 STRUCK = re.compile(r'(.)\x08(?=\1)|_\x08')  # bold and underlined words in a page of `man`
@@ -39,11 +40,12 @@ JOINS = [
     (re.compile(r'\{\\["\'`^~=.]\{?([a-zA-Z])\}{1,2}'), r'\1'),
     (re.compile(r'\\-|(?<=[a-zA-Z{])\\["\'`^~=.]\{?(?=[a-zA-Z])|\\[a-zA-Z]{1,20}\*?(?:\{|-?\d+ ?| |(?=[\\{}\n]))'), ''),
     (re.compile(r'(?<=\w)[{}]{1,3}(?=\w)|(?<![\w$])\{(?=\w{1,20}\}\w)'), ''),
-    # a word in several parts: marks and remarks within it, strings that code puts together, and the end of a line
+    # a word in several parts: marks and remarks within it, strings that code puts together, and the ends of lines
     (re.compile(r'(?i)</?(?:\w+:)?(?:td|th|tr|p|div|li|br|dt|dd|h[1-6]|option|button|si|is|row|tab)(?:\s[^<>]{0,5000})?/?>'), lambda m: ' ' + '\n' * m[0].count('\n')),  # what stands on its own
-    (re.compile(r'<!--(?:(?!-->|<!--).){0,2000}-->|</?[a-zA-Z][^<>]{0,5000}>|[*`~]+', re.S), lambda m: '\n' * m[0].count('\n')),
-    (re.compile(r'(?<=\w)([ \t]?)["\'`][ \t]*' + PLUS + r'(?:[\\_]?(\n)[ \t]*' + PLUS + r')?[a-zA-Z$@]{0,2}["\'`](\w*)'), r'\1\3\2'),
-    (re.compile(r'(?<=\w)[-\\][ \t]*(\n)[#*/>|+%;"\'\- \t]*(\w+)'), r'\2\1')]
+    (re.compile(r'<!--(?:(?!-->|<!--).){0,2000}-->|</?[a-zA-Z][^<>]{0,5000}>|[*`~]+', re.S), lambda m: SEAM * m[0].count('\n')),
+    (re.compile(r'(?<=\w)([ \t]?)["\'`][ \t]*' + PLUS + r'(?:[\\_]?(\n)[ \t]*' + PLUS + r')?(?:(?<!["\'`])[a-zA-Z$@]{1,2}|[bfruBFRU$@]{1,2})?["\'`]'), lambda m: m[1] + SEAM * bool(m[2])),
+    (re.compile(r'(?<=\w)[-\\][ \t]*\n[#*/>|+%;"\'\- \t]*(?=\w)'), SEAM)]
+PULLED = re.compile(r'(?<!\w)\w*+(?:%s\w*+)+' % SEAM)
 SPACED = re.compile(r'(?<![^\W_])(?:[^\W\d_][ .*|_-]{1,3}){3,}[^\W\d_](?![^\W_])')
 MIXED = re.compile(r'(?<![\w@$])(?=[A-Za-z]*[\d@$])[A-Za-z\d@$]{4,24}(?![\w@$])')
 
@@ -81,36 +83,47 @@ def mixed(word):
     return len(re.findall(r'[A-Z]?[a-z]+|[A-Z]+|\d+', word)) > len(re.sub('[+/]', '', word)) * 0.36
 
 
-def changed(before, after):
-    """(the lines that differ, with one more on each side, the number of each), to look at no more than that.  Where the start of a line has
-    gone up into the one before, that one has two numbers: the first and the last of the lines that it is made of."""
-    rows, others = before.split('\n'), after.split('\n')
-    near = {n + step for n, (one, other) in enumerate(zip(rows, others)) if one != other for step in (-1, 0, 1)}
-    lines = [n for n in sorted(near) if 0 <= n < len(others)]
-    last = {}
-    for n in reversed(lines):
-        gave = n + 1 < len(others) and rows[n + 1] != others[n + 1] and rows[n + 1].endswith(others[n + 1])
-        last[n] = last.get(n + 1, n + 1) if gave else n
-    return '\n'.join(others[n] for n in lines), [(n + 1, last[n] + 1) if last[n] > n else n + 1 for n in lines]
+def numbered(text):
+    """(its lines, the first and the last line that each is made of).  A word over several lines stands whole in the first of them, and what
+    is behind it in the last."""
+    if SEAM in text:
+        text = PULLED.sub(lambda m: m[0].replace(SEAM, '') + SEAM * m[0].count(SEAM) + '\n', text)
+    rows, places, line = [], [], 1
+    for row in text.split('\n'):
+        whole = row.rstrip(SEAM)
+        more = len(row) - len(whole)
+        rows.append(whole)
+        places.append((line, line + more))
+        line += more or 1
+    return rows, places
+
+
+def changed(before, rows, places):
+    """The lines that differ, with three more on each side, and where they stand, to look at no more than that."""
+    others = before.split('\n')
+    near = {n + step for n, (row, (first, last)) in enumerate(zip(rows, places)) if first != last or row != others[first - 1] for step in range(-3, 4)}
+    lines = [n for n in sorted(near) if 0 <= n < len(rows)]
+    return '\n'.join(rows[n] for n in lines), [places[n] for n in lines]
 
 
 def spellings(text):
     """(form, the line of the text for each of its lines), the plain one first."""
     text = folded(text.replace('\v', ' '))  # the end of a line that stood there in signs
-    plain = text.replace('\0', '')
+    plain = text.replace('\0', '')  # and without a SEAM, which PLAIN takes for a sign that nobody sees
     yield plain, None
     if plain != text:
-        yield changed(plain, re.sub('\0+', ' ', text))
+        yield changed(plain, *numbered(re.sub('\0+', ' ', text)))
     joined = plain
     for pattern, instead in JOINS:
         joined = pattern.sub(instead, joined)
+    rows, places = numbered(joined)
     if joined != plain:
-        yield changed(plain, joined)
-    words, lines, rows, dates = [], [], joined.split('\n'), 'BEGIN:V' in plain
+        yield changed(plain, rows, places)
+    words, lines, dates = [], [], 'BEGIN:V' in plain
     for n, (row, more) in enumerate(zip(rows, rows[1:]), 1):  # a terminal cuts its longest lines within a word, and so does a calendar
         if (len(row) > 59 and len(row) >= max(len(more), len(rows[n - 2]) if n > 1 else 0) or dates and more[:1] == ' ') and re.match(r'\w', row[-1:]) and re.match(r' ?\w', more):
             words.append(row[-200:] + more[:200].lstrip())
-            lines.append((n, n + 1))
+            lines.append((places[n - 1][0], places[n][1]))
     for pattern, instead in ((SPACED, lambda word: re.sub(r'[\W_]', '', word)), (MIXED, lambda word: '' if re.fullmatch('[0-9a-f]+', word) or len(word) > 12 and mixed(word) else word.translate(DIGITS))):
         line, at = 1, 0
         for found in pattern.finditer(plain):
@@ -211,7 +224,7 @@ def header(found):
             out += data if code.lower() == 'utf-8' else data.decode(code, 'replace').encode()
         except (LookupError, ValueError):
             return found[0]
-    return letters(out) + '\n' * found[0].count('\n')
+    return letters(out)
 
 
 ESCAPES = [  # a sign that stands in each, the whole, and what it stands for
@@ -228,7 +241,7 @@ ESCAPES = [  # a sign that stands in each, the whole, and what it stands for
     ('\\', re.compile(r'(?<!\\)\\++(?:[ux]\{?([0-9a-fA-F]{2,6})\}|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}|[0-9a-fA-F]{4}))'), lambda m: sign(int(next(filter(None, m.groups())), 16))),
     ('_x', re.compile(r'_x([0-9a-fA-F]{4})_'), lambda m: sign(int(m[1], 16))),  # a name in XML
     ('&', re.compile(r'&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,24});'), lambda m: html.unescape(m[0]).replace('\n', '\v')),
-    ('=\n', re.compile(r'(?:(?<=[\w%&#;\\])|(?<=[^\n]{60})(?<!=))=\n(?:\S*(?<!=)=\n)*\S*'), lambda m: m[0].replace('=\n', '') + '\n' * m[0].count('\n')),
+    ('=\n', re.compile(r'(?:(?<=[\w%&#;\\])|(?<=[^\n]{60})(?<!=))=\n(?:\S*(?<!=)=\n)*\S*'), lambda m: m[0].replace('=\n', '')),
     ('=', re.compile(r'(?:=[0-9A-F]{2})+'), lambda m: letters(bytes.fromhex(m[0].replace('=', '')), code_at(m.string, m.start()))),
     ('\\\'', re.compile(r'(?:\\\'[89a-fA-F][0-9a-fA-F])+'), rtf_byte),
     ('\\/', re.compile(r'(?<!\\)\\++/'), '/'),
@@ -249,11 +262,17 @@ NUMBERS = re.compile(r'(?<![\w.])(?:\d{1,3}(?:,[\s+]{0,20}|\s{1,20})){4,}\d{1,3}
 PLANT = str.maketrans('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789')  # as in links to PlantUML
 
 
+def put(instead, found):
+    """What it stands for, and behind that a SEAM for each end of a line that is gone.  A sign that looks like one is none."""
+    out = instead(found).replace(SEAM, '')
+    return out + SEAM * (len(re.findall('[\n%s]' % SEAM, found[0])) - out.count('\n'))
+
+
 def unescaped(text):
-    text = text if text.isascii() else OTHER.sub(of_a_console, TWICE.sub(once, text))
+    text = text if text.isascii() else OTHER.sub(of_a_console, TWICE.sub(once, text)).replace(SEAM, '')
     for sign_of_it, pattern, instead in ESCAPES:
         if sign_of_it in text:
-            text = pattern.sub(instead, text)
+            text = pattern.sub(instead if isinstance(instead, str) else functools.partial(put, instead), text)
     if HALVES.search(text):
         text = text.encode('utf-16', 'surrogatepass').decode('utf-16', 'replace')
     return text
@@ -371,7 +390,7 @@ def forms(text, unread=None, depth=0, met=None, spent=None):
         if found:
             pieces.append(found)
             lines += [line] * (found.count('\n') + 1)
-    for more, places in ([('\n'.join(pieces), lines)] if pieces else []) + ([changed(text, plain)] if (plain := unescaped(text)) != text else []):
+    for more, places in ([('\n'.join(pieces), lines)] if pieces else []) + ([changed(text, *numbered(plain))] if (plain := unescaped(text)) != text else []):
         if depth >= DEEPEST:
             unread.append((span(places[0])[0], 'it is packed too often', more.encode()))
             continue
