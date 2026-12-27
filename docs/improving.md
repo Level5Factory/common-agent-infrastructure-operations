@@ -55,7 +55,7 @@ When a third review, run or attempt fails at the same place, the method is wrong
 
 Starting over in the same way is no other method.
 
-Why the third: in 56 changes to this repository, 31 of the 42 findings after the second review lay on lines that had come with a mend for an earlier one. That is one repository, so count your own. Others measured that [a second round of review](https://arxiv.org/abs/2603.16244) finds a little more and raises many more false alarms, and that [starting over](https://arxiv.org/abs/2608.03222) helps an agent only if it takes along what went wrong the first time.
+Why the third: what comes up late often lies on lines that came with a mend for an earlier finding, and `git blame` shows how often that is so in your repository. Others measured that [a second round of review](https://arxiv.org/abs/2603.16244) finds a little more and raises many more false alarms, and that [starting over](https://arxiv.org/abs/2608.03222) helps an agent only if it takes along what went wrong the first time.
 
 ## Know when to stop
 
@@ -98,16 +98,16 @@ Try them on the same tasks, with the same check, before you choose. Write down f
 
 ## Bet on a change
 
-A change that should improve something is a bet until somebody has looked. [`tools/bets.py`](../tools/bets.py) keeps such bets in one file, `bets.toml`, and says which are due:
+A change that should improve something is a bet until somebody has looked. [`tools/bets.py`](../tools/bets.py) keeps such bets in one file, `bets.toml`, and says which are due. For example:
 
 ```toml
 [[bet]]
-what = "The third review of a change says to change the method"
-because = "31 of 42 findings after the second round came with a mend"
-count = "agent-cognition measure OWNER/NAME --last 30: changes with four rounds or more"
-before = "9 of 56"
-expect = "3 of 30 or fewer"
-watch = "later fixes don't rise"
+what = "The tests run in four parts at the same time"
+because = "Waiting for the tests is the longest step of a change"
+count = "Minutes from a push to the last check, middle one of 20 changes"
+before = "18 minutes"
+expect = "8 minutes or less"
+watch = "tests that fail once and pass the next time don't become more"
 since = 2030-01-07
 look = 2030-02-04
 ```
@@ -120,7 +120,7 @@ python3 tools/bets.py --score   # how many bets came out as expected
 After the look, add three lines to the entry:
 
 ```toml
-found = "8 of 30"
+found = "17 minutes"
 result = "failed"               # held, failed or unclear
 then = "taken out"              # kept, changed, taken out or longer
 ```

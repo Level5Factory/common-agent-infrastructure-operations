@@ -5,10 +5,10 @@ import pytest
 from conftest import ROOT, load
 
 bets = load('tools/bets.py')
-BET = {'what': '"Say it at the third round"', 'because': '"most come with a mend"', 'count': '"measure"', 'before': '"9 of 56"', 'expect': '"3 of 30"',
+BET = {'what': '"Tests in four parts"', 'because': '"waiting takes longest"', 'count': '"minutes to the last check"', 'before': '"18"', 'expect': '"8 or less"',
        'since': '2030-01-07', 'look': '2030-02-04'}
-LOOK = {'found': '"8 of 30"', 'result': '"failed"', 'then': '"taken out"'}
-LONGER = {'found': '"4 of 20"', 'result': '"unclear"', 'then': '"longer"', 'again': '2030-03-04'}
+LOOK = {'found': '"17"', 'result': '"failed"', 'then': '"taken out"'}
+LONGER = {'found': '"12, in 4 changes"', 'result': '"unclear"', 'then': '"longer"', 'again': '2030-03-04'}
 
 
 @pytest.fixture
@@ -28,10 +28,10 @@ def test_it_says_nothing_before_the_day_and_after_the_look(run):
 
 
 def test_on_the_day_it_says_what_to_count(run):
-    said = run({**BET, 'watch': '"later fixes"'}, {**BET, 'look': '2030-02-05'}, day='2030-02-04')
-    assert said == ('Due: bet 1, Say it at the third round\n  count: measure\n  before: 9 of 56\n  expected: 3 of 30\n  watch: later fixes\n'
+    said = run({**BET, 'watch': '"tests that fail once"'}, {**BET, 'look': '2030-02-05'}, day='2030-02-04')
+    assert said == ('Due: bet 1, Tests in four parts\n  count: minutes to the last check\n  before: 18\n  expected: 8 or less\n  watch: tests that fail once\n'
                     '  Then add `found`, `result` and `then`.\n')
-    assert 'Second and last look, after "4 of 20"' in run({**BET, **LONGER}, day='2030-03-04')
+    assert 'Second and last look, after "12, in 4 changes"' in run({**BET, **LONGER}, day='2030-03-04')
 
 
 @pytest.mark.parametrize('more, fault', [
@@ -40,7 +40,7 @@ def test_on_the_day_it_says_what_to_count(run):
     ({'expect': '"fewer"'}, '`expect` holds no number'), ({**LOOK, 'found': '"better"'}, '`found` holds no number'),
     ({'look': '"2030-02-04"'}, '`look` must be a day'), ({'look': '2030-02-04T10:00:00'}, '`look` must be a day'),
     ({'expects': '"x"'}, '`expects` is no name'), ({'look': '2030-01-07'}, 'its days must follow each other'),
-    ({'found': '"8 of 30"'}, 'a look needs all of these: `found`, `result`, `then`'), ({**LOOK, 'found': None}, 'a look needs all of these'),
+    ({'found': '"17"'}, 'a look needs all of these: `found`, `result`, `then`'), ({**LOOK, 'found': None}, 'a look needs all of these'),
     ({**LOOK, 'result': '"good"'}, '`result` must be one of these: held, failed, unclear'), ({**LOOK, 'then': '"kept"'}, 'it failed, so'),
     ({**LONGER, 'again': None}, 'needs `again`'), ({**LONGER, 'result': '"held"'}, 'only an unclear result'),
     ({**LONGER, 'again': '2030-02-04'}, 'its days must follow each other'), ({'again': '2030-03-04'}, '`again` is for a second look')])
