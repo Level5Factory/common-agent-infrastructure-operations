@@ -1,0 +1,27 @@
+# A plan whose packages get an issue each: python3 tools/plan_issues.py plan.yaml
+packages:
+  - id: P1
+    title: Read the orders
+    what:
+      - Read the files that the shop writes each night
+    done:
+      - A file with a broken line is refused, and the line is named
+  - id: P2
+    title: Send the invoices
+    needs: [P1]
+    what:
+      - Write one invoice for each order
+    done:
+      - Two runs on the same day send nothing twice
+
+issues:
+  name: invoices # yours. It stands in the issues, so don't change it later
+  # The rest may be left out. The values are the defaults, but for `overview` and `intro`, which are empty.
+  label: plan # the issues are found by it, so don't change it later either
+  title: "{id}: {title}"
+  sections: # which fields become a part of the issue, in this order, and the heading of each
+    what: What
+    done: Done when
+    needs: Needs
+  overview: "Plan: invoices by themselves" # one more issue, which lists all packages
+  intro: Start with any package that needs nothing.
