@@ -40,6 +40,9 @@ inputs:
   daily:
     description: "How many reviews the repository gets in 24 hours, so that a credit lasts. After that, nobody is asked, and the job fails and says how to have the change reviewed in a session. Those that were posted with GitHub's own token count. Empty or `0` for any number."
     default: ""
+  rounds:
+    description: "From which review on that asks for changes the review also says to change the method: to test the whole kind of case, promise less or split the change, in place of one more mend. `0` for never."
+    default: "3"
   show-usage:
     description: "Where to show the tokens and the cost of a review: `private` shows them in private repositories only, because everybody can read the reviews and logs of a public one. `always` and `never` do what they say."
     default: private
@@ -87,6 +90,7 @@ runs:
         LIGHT_MODEL: ${{ inputs.light-model }}
         LIGHT_EFFORT: ${{ inputs.light-effort }}
         DAILY: ${{ inputs.daily }}
+        ROUNDS: ${{ inputs.rounds }}
         HAS_KEY: ${{ inputs.claude-code-oauth-token != '' || inputs.api-key != '' || inputs.anthropic-api-key != '' }}
         VENDOR: ${{ inputs.vendor || inputs.api-key == '' && 'claude' || '' }}
         SCRIPT: ${{ github.action_path }}/review.py
@@ -126,6 +130,7 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
         PRIVATE_TERMS: ${{ inputs.private-terms }}
         DIGEST: ${{ steps.prepare.outputs.digest }}
+        LATE: ${{ steps.prepare.outputs.late }}
         SHOW_USAGE: ${{ inputs.show-usage }}
         LOG: ${{ steps.claude.outputs.execution_file }}
         SCRIPT: ${{ github.action_path }}/review.py

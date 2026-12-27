@@ -51,7 +51,7 @@ BY_HAND = """
     AGENTS.md AGENTS.override.md CLAUDE.md CLAUDE.local.md GEMINI.md REVIEW.md SKILL.md .mcp.json .cursorrules
     .claude/* .agents/* .codex/* .cursor/* .gemini/* .github/copilot-instructions.md .github/instructions/*
     .github/agents/* .github/prompts/* .github/land.toml prompteng.toml prompts/*.md agent-policy.toml memory.toml
-    pytest.ini .pytest.ini pytest.toml .pytest.toml tox.ini setup.cfg cognition.toml
+    .github/release-lines.toml pytest.ini .pytest.ini pytest.toml .pytest.toml tox.ini setup.cfg cognition.toml
     ruff.toml .ruff.toml mypy.ini .mypy.ini .bandit .gitleaks.toml .gitleaksignore zizmor.y*ml .github/actionlint.y*ml
 """.split()
 

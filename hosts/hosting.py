@@ -8,9 +8,14 @@ CODE_HOST, and has
     here(address)                                  whether this runs on that host, or the address of the clone's remote is there
     ask(path, method, fields)                      the answer, as JSON would give it.  `method` is None where a call only reads, or only makes
                                                    something new from `fields`.  In a path, `{owner}/{repo}` is the repository of the clone
-    release(tag, commit, title, notes, files)      make a release, with the text in the file `notes`.  Only the release action needs it
+    release(tag, commit, title, notes, files, draft, early)
+                                                   make a release with the text in the file `notes`, and return its address.  With `draft` it
+                                                   waits there until a person publishes it.  A host without drafts raises Nothing and makes
+                                                   none.  `early` marks a pre-release.  Only the release action needs it
 
     LINK                                           a pattern for the address of an issue or a pull request there: its `owner/name`, and its number
+    LONGEST, APART                                 how many signs the title of an issue and its text may have, and how many bytes the text, and how
+                                                   many seconds to wait between two changes.  Only tools that write issues need them
 
 and raises Failed if there is no answer, Missing if there is nothing at this path, and Nothing if the host has no such thing at all, as one
 without workflows.  Then the tool goes on with what CALLS has for that, and says so, or stops if it cannot do without.
@@ -35,10 +40,11 @@ CALLS: dict[str, tuple[str, object]] = {  # the call: the fields that the tools 
     R + '/pulls/N/merge': ('sha : sha merge_method commit_title commit_message', None),
     R + '/pulls?state=all': ('number state title body merged_at closed_at user.login head.ref head.sha head.repo.full_name base.ref', None),
     R + '/pulls?state=all&sort=updated&direction=desc': ('number updated_at', None),
-    R + '/issues/N': ('number title body state html_url pull_request : body state', None),
+    R + '/issues/N': ('number title body state html_url pull_request labels.name : title body state', None),
+    R + '/issues/N/labels': ('name : labels', None),
     R + '/issues/N/comments': ('author_association body', []),
-    R + '/issues': ('number html_url : title body labels', None),
-    R + '/issues?state=all&labels=LABEL': ('number state body html_url', None),
+    R + '/issues': ('number html_url labels.name : title body labels', None),
+    R + '/issues?state=all&labels=LABEL': ('number title state body html_url pull_request labels.name', None),
     R + '/commits?sha=BRANCH&since=TIME': ('commit.message', None),
     R + '/commits/SHA/pulls': ('number title body merged_at base.ref', None),
     R + '/commits/SHA/status': ('statuses.context statuses.state', None),
@@ -52,6 +58,7 @@ CALLS: dict[str, tuple[str, object]] = {  # the call: the fields that the tools 
     R + '/collaborators/LOGIN/permission': ('permission', None),
     R + '/branches?protected=true': ('name', []),
     R + '/releases/tags/TAG': ('tag_name', None),
+    R + '/releases': ('tag_name draft html_url', None),
 }  # the audit and the budget ask GitHub for more, because that is what they are about: what it protects, and what it bills
 
 
