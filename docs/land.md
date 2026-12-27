@@ -59,6 +59,7 @@ Every setting has a default that fits any repository. An organization keeps its 
 | `trusted` | none | Other repositories, as `owner/name`, whose default branch counts as reviewed |
 | `generated` | none | Patterns of files that a tool writes. The reviewer gets a length and the start of a checksum in place of the encoded data in them, as [Review and merge](review-and-merge.md#what-a-review-costs) says. Do not name files that run. A refusal still stands when this setting changes, until the change or its description is another one |
 | `light` | none | Patterns of files that are easy to review, such as `*.md`. For a change to only these, `start` says that a small and cheap model is enough. For a change that needs care, it asks for the strongest one |
+| `rounds` | `3` | From which review on that asks for changes it also says to [change the method](improving.md#the-third-time), and not only the place. `0` for never |
 | `hold_label` | `["hold"]` | The labels that keep a pull request open. For work that is not finished, mark it as a draft instead |
 
 ## Good to know

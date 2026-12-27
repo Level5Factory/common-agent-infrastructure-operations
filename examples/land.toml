@@ -13,4 +13,5 @@ rules = ["docs/agent-guide.md"]             # unless set: only AGENTS.md, CLAUDE
 trusted = ["your-org/shared"]               # unless set: none
 generated = ["*openwiki/.claims/*"]         # unless set: none
 light = ["*.md"]                            # unless set: none.  A small model is enough for a change to only these
+rounds = 3                                  # from which refusal on the review also says to change the method. 0: never
 hold_label = ["hold"]                       # one or more. It stays open with any of them

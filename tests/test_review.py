@@ -375,10 +375,27 @@ def test_no_more_reviews_in_a_day_than_the_setting_allows(pull, monkeypatch, dai
         assert 'digest=' in pull.output() and 'verdict=' not in pull.output()
 
 
-def test_a_limit_that_is_no_number_stops_the_review(pull, monkeypatch):
-    monkeypatch.setenv('DAILY', 'few')
-    with pytest.raises(SystemExit, match='`daily` is a number of reviews, not `few`'):
+@pytest.mark.parametrize('name', ['daily', 'rounds'])
+def test_a_limit_that_is_no_number_stops_the_review(pull, monkeypatch, name):
+    monkeypatch.setenv(name.upper(), 'few')
+    with pytest.raises(SystemExit, match='`%s` is a number of reviews, not `few`' % name):
         rv.prepare()
+
+
+@pytest.mark.parametrize('rounds, there', [('3', True), ('4', False), ('0', False), ('', False)])
+def test_from_a_round_on_it_says_to_change_the_method(pull, monkeypatch, rounds, there):
+    monkeypatch.setenv('ROUNDS', rounds)
+    pull.answer(REVIEWS, [posted('2030-01-0%dT10:00:00Z' % day, who, 'So.\n\n<!-- %s -->' % mark) for day, who, mark in (
+        (1, rv.BOT, 'review: changes d3'), (2, rv.BOT, 'review: approve d4'), (3, 'ann', 'land: changes d5 n c'))])
+    rv.prepare()
+    assert ('late=true' in pull.output()) == there
+    (pull.tmp / 'output').write_text('')
+    monkeypatch.setenv('LATE', 'true' if there else '')
+    _, _, (*_, post) = publish(pull, monkeypatch, {**FINE, 'findings': [BLOCKING]})
+    assert ('change the method' in post['body']) == there and post['body'].endswith('\n<!-- review: changes d1 -->')
+    assert 'change the method' not in rv.earlier([posted('2030-01-04T10:00:00Z', body=post['body'])])['earlier.md']  # it is for the author
+    _, _, (*_, post) = publish(pull, monkeypatch, FINE)
+    assert 'change the method' not in post['body']
 
 
 def test_the_reviews_of_a_day_are_counted_beyond_the_first_page(pull, monkeypatch):

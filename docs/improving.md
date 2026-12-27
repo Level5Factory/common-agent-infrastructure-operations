@@ -33,7 +33,7 @@ Five counts for the work, and each comes from a program. Next to each stands the
 | **Repeated failures**: a check fails again on a later commit of the same change | The same command | Skipped tests |
 | **Reverts and later fixes** within 14 days | The same command | Rounds and cost |
 | **Cost** of a finished change: tokens, money, minutes | [`budget`](budget.md) in private repositories, and what your agent's program shows | Later fixes |
-| **Kept bets**: how many of your improvements did what you expected | [`bets.py --score`](#bet-on-a-change) | How many you tried |
+| **Bets that held**: how many of your improvements did what you expected | [`bets.py --score`](#bet-on-a-change) | How many you tried |
 
 Some things need eyes. Answer them in one sentence when you look back:
 
@@ -49,13 +49,15 @@ Compare like with like: large changes need more rounds than small ones, whatever
 When a third review, run or attempt fails at the same place, the method is wrong and not the detail. Don't mend it a third time in the same way. Choose one:
 
 1. **Go through the whole kind.** Write one test that tries all cases of that kind, [as below](#choose-how-to-prove-it), and mend what it finds in one go.
-2. **Promise less.** Leave the rare case out, say so in the guide, and stop with a clear message where it comes up.
+2. **Promise less.** Leave the rare case out, say so in the guide, and stop with a clear message where it comes up. Ask first if the task or the specification wants that case, or if work could get lost or something private could come out.
 3. **Make it smaller.** Split the change, and merge the part that is finished.
 4. **Ask**, with what you tried and what you recommend.
 
 Starting over in the same way is no other method.
 
-Why the third: what comes up late often lies on lines that came with a mend for an earlier finding, and `git blame` shows how often that is so in your repository. Others measured that [a second round of review](https://arxiv.org/abs/2603.16244) finds a little more and raises many more false alarms, and that [starting over](https://arxiv.org/abs/2608.03222) helps an agent only if it takes along what went wrong the first time.
+The reviews here say so by themselves: [`rounds`](review-and-merge.md#settings) sets from which refusal on.
+
+Why the third: a mend is new code and can bring faults of its own. `git blame` shows how many of your late findings lie on lines that came with one. Others measured that [a second round of review](https://arxiv.org/abs/2603.16244) finds a little more and raises many more false alarms, and that [starting over](https://arxiv.org/abs/2608.03222) helps an agent only if it takes along what went wrong the first time.
 
 ## Know when to stop
 
@@ -67,7 +69,7 @@ Why the third: what comes up late often lies on lines that came with a mend for 
 
 ## Look back
 
-Let programs count, and read only what stands out. [Recurring issues](recurring-issues.md#look-for-them-once-a-week) has the steps for a weekly look. Write down no more than this, in the order given:
+Let programs count, and read only what stands out. [Recurring issues](recurring-issues.md#look-for-them-once-a-week) has the steps for a weekly look, in ten calls or fewer. Write down no more than this, in the order given:
 
 ```markdown
 # Look back, <from> to <to>
@@ -90,7 +92,7 @@ Once a month, or before you build something larger, find out what others know. S
 1. **Read at most five sources**, the original and not a report on it. For each, write down what it claims, how that was measured, on how many cases, and what its authors say it doesn't show.
 2. **Ask whether it holds here.** Their models, sizes and tasks differ from yours. What you can count in your own history counts more.
 3. **Decide**: take it, try it as a bet, or leave it and say why. What was left is not looked at again without new evidence.
-4. **Ask what they don't know.** Where your own counts say something that you found nowhere, or contradict what you read, write it down so that others can check it: the question, the numbers, how you counted, and what it doesn't show. That is how a small project adds to what is known.
+4. **Ask what they don't know.** Where your own counts say something that you found nowhere, or contradict what you read, write it down so that others can check it: the question, the numbers, how you counted, and what it doesn't show. Before it becomes public, it passes [three checks](going-public.md), because your own numbers can be private. That is how a small project adds to what is known.
 
 ## Choose between alternatives
 
@@ -126,11 +128,11 @@ then = "taken out"              # kept, changed, taken out or longer
 ```
 
 - **`expect` is written before the change**, so that nobody moves the goal. A bet or a look without a number is no bet and no look, and the tool says so.
-- **An unclear result gets one more look**: `then = "longer"` and a second date, `again = 2030-03-04`. After that you decide, because a trial without an end is a habit.
+- **An unclear result gets one more look**: `then = "longer"` and a second date, `again = 2030-03-04`. After that look, replace the three values and decide, because a trial without an end is a habit.
 - **A bet that failed is worth as much as one that held**, if the change is taken out. If every bet holds, you bet only on what you knew already.
 - **Five may be open at once.** `most = 3` at the top of the file sets another number.
 
-Without the tool, a list with the same words does it too.
+The tool needs Python 3.11 or later. Without it, a list with the same words does it too.
 
 ## Choose how to prove it
 
@@ -144,6 +146,8 @@ Take the cheapest way that fits what can go wrong. All of them run your real cod
 | An order of events that nobody thought of: approve, edit, push, approve | List the few events, try **every** order up to a length, and check one rule after each step | Some hours |
 | Several programs at once, and messages that get lost | A model of the design in [TLA+](https://lamport.azurewebsites.net/tla/tla.html) or similar, checked before the code is written | Days |
 | A small piece that must never be wrong, such as a parser of hostile input or a computation with money | A proof, with a language made for it, such as [Dafny](https://dafny.org) or [Lean](https://lean-lang.org) | Weeks |
+
+Trying every order is quick to set up with [`tests/orders.py`](../tests/orders.py). [The test of `tools/land.py`](../tests/test_land_orders.py) shows how. It finds only what the events and rules that you list can show, so add an event whenever a fault came from one that was missing.
 
 - **The rule comes from what you promise**, in the guide or the specification, and not from the code. Otherwise both share the same mistake.
 - **A check that never failed proves nothing.** Plant a fault, and see it fail.

@@ -49,6 +49,11 @@ def test_what_breaks_a_rule_is_named(run, more, fault):
     assert said.startswith('bet 1') and fault in said and 'Due' not in said
 
 
+def test_a_fault_in_one_bet_hides_no_other_that_is_due(run):
+    assert 'Due: bet 2' in run({**BET, 'look': None}, BET, ends=1)
+    assert 'looked at' not in run({**BET, 'look': None}, {**BET, **LOOK}, args=['--score'], ends=1)
+
+
 def test_not_too_many_are_open_at_once(run):
     assert '6 bets are open, and not more than 5' in run(*[BET] * 6, ends=1)
     assert '3 bets are open, and not more than 2' in run(BET, {**BET, **LONGER}, BET, {**BET, **LOOK}, head='most = 2\n', ends=1)
