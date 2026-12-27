@@ -34,6 +34,7 @@ import tomllib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', 'hosts'))
 import hosting  # noqa: E402
 
+EMPTY = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'  # git's empty tree, which the first commit of a history starts from
 DEFAULTS = {
     'stale_days': 30,
     'keep': [],
@@ -140,7 +141,7 @@ class Repo:
             sign, c = line.split()
             if sign == '+':
                 tree = run('git', 'rev-parse', c + '^{tree}').stdout.strip()
-                before = run('git', 'rev-parse', '-q', '--verify', c + '^^{tree}', check=False).stdout.strip()
+                before = run('git', 'rev-parse', '-q', '--verify', c + '^^{tree}', check=False).stdout.strip() or EMPTY
                 if tree != before and tree not in self._trees:
                     out.append(c)
         return out

@@ -56,7 +56,7 @@ The labels are `bug`, `enhancement` and `question`, which GitHub gives to every 
 
 A project adds a form if it needs an answer every time that the general ones don't ask for. The [request for a tool](../.github/ISSUE_TEMPLATE/tool-request.yml) here is one. For anything less, a sentence in the README does.
 
-**One form of its own hides all the general ones.** As soon as a repository has a form or a `config.yml`, GitHub shows none of the forms and links from your `.github` repository there. The text for pull requests still comes from it. A visitor with a question then finds only the special form. So copy the general ones beside it, in the same way, from your organization's `.github` repository, together with the links:
+**One form of its own hides all the general ones.** As soon as a repository has a form or a `config.yml`, GitHub shows none of the forms and links from your `.github` repository there. The text for pull requests still comes from it. A visitor with a question then finds only the special form. So copy the general ones beside it, in the same way, from your organization's `.github` repository, together with the links. Leave out `config.yml` if there is none:
 
 ```toml
 [forms]
