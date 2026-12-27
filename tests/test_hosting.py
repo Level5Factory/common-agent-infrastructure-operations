@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 
 import pytest
@@ -116,6 +117,28 @@ def test_no_answer_from_github_is_not_the_same_as_nothing_there(monkeypatch, sai
     with pytest.raises(hosting.Failed) as why:
         hosting.load(ROOT + '/hosts/github.py').gh('api', 'x')
     assert isinstance(why.value, hosting.Missing) is missing and said.strip() in str(why.value)  # all of it, because the leak guard searches it before it is cut
+
+
+@pytest.mark.parametrize('fault, tries', [('Server Error (HTTP 502)', 3), ('error connecting to api.github.com', 3), ('Not Found (HTTP 404)', 1), ('API rate limit exceeded (HTTP 403)', 1)])
+def test_github_is_asked_again_only_after_a_fault_that_passes(monkeypatch, fault, tries):
+    github, asked, waited = hosting.load(ROOT + '/hosts/github.py'), [], []
+    monkeypatch.setattr(github.time, 'sleep', waited.append)
+    monkeypatch.setattr(subprocess, 'run', lambda command, **_: asked.append(command) or subprocess.CompletedProcess(command, 1, '', 'gh: ' + fault))
+    with pytest.raises(hosting.Failed, match=re.escape(fault)):
+        github.ask('repos/example/project', None, {})
+    assert len(asked) == tries and waited == [2, 8][:tries - 1]
+    asked.clear()
+    for method, fields in (('DELETE', {}), (None, {'body': 'Hello'})):  # GitHub may have done it all the same
+        with pytest.raises(hosting.Failed):
+            github.ask('repos/example/project/issues/1/comments', method, fields)
+    assert len(asked) == 2
+
+
+def test_an_answer_after_a_fault_is_as_good_as_any(monkeypatch):
+    github, said = hosting.load(ROOT + '/hosts/github.py'), [(1, '', 'gh: Bad Gateway (HTTP 502)'), (0, '{"id": 7}', '')]
+    monkeypatch.setattr(github.time, 'sleep', lambda seconds: None)
+    monkeypatch.setattr(subprocess, 'run', lambda command, **_: subprocess.CompletedProcess(command, *said.pop(0)))
+    assert github.ask('repos/example/project', None, {}) == {'id': 7}
 
 
 @pytest.mark.parametrize('address, known', [

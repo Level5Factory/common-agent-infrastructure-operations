@@ -130,6 +130,7 @@ def box(tmp_path, monkeypatch):
     monkeypatch.setenv('GIT_CONFIG_NOSYSTEM', '1')
     (tmp_path / 'gitconfig').write_text('[user]\nname = Tester\nemail = tester@example.com\n')
     b = Box(tmp_path)
+    monkeypatch.setattr(hosting.found('github', ''), 'PAUSES', (0, 0))
     real = hosting.found('github', '').ask  # so that nothing gets a field that hosting.CALLS does not name
     monkeypatch.setattr(hosting.found('github', ''), 'ask', lambda path, *more: only(real(path, *more), hosting.call(path)[0].split(' : ')[0].split()))
     b.answer('repos/{owner}/{repo}', {'default_branch': 'main', 'full_name': 'example/project'})

@@ -29,9 +29,9 @@ A review that did not happen never looks like one that approved: without a secre
 | It conflicts | It is not reviewed, and stays open |
 | A run is repeated after the review asked for changes, and nothing has changed | The review counts again. Push a commit, or change the description and run the job again, to get a new one |
 | It now goes into another branch than the one it was reviewed for | It stays open until a new commit is pushed, so that everything runs again |
-| It changes a file in `.github/workflows/`, and `by-hand` lets it | It is reviewed. GitHub can refuse this to its built-in token. Then [a session merges it](land.md), or `merge` needs a `token` of your own that may |
+| It changes a file in `.github/workflows/`, and `by-hand` lets it | It is reviewed, and merges like any other. GitHub can still refuse this to its built-in token. Then [a session merges it](land.md), or `merge` needs a `token` of your own that may |
 | A person asked for changes and has not approved since | It is not reviewed, and stays open |
-| It has the label `hold` | It is not reviewed, and stays open. Take the label off and run the job again |
+| It has the label `hold`, or another one that `hold-label` names | It is not reviewed, and stays open. Take the label off and run the job again |
 | It changes more lines than `max-lines` | It is reviewed, and a person merges it |
 | It changes a workflow, a lockfile, the settings of a linter or scanner, or a file that tells agents how to work, such as `AGENTS.md` or `.claude/` | It is reviewed, and a person merges it, unless `by-hand` says otherwise. The full list is `BY_HAND` in [`merge.py`](../actions/merge/merge.py) |
 | Changes for the same issue were reverted as often as `reverts` says | It is reviewed, and a person merges it. If it names no issue, all reverts count |
@@ -94,7 +94,7 @@ Set these under `with:` in the workflow.
 | `merge` | `max-lines` | `0`, no limit | How many lines may change, added and deleted ones together |
 | `merge` | `reverts`, `revert-days` | `2`, `90` | After how many reverts for the same issue, in how many days, a person decides. `0` for never |
 | `merge` | `by-hand` | `default` | Files that only a person may merge a change to, one pattern on each line. `default` stands for what runs checks, pins packages or tells agents how to work, and `none` for no file. What you name takes the place of `default`, so repeat that word to add to it |
-| `merge` | `hold-label` | `hold` | The label that keeps a pull request open |
+| `merge` | `hold-label` | `hold` | The label that keeps a pull request open, or several, one on each line. For work that is not finished, mark it as a draft instead |
 | `merge` | `patience` | `1200` | How many seconds to wait for the other checks |
 | `merge` | `only-wait` | `false` | `true` to merge nothing, and to fail unless every check has passed and nothing else is in the way of a review |
 
