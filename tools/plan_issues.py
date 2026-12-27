@@ -2,7 +2,7 @@
 """Keep an issue for each package of a plan, written from the plan.
 
     plan_issues.py PLAN              say which issues it would open or change, and do nothing
-    plan_issues.py PLAN --texts      print their texts, to be read before they go out
+    plan_issues.py PLAN --texts      print what the plan writes into them, to be read before it goes out
     plan_issues.py PLAN --write      open and change them
 
 An issue belongs to a package by a mark in its text.  Only what stands between the marks, and the title, comes from the plan:
@@ -88,13 +88,13 @@ def load(path):
 
 def in_order(packages):
     """The packages, each after those that it needs, because its issue names theirs by number."""
-    out: list[str] = []
+    out: dict[str, None] = {}  # it keeps the order, and finds a name at once
     while len(out) < len(packages):
-        free = [name for name, one in packages.items() if name not in out and set(one.get('needs', [])) <= set(out)]
+        free = [name for name, one in packages.items() if name not in out and set(one.get('needs', [])) <= out.keys()]
         if not free:
             raise Wrong('These packages need each other in a circle, or need one that does: %s' % ', '.join(n for n in packages if n not in out))
-        out += free
-    return out
+        out.update(dict.fromkeys(free))
+    return list(out)
 
 
 def title(package, pattern):
@@ -109,7 +109,7 @@ def text(package, packages, settings, numbers):
         if field == 'needs':
             value = [named(name, packages, settings, numbers) for name in value or []] or 'Nothing: this can start now.'
         if value:
-            out.append('## %s\n\n%s' % (heading, '\n'.join('- %s' % x.strip() for x in value) if isinstance(value, list) else value.strip()))
+            out.append('## %s\n\n%s' % (heading, '\n'.join('- ' + lines(x).strip().replace('\n', '\n  ') for x in value) if isinstance(value, list) else value.strip()))
     return '\n\n'.join(out)
 
 
@@ -151,9 +151,10 @@ def marks(issue):
 
 
 def existing(packages, settings):
-    """The issue of each package that has one, those of packages that the plan has no more, and the numbers of open ones without a mark."""
+    """The issue of each package that has one, those of packages that the plan has no more, and the numbers of open ones without a mark.
+    Last the names of other plans with this label, if none of its issues has the name of this one."""
     found: dict[str, dict] = {}
-    unmarked = []
+    unmarked, others = [], set()
     titles = {settings['overview'], *(title(one, settings['title']) for one in packages.values() if not one.get('issue'))}
     for issue in hosting.every('repos/{owner}/{repo}/issues?state=all&labels=%s' % urllib.parse.quote(settings['label'], safe='')):
         if issue.get('pull_request'):
@@ -165,10 +166,13 @@ def existing(packages, settings):
             unmarked.append(issue['number'])
         for plan, name in pairs:
             if plan != settings['name']:
+                others.add(plan)
                 continue
             if name in found:
                 raise Wrong('Issues #%d and #%d are both marked as %s. Take the mark out of one.' % (issue['number'], found[name]['number'], name))
             found[name] = issue
+    if found:
+        others = set()
     for name, one in packages.items():  # made by hand, and named in the plan
         number = one.get('issue')
         if number and name in found and found[name]['number'] != number:
@@ -187,7 +191,7 @@ def existing(packages, settings):
             raise Wrong('Issue #%d belongs to several packages, among them %s. Give each its own.' % (issue['number'], name))
     wanted = {*packages, OVERVIEW} if settings['overview'] else set(packages)
     taken = {issue['number'] for issue in found.values()}
-    return {n: i for n, i in found.items() if n in wanted}, {n: i for n, i in found.items() if n not in wanted}, [n for n in unmarked if n not in taken]
+    return {n: i for n, i in found.items() if n in wanted}, {n: i for n, i in found.items() if n not in wanted}, [n for n in unmarked if n not in taken], sorted(others)
 
 
 @functools.lru_cache(None)
@@ -236,7 +240,7 @@ def work(packages, settings, order, have, numbers):
 def run(path, write=False, texts=False):
     packages, settings = load(path)
     order = in_order(packages)
-    have, gone, unmarked = existing(packages, settings)
+    have, gone, unmarked, others = existing(packages, settings)
     numbers = {name: issue['number'] for name, issue in have.items()}
     todo = list(work(packages, settings, order, have, dict(numbers)))
     for name, _, heading, new, _ in todo:  # all of them before the first one is written.  What people wrote there is out already
@@ -245,7 +249,7 @@ def run(path, write=False, texts=False):
     for name, issue, heading, new, body in work(packages, settings, order, have, numbers) if write else todo:
         if texts:
             done[bool(issue)] += 1
-            print('=== %s\n%s\n' % (heading, body))
+            print('=== %s\n%s\n' % (heading, placed('', name, new, settings)))  # what others wrote around it does not go out from here
             continue
         if write:
             if issue:  # read again, because somebody may have written in it since
@@ -255,6 +259,7 @@ def run(path, write=False, texts=False):
                     issue['state'] = 'closed'
                     print('closed %s #%d while this ran, so it stays as it is' % (name, issue['number']))
                     continue
+                marks(now)
                 hosting.ask(path, 'PATCH', title=heading, body=placed(now['body'], name, new, settings))
                 made = {**issue, 'labels': now['labels'] if labelled(now['labels'], settings) else hosting.ask(path + '/labels', labels=[settings['label']])}
             else:
@@ -271,6 +276,9 @@ def run(path, write=False, texts=False):
         print('left %s #%d: the plan has it no more' % (name, number))
     if unmarked:
         print('without a mark, but with the label `%s`: %s' % (settings['label'], ', '.join('#%d' % number for number in unmarked)))
+    if others and not write:
+        print('No issue has the name `%s` yet, but there are issues of: %s. If you gave this plan another name, take the old one again, '
+              'or all of its issues are opened a second time.' % (settings['name'], ', '.join(others)))
     print('packages: %d, %s: %d, %s: %d, left: %d' % (
         len(packages), 'opened' if write else 'to open', done[0], 'changed' if write else 'to change', done[1], len(left)))
     return 1 if left or todo and not write else 0

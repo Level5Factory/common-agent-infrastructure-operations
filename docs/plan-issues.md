@@ -4,21 +4,22 @@ Keep a plan as one file in the repository, and let `tools/plan_issues.py` write 
 
 ```sh
 python3 tools/plan_issues.py plan.yaml            # which issues it would open or change
-python3 tools/plan_issues.py plan.yaml --texts    # their texts, to read before they go out
+python3 tools/plan_issues.py plan.yaml --texts    # what they get from the plan, to read before it goes out
 python3 tools/plan_issues.py plan.yaml --write    # open and change them
 ```
 
 ```text
 opened P1 #41
 opened P2 #42
-packages: 2, opened: 2, changed: 0, left: 0
+opened overview #43
+packages: 2, opened: 3, changed: 0, left: 0
 ```
 
 It ends with 0 if every open issue is as the plan says, with 1 if something differs, and with 2 if it could not find out or could not write. So the first command also works as a check that nobody forgot to run the last one.
 
 ## The plan
 
-Copy [`examples/plan.yaml`](../examples/plan.yaml). TOML and JSON work too, and need no PyYAML. Give the plan a name under `issues.name`, and keep it: the name stands in the issues, and tells them from those of another plan. Keep the label too. The issues are found by it, so with another one they would all be opened a second time. To change it, rename the label on GitHub first. For the same reason, don't take it off an issue, unless the plan names that issue's number. A package needs an `id`, and what the pattern of the title names, usually a `title`. All other fields are up to you:
+Copy [`examples/plan.yaml`](../examples/plan.yaml). TOML and JSON work too, and need no PyYAML. Give the plan a name under `issues.name`, and keep it: the name stands in the issues, and tells them from those of another plan. Keep the label too. The issues are found by both, so with another name or label they would all be opened a second time. To change it, rename the label on GitHub first. For the same reason, don't take it off an issue, unless the plan names that issue's number. A package needs an `id`, and what the pattern of the title names, usually a `title`. All other fields are up to you:
 
 | Field | What happens with it |
 | --- | --- |

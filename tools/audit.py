@@ -82,7 +82,10 @@ def existing(owner, get, given=None):
     else:
         found = every('orgs/%s/repos' % owner, get)
         if found is None:  # not an organization.  Only those who may work on a person's private repositories see them.
-            found = (every('users/%s/repos' % owner, get) or []) + (every('user/repos?affiliation=owner,collaborator', get) or [])
+            mine = every('user/repos?affiliation=owner,collaborator', get)
+            if mine is None:
+                raise Unreadable('user/repos: GitHub does not say which private repositories this account can see')
+            found = (every('users/%s/repos' % owner, get) or []) + mine
         found = [(r['full_name'], r['private']) for r in found]
     own = {name: private for name, private in found if name.lower().startswith(owner.lower() + '/')}
     if not own:
@@ -104,9 +107,13 @@ def given(path):
     return out
 
 
+def plain(text):
+    """A file without the signs of a pattern, as in `acme/widgets\\.js`, and with a space for each `\\n`."""
+    return re.sub(r'\\[AbBdDnrsStwWZ]', ' ', text).replace('\\', '')
+
+
 def named(repository, text):
-    """Whether a file names a repository in full.  It may stand in an address, in a pattern as `acme/widgets\\.js`, or before a `\\n`."""
-    text = re.sub(r'\\[AbBdDnrsStwWZ]', ' ', text).replace('\\', '')
+    """Whether a plain text names a repository in full.  It may stand in an address."""
     return re.search(r'(?<![\w.-])%s(?![\w-]|\.(?!git\b)\w)' % re.escape(repository), text, re.I)
 
 
@@ -118,7 +125,7 @@ def unlisted(known, repositories):
 def unnamed(known, folder, file):
     try:
         with open(os.path.join(folder, file), encoding='utf-8') as f:
-            text = f.read()
+            text = plain(f.read())
     except ValueError as e:
         raise Unreadable('%s: is not in UTF-8' % file) from e
     return [(name, 'unnamed', 'is not in %s' % file) for name in known if not named(name, text)]
