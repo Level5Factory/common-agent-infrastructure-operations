@@ -8,6 +8,8 @@ import time
 from hosting import Failed, Missing
 
 NAME = 'GitHub'
+LONGEST = 256, 65536, 131000  # the last one is what Linux hands to gh
+APART = 1
 LINK = r'github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/(\d+)\b'
 
 

@@ -44,7 +44,7 @@ The [guide](docs/leaks.md) shows how git asks the guard before every push.
 - **Python 3.11 or later and git.** Some tools need nothing else. Those that read or change something on GitHub also need its [gh](https://cli.github.com) command, signed in.
 - **GitHub**, for everything that deals with issues, pull requests or workflows. It is the only code host so far. [`hosts/hosting.py`](hosts/hosting.py) says what a file for another one has to do.
 - **An AI model for some of them**, marked ◆ below. A review by a workflow uses a Claude subscription, or an API key for Claude, Gemini or Cloudflare, which can cost money. The reading and most comparisons need an API key. A review that your agent starts by itself, from the conversation in which it works, uses the plan that the agent runs on.
-- **More for a few.** The documentation tool needs Node.js. It and the model choice need PyYAML too, if your files are YAML. The checks install the programs that they run.
+- **More for a few.** The documentation tool needs Node.js. It, the model choice and the issues from a plan need PyYAML too, if your files are YAML. The checks install the programs that they run.
 
 GitHub's standard machines run workflows for public repositories free of charge. In a private one they use up the minutes of your plan.
 
@@ -72,6 +72,7 @@ This is the whole list, so look here before you build a tool of your own. If not
 | Tool | What it does | Use something else if | Kind |
 | --- | --- | --- | --- |
 | [Coordination](docs/coordination.md) | Lets agents claim issues, hand them over and take a number that nobody else can take, without a server | Only one agent works at a time | Command |
+| [Issues from a plan](docs/plan-issues.md) | Opens an issue for each package of a plan, says what each one waits for, and changes them when the plan changes | You have a handful of tasks, or change them on the issues themselves and not in a file: open them by hand | Command |
 | [Git mend](docs/git-mend.md) | Says in one call whether work is in the main branch, even after a squash, and who else changes the same files | You only ask whether a branch was merged, and your main branch gets merge commits only: after `git fetch`, `git branch -r --merged origin/main` lists those that were | Command |
 | [Branch clean-up](docs/branch-cleanup.md) | Deletes branches whose pull request was merged, or was closed some time ago (30 days by default), and says why for each one. If you set it, also those of closed issues | Branches should only go when their pull request merges: GitHub has a setting for that | Action |
 

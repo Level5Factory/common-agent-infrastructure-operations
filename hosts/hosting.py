@@ -11,6 +11,8 @@ CODE_HOST, and has
     release(tag, commit, title, notes, files)      make a release, with the text in the file `notes`.  Only the release action needs it
 
     LINK                                           a pattern for the address of an issue or a pull request there: its `owner/name`, and its number
+    LONGEST, APART                                 how many signs the title of an issue and its text may have, and how many bytes the text, and how
+                                                   many seconds to wait between two changes.  Only tools that write issues need them
 
 and raises Failed if there is no answer, Missing if there is nothing at this path, and Nothing if the host has no such thing at all, as one
 without workflows.  Then the tool goes on with what CALLS has for that, and says so, or stops if it cannot do without.
@@ -35,10 +37,11 @@ CALLS: dict[str, tuple[str, object]] = {  # the call: the fields that the tools 
     R + '/pulls/N/merge': ('sha : sha merge_method commit_title commit_message', None),
     R + '/pulls?state=all': ('number state title body merged_at closed_at user.login head.ref head.sha head.repo.full_name base.ref', None),
     R + '/pulls?state=all&sort=updated&direction=desc': ('number updated_at', None),
-    R + '/issues/N': ('number title body state html_url pull_request : body state', None),
+    R + '/issues/N': ('number title body state html_url pull_request labels.name : title body state', None),
+    R + '/issues/N/labels': ('name : labels', None),
     R + '/issues/N/comments': ('author_association body', []),
-    R + '/issues': ('number html_url : title body labels', None),
-    R + '/issues?state=all&labels=LABEL': ('number state body html_url', None),
+    R + '/issues': ('number html_url labels.name : title body labels', None),
+    R + '/issues?state=all&labels=LABEL': ('number title state body html_url pull_request labels.name', None),
     R + '/commits?sha=BRANCH&since=TIME': ('commit.message', None),
     R + '/commits/SHA/pulls': ('number title body merged_at base.ref', None),
     R + '/commits/SHA/status': ('statuses.context statuses.state', None),
