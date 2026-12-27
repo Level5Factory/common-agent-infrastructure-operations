@@ -21,7 +21,7 @@ To build an agent of your own, use something else: nothing here is a framework f
 
 ## Try it
 
-The leak guard needs no account and no key, and changes nothing. This looks for a private word in one of your own git repositories. To see it find something, put in a word that you know is there:
+The leak guard needs no account and no key, and changes nothing in your repository. This looks for a private word in one of your own git repositories. Run it in a new, empty folder that belongs to no repository. To see it find something, put in a word that you know is there:
 
 ```sh
 git clone https://github.com/Level5Factory/common-agent-infrastructure-operations agent-tools
@@ -43,7 +43,7 @@ The [guide](docs/leaks.md) shows how git asks the guard before every push.
 - **Python 3.11 or later and git.** Some tools need nothing else. Those that read or change something on GitHub also need its [gh](https://cli.github.com) command, signed in.
 - **GitHub**, for everything that deals with issues, pull requests or workflows. It is the only code host so far. [`hosts/hosting.py`](hosts/hosting.py) says what a file for another one has to do.
 - **An AI model for some of them**, marked ◆ below. A review by a workflow uses a Claude subscription, or an API key for Claude, Gemini or Cloudflare, which can cost money. The reading and most comparisons need an API key. A review that your agent starts by itself, from the conversation in which it works, uses the plan that the agent runs on.
-- **More for a few.** The wiki needs Node.js and PyYAML, and the model choice needs PyYAML if your files are YAML. The checks install the programs that they run.
+- **More for a few.** The documentation tool needs Node.js. It and the model choice need PyYAML too, if your files are YAML. The checks install the programs that they run.
 
 GitHub's standard machines run workflows for public repositories free of charge. In a private one they use up the minutes of your plan.
 
@@ -55,7 +55,7 @@ An *action* is a step in a GitHub workflow. A *command* is a script that you or 
 
 | Tool | What it does | Kind |
 | --- | --- | --- |
-| [Checks](docs/checks.md) | For Python: build, types, tests, linter and a search for security holes. For any repository: a search for secrets, and a check of the workflows. For another language, you add jobs of your own | Action |
+| [Checks](docs/checks.md) | For Python: build, types, tests, linter and a search for security holes. For any repository: a search for secrets, and checks of the workflows, the format of a wiki and shared files. For another language, you add jobs of your own | Action |
 | [Review and merge](docs/review-and-merge.md) ◆ | Has a model review each pull request, and merges it when the review and all checks pass | Two actions |
 | [Review and merge from a session](docs/land.md) ◆ | The same from the conversation in which an agent works, without a workflow or a key: a second agent, which knows nothing of the work, reviews the change | Command |
 | [Main guard](docs/main-guard.md) | Opens an issue when a push goes around your pull requests or rewrites history | Action |
@@ -67,7 +67,7 @@ An *action* is a step in a GitHub workflow. A *command* is a script that you or 
 | --- | --- | --- |
 | [Coordination](docs/coordination.md) | Lets agents claim issues, hand them over and take a number that nobody else can take, without a server | Command |
 | [Git mend](docs/git-mend.md) | Says in one call whether work is in the main branch, even after a squash, and who else changes the same files | Command |
-| [Branch clean-up](docs/branch-cleanup.md) | Deletes branches whose pull request was merged, or was closed at least 30 days ago, and says why for each one | Action |
+| [Branch clean-up](docs/branch-cleanup.md) | Deletes branches whose pull request was merged, or was closed at least 30 days ago, and says why for each one. If you set it, also those of closed issues | Action |
 
 **What becomes public**
 

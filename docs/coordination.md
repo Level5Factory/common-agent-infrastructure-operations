@@ -1,6 +1,6 @@
 # Coordination
 
-`agent_claims.py` lets agents and people share the issues of one repository when they cannot talk to each other. It needs no server, only a git remote that they can all push to. It is one file, [`coordination/agent_claims.py`](../coordination/agent_claims.py): copy it into your project, or run it from a clone of this repository, inside your own.
+`agent_claims.py` lets agents and people share the issues of one repository when they cannot talk to each other. It needs no server, only a git remote that they can all push to. It is one file, [`coordination/agent_claims.py`](../coordination/agent_claims.py): copy it into your project, or stay in your project and call the one in a clone of this repository, such as `python3 ../agent-tools/coordination/agent_claims.py`. Here it was copied:
 
 ```sh
 export CLAIMS_AGENT=ann

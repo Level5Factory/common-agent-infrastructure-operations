@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        The tools here are for everybody. So describe the problem in general words, and leave out who has it: no names of projects, customers or people. Everybody can read this issue, so also leave out passwords, keys and anything confidential.
+        The tools here are for everybody. So describe the problem in general words, and leave out who has it: no names of projects, repositories, customers or people. Everybody can read this issue, so also leave out passwords, keys and anything confidential. If an example is private, make one up. Writing for an organization? [Three checks](https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/going-public.md) come before anything is sent.
 
         Has [somebody asked for the same](https://github.com/Level5Factory/common-agent-infrastructure-operations/issues?q=is%3Aissue+in%3Atitle+%22tool+request%22) already? Then add your case there. [What becomes of a request](https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/recurring-issues.md)
   - type: textarea

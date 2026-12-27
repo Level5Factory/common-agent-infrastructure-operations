@@ -16,7 +16,7 @@ They are made for a person who found the project today. They use no word that on
 GitHub takes the forms for repositories without any of their own [only from the public repository `.github` of the same owner](https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/creating-a-default-community-health-file). So each organization, or person, needs one copy there. You can copy the four files by hand. [Shared files](copies.md) also keeps them up to date, and says when one is not the same any more:
 
 1. Delete older files of your `.github` repository that ask the same under another name, such as a `PULL_REQUEST_TEMPLATE.md` in capitals.
-2. Write this `copies.toml` there, at the top:
+2. Write this into `copies.toml` there, at the top of the repository. If you have that file already, add it below the rest:
 
    ```toml
    [forms]
@@ -30,11 +30,11 @@ GitHub takes the forms for repositories without any of their own [only from the 
    ]
    ```
 
-3. Bring the files. `--overwrite` replaces what you have under the same names:
+3. Bring the files. `--overwrite` replaces what you have under the same names, and `forms` keeps it to this one table. Look at `git diff` before you commit:
 
    ```sh
    git clone https://github.com/Level5Factory/common-agent-infrastructure-operations ../agent-tools
-   python3 ../agent-tools/tools/copies.py update --overwrite
+   python3 ../agent-tools/tools/copies.py update forms --overwrite
    ```
 
 4. Add the kind `copies` to your [checks](checks.md), so that nobody changes a copy by hand. To get newer versions, run `update` again.
