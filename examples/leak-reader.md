@@ -12,6 +12,7 @@ Private is:
 - names of private repositories, projects, tools, customers and people
 - plans, decisions, prices, costs and results that nobody published
 - accounts, addresses, machines, paths on a computer, and how things are secured
+- how the work is run: bills, credit and plans that were bought, who has access, a secret that is missing, and a gap that isn't closed yet
 - passwords, tokens and keys
 - examples and numbers that come from real work
 

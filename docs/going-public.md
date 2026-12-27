@@ -3,7 +3,7 @@
 What reaches a public repository can't be taken back: others copy it, and git keeps it. So three checks come first, each by itself. Nothing is pushed or posted unless all three pass. A check that could not run has not passed.
 
 1. **The guard.** [`leaks.py`](leaks.md) compares what goes out with your private lists. It doesn't get tired, but it knows only the terms on the lists.
-2. **Your own reading.** Read everything that goes out once more, only for this. Look past the names: a plan, a decision, a number, a customer, a path on a computer, or an example that comes from real work gives something away too.
+2. **Your own reading.** Read everything that goes out once more, only for this. Look past the names: a plan, a decision, a number, a customer, a path on a computer, or an example that comes from real work gives something away too. So does how you run things: what you pay and what credit is left, who has access to what, a secret that nobody has set yet, and a gap that isn't closed. A guide may say what a check looks for, but not where you are open today.
 3. **A second reader.** Somebody who didn't write it, and who looks only for leaks. For an agent, that is a new agent that knows nothing of the conversation. If the text is about a tool for others, this reader also says [whether it is general](#keep-it-cheap).
 
 A review on GitHub is none of the three, because it comes after the push.
