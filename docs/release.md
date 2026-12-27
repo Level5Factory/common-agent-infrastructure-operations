@@ -6,9 +6,11 @@ The rule is that the default branch holds only finished work. A pull request tha
 
 ## Set it up
 
-1. Copy [`examples/release.yml`](../examples/release.yml) to `.github/workflows/`.
+1. Copy [`examples/release.yml`](../examples/release.yml) to `.github/workflows/`, and put a commit of this repository in place of `COMMIT`, twice.
 2. Copy [`examples/release-lines.toml`](../examples/release-lines.toml) to `.github/` and describe your lines.
-3. Try it: `python3 release.py publish --dry-run` says what is due.
+3. Merge both. A line whose version has no release yet gets its first draft right away.
+
+To see beforehand what is due, clone this repository beside your own, and in yours run `python3 ../common-agent-infrastructure-operations/actions/release/release.py publish --dry-run`. This takes Python 3.11 or later, `gh` with your account, and whatever `setup` installs, because it leaves that out on your own computer.
 
 ## What starts it
 
@@ -40,7 +42,7 @@ Unless you set something else, a person does. Each release waits as a draft, whi
 - **Guard the settings file**, because it decides this and holds commands that run with a token that may write. [Review and merge](review-and-merge.md) leaves a change to it to a person, unless you set its `by-hand` to something else. If you give the file another name with `config`, add that name there.
 - **GitHub tells nobody that a draft waits.** The log and the summary of the run link to it. For anything more, use the action's output `waiting` in a next step.
 - **A draft is never changed or replaced**, because somebody may have edited it. If you delete it, the next run makes it anew. If you don't want the release, leave the draft there until the version goes up. The next version gets a draft of its own. No other line can require the version that you left out, so raise its `requires` to the next one. One whose title begins with *Unfinished* is what a stopped run left behind: delete it.
-- **What comes after a release**, such as an upload to a package index, goes into a workflow `on: release` with `types: [published]`. It starts when a person publishes the draft, but not after a release at once, which is made with the built-in token. There, use the output `released` in a next step of the same job.
+- **What comes after a release**, such as an upload to a package index, goes into a workflow `on: release` with `types: [published]`. It starts when a person publishes the draft, but not after a release at once, which is made with the built-in token. There, use the output `released` in a next step of the same job. Give that step `if: ${{ !cancelled() && steps.NAME.outputs.released }}`, with the `id` of the release step as `NAME`. Otherwise it is left out when a run releases one line and fails at another, and no later run names the first one again.
 - **Without drafts, nothing is published.** If a code host has none, the run fails and says so.
 
 ## Pre-releases
@@ -55,7 +57,7 @@ It comes before its version: `1.2.0-rc.1`, then `1.2.0`. So a line that requires
 | --- | --- | --- |
 | `tag` | yes | The line's name. Its releases are tagged `<tag>/v<x.y.z>` unless `tag_format` says otherwise. |
 | `title` | yes | The name shown on the release |
-| `paths` | yes | The files the line owns. A folder ends in `/`. The closest match owns a file. |
+| `paths` | yes | The files the line owns, from the root of the repository. A folder ends in `/`, and `./` is everything. The closest match owns a file. |
 | `version` | yes | The file that holds the version `x.y.z` or a [pre-release](#pre-releases): a file with nothing else in it, a `pyproject.toml`, or any file with `version_pattern`. Build metadata, as in `1.2.0+7`, is allowed and ignored. |
 | `version_pattern` | | A regular expression that finds the version in that file, with one group around it. `^` and `$` match at each line. |
 | `same_version` | | Other places that must hold the same version, each as `{ file = "...", pattern = "..." }` |
@@ -67,7 +69,7 @@ It comes before its version: `1.2.0-rc.1`, then `1.2.0`. So a line that requires
 | `check` | | A command that must succeed. Its last line of output goes into the release's text. |
 | `prepare` | | A command run before the assets are collected |
 | `assets` | | Files to attach, as patterns. Each is named `<tag>-<x.y.z>-<file>` on the release. |
-| `archive` | | A folder to attach as `.tar.gz`, holding only what is in git |
+| `archive` | | A folder to attach as `.tar.gz`, holding only what is in git. `.` is the whole repository |
 | `package` | | A Python project to build and attach. Install `build` in `setup`. For another language, build in `prepare` and name the results in `assets`. |
 | `extra` | | A table for your own scripts. This tool ignores it. |
 
@@ -102,6 +104,7 @@ assets = ["*.tgz"]
 ## What a pull request is refused for
 
 - A line changed and its version did not go up, or it went down.
+- The version is the same pre-release as before in another spelling.
 - The changelog has no text for the version.
 - The version is released already.
 - Something the line requires was never released.

@@ -40,7 +40,7 @@ runs:
           exit 1
         fi
         args=(publish)
-        case "$GITHUB_EVENT_NAME" in # with any other event, GitHub does not say who started the run
+        case "$GITHUB_EVENT_NAME" in # with another event, such as a schedule, GitHub may name somebody who did not start the run
           push) args+=("--since=$BEFORE" "--by=$GITHUB_ACTOR" "--by=$GITHUB_TRIGGERING_ACTOR") ;;
           workflow_dispatch) args+=("--by=$GITHUB_ACTOR" "--by=$GITHUB_TRIGGERING_ACTOR") ;;
         esac

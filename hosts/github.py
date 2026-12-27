@@ -54,6 +54,6 @@ def release(tag, commit, title, notes, files, draft, early):
         gh('release', 'create', part, '--title', 'Unfinished: ' + title, '--notes-file', notes, '--draft', *about, *files)
         return gh('release', 'edit', part, '--tag', tag, '--title', title, '--draft=%s' % str(draft).lower(), *about).strip()
     except Failed:
-        with contextlib.suppress(Failed):  # nothing was made, or it stays under the name that says so
+        with contextlib.suppress(Failed):  # there is nothing by this name, or it stays and the name says so
             gh('release', 'delete', part, '--yes')
         raise

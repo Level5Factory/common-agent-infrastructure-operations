@@ -265,6 +265,52 @@ def test_a_push_that_does_not_clearly_raise_a_version_leaves_a_draft(repo, was, 
     assert {r['tag']: r['draft'] for r in repo.log('releases.jsonl')} == {'lib/v1.0.0': True, 'app/v2.0.0': not at_once}
 
 
+def test_what_a_person_published_meanwhile_counts(repo, capsys):
+    configure(repo, 'publish_at_once = ["*"]', '')
+    assert repo.publish() == 0
+    log = repo.gh / 'releases.jsonl'
+    log.write_text(log.read_text() + log.read_text().replace('"draft": true', '"draft": false'))  # published, beside a draft that is left over, and its tag is not fetched
+    repo.commit('later', **{'.github/release-lines.toml': SETTINGS}, **app('2.0.0'))
+    repo.push('main')
+    assert repo.publish() == 0 and 'first)' not in capsys.readouterr().out and repo.tags() == {'app/v2.0.0'}
+    log.write_text(log.read_text().splitlines()[1] + '\n')
+    repo.commit('later still', **app('2.1.0'))
+    repo.push('main')
+    assert repo.publish() == 0 and repo.tags() == {'app/v2.0.0', 'app/v2.1.0'}
+
+
+@pytest.mark.parametrize('names, output', [('["*"]', 'released=lib/v1.0.0\nwaiting=\n'), ('[]', 'released=\nwaiting=lib/v1.0.0\n')])
+def test_a_release_whose_answer_got_lost_was_made(repo, monkeypatch, tmp_path, names, output):
+    configure(repo, '["*"]', names)
+    (repo.gh / 'answer-lost').write_text('')
+    monkeypatch.setenv('GITHUB_OUTPUT', str(tmp_path / 'output'))
+    monkeypatch.setenv('GITHUB_STEP_SUMMARY', str(tmp_path / 'summary'))
+    assert repo.publish() == 0 and (tmp_path / 'output').read_text() == output
+    assert (tmp_path / 'summary').read_text().endswith('untagged-1\n' if names == '[]' else '') and len(repo.log('releases.jsonl')) == 1
+
+
+@pytest.mark.parametrize('was', ['[tool.other]\nversion = "1.0.0"\n', '[project]\nversion = "1.0"\n', '[project\n'])
+def test_a_pull_request_can_mend_a_version_that_cannot_be_read(repo, capsys, was):
+    repo.commit('before', **{'lib/pyproject.toml': was})
+    repo.push('main')
+    assert repo.check() == 1 and 'FAILED: lib/pyproject.toml: ' in capsys.readouterr().out
+    repo.change(lib('1.1.0'))
+    assert repo.check() == 0 and '1.1.0: due when this merges' in capsys.readouterr().out
+
+
+def test_the_whole_repository_as_one_line(repo, capsys, monkeypatch):
+    names, real = [], rel.assets
+    monkeypatch.setattr(rel, 'assets', lambda *a: [f.endswith('.gz') and names.extend(tarfile.open(f).getnames()) or f for f in real(*a)])
+    repo.commit('one line', **{'.github/release-lines.toml': ONE.replace('"src/", "package.json", "CHANGES.md"', '"./"').replace('prepare', 'archive = "."\nprepare'), **tool('1.0.0')})
+    repo.push('main')
+    assert repo.check() == 0 and '1.0.0: there is no tag v1.0.0 yet' in capsys.readouterr().out
+    assert repo.publish() == 0 and {'tool-1.0.0/README.md', 'tool-1.0.0/src/version.h'} <= set(names)
+    repo.sh('git', 'fetch', '-q', '--tags')
+    assert repo.check() == 0 and '1.0.0: nothing to release' in capsys.readouterr().out
+    repo.change({'README.md': 'new'})
+    assert repo.check() == 1 and 'FAILED: README.md, ' in capsys.readouterr().out
+
+
 def test_the_order_of_versions():
     for order in ('1.0.0-alpha 1.0.0-alpha.1 1.0.0-alpha.beta 1.0.0-beta 1.0.0-beta.2 1.0.0-beta.11 1.0.0-rc.1 1.0.0 1.0.1-0 1.0.1',  # semver.org, rule 11
                   '1.0.0.dev1 1.0.0a1.dev1 1.0.0a1 1.0.0a2 1.0.0a12 1.0.0b1.dev2 1.0.0b1 1.0.0rc1 1.0.0 1.10.0a1 1.10.0'):  # the order that Python packages use
@@ -287,6 +333,9 @@ def test_a_pre_release(repo, capsys):
     assert repo.check() == 1 and 'it requires lib 1.1.0, which lib/pyproject.toml does not reach' in capsys.readouterr().out
     repo.change({'.github/release-lines.toml': SETTINGS.replace('lib 1.0.0', 'lib 1.1.0-rc.1')})
     assert repo.check() == 1 and 'it requires lib 1.1.0-rc.1: write 1.1.0rc1, as lib/pyproject.toml and the tag do' in capsys.readouterr().out
+    repo.sh('git', 'checkout', '-q', 'main')
+    repo.change({**lib('1.1.0-rc.1'), '.github/release-lines.toml': SETTINGS.replace('lib/notes/', 'lib/')})
+    assert repo.check() == 1 and '1.1.0-rc.1 is the same version as 1.1.0rc1' in capsys.readouterr().out
     repo.sh('git', 'checkout', '-q', 'main')
     changelog = '## 1.1.0-rc.2\n\nToo early.\n\n## 1.1.0rc1\n\nEarly.\n'
     repo.change({**lib('1.1.0'), 'lib/package.json': '"version": "1.1.0"', 'lib/CHANGELOG.md': changelog})
@@ -351,6 +400,9 @@ def test_hooks(repo, capsys):
     ('title = "The app"', 'titel = "The app"', 'title is missing'),
     ('title = "The app"', 'title = "The app"\ncolour = "red"', "unknown key 'colour'"),
     ('paths = ["app/"]', 'paths = "app/"', 'wrong kind'),
+    ('paths = ["app/"]', 'paths = ["/app/"]', "write '/app/' from the root"),
+    ('paths = ["app/"]', 'paths = ["."]', 'the root itself as "./"'),
+    ('guarded = ["plugins/"]', 'guarded = ["../"]', "write '../' from the root"),
     ('tag = "app"', 'tag = "App"', 'small letters'),
     ('tag = "app"', 'tag = "app/v2"', 'small letters'),
     ('tag = "app"', 'tag = "lib"', 'listed twice'),

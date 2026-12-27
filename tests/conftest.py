@@ -41,7 +41,7 @@ if args[0] == 'release':
         subprocess.run(['git', 'push', '-q', 'origin', made[-1]['target'] + ':refs/tags/' + made[-1]['tag']], check=True)
     with open(log, 'w') as f:
         f.writelines(json.dumps(r) + '\\n' for r in made)
-    sys.exit(0)
+    sys.exit('Patch: EOF' if args[1] == 'edit' and os.path.exists(os.path.join(home, 'answer-lost')) else 0)
 answers = json.load(open(os.path.join(home, 'answers.json')))
 path = next(a for a in args[1:] if a.startswith('repos/'))
 m = re.match(r'repos/\\{owner\\}/\\{repo\\}/releases/tags/(.*)', path)

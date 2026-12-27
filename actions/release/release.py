@@ -79,6 +79,14 @@ def typed(table, kinds, where):
             compiled(v, where)
 
 
+def from_root(places, where):
+    """Paths from the settings, as git writes them.  `./` becomes the empty path, which holds everything."""
+    for p in places:
+        if p in ('', '.', '..') or p.startswith(('/', '../')):
+            raise Failed('%s: write %r from the root of the repository, such as "src/", and the root itself as "./"' % (where, p))
+    return [p.removeprefix('./') for p in places]
+
+
 def compiled(pattern, where):
     """A pattern from the settings, which finds a version as its one group."""
     try:
@@ -98,6 +106,7 @@ def settings(path):
     except (OSError, tomllib.TOMLDecodeError) as e:
         raise Failed('%s: %s' % (path, e))
     typed(conf, TOP, path)
+    conf['guarded'] = from_root(conf.get('guarded', []), path)
     for h in conf.get('hooks', {}):
         if h not in HOOKS:
             raise Failed('%s: unknown hook %r' % (path, h))
@@ -108,6 +117,7 @@ def settings(path):
             if k not in ln:
                 raise Failed('%s: %s is missing' % (where, k))
         typed(ln, {**REQUIRED, **OPTIONAL}, where)
+        ln.update({k: from_root(ln[k], where) for k in ('paths', 'unversioned') if k in ln})
         if not TAG_RE.fullmatch(ln['tag']) or any(re.match(r'v\d', part) for part in ln['tag'].split('/')):
             raise Failed('%s: write the tag in small letters without spaces, such as "library" or "tools/cli", and keep versions out of it' % where)
         if ln['tag'] in lines:
@@ -225,10 +235,21 @@ def version(ln, rev=None):
             raise Failed('%s: nothing fits version_pattern' % path)
         text = m.group(1) or ''
     elif os.path.basename(path) == 'pyproject.toml':
-        text = tomllib.loads(text).get('project', {}).get('version')
+        try:
+            text = tomllib.loads(text).get('project', {}).get('version')
+        except tomllib.TOMLDecodeError as e:
+            raise Failed('%s: %s' % (path, e))
         if text is None:
             raise Failed('%s: no version under [project]' % path)
     return parse(text, path)
+
+
+def before(ln, rev):
+    """The line's version at an earlier commit; None if it was not there, or if today's settings do not fit yesterday's file."""
+    try:
+        return version(ln, rev)
+    except Failed:
+        return None
 
 
 def tag_commit(tag):
@@ -251,8 +272,8 @@ def changes(ln, v):
 
 
 def under(path, places):
-    """How closely a file fits a list of files and folders (a folder ends in /): the longest match, or -1."""
-    return max((len(p) for p in places if path == p or (p.endswith('/') and path.startswith(p))), default=-1)
+    """How closely a file fits a list of files and folders (a folder ends in /, and an empty path is the root): the longest match, or -1."""
+    return max((len(p) for p in places if p in (path, '') or (p.endswith('/') and path.startswith(p))), default=-1)
 
 
 def owner(path, lines):
@@ -264,7 +285,7 @@ def owner(path, lines):
 def examine(ln, lines, made, done, releasing):
     """Check a line as it is checked out; the notes that its release carries.
 
-    made: tags of this run.  done: set-up commands already run.  releasing: what it requires must be released too."""
+    made: tags that are there, or come first in this run.  done: set-up commands already run.  releasing: what it requires must be released too."""
     v = version(ln)
     changes(ln, v)
     places = [(p['file'], p['pattern']) for p in ln.get('same_version', [])]
@@ -311,14 +332,14 @@ def assets(ln, v, stage):
             shutil.copyfile(f, to)
             out.append(to)
     if ln.get('archive'):
-        folder = ln['archive'].rstrip('/')
+        folder = os.path.normpath(ln['archive'])
         files = [f for f in git('ls-files', '-z', '--', folder + '/').stdout.split('\0') if f]    # only what is in git
         if not files:
             raise Failed('the archive folder %s holds no file in git' % folder)
         to = os.path.join(stage, name + '.tar.gz')
         with tarfile.open(to, 'w:gz') as t:
             for f in files:
-                t.add(f, arcname=name + f[len(folder):], recursive=False)
+                t.add(f, arcname=os.path.join(name, os.path.relpath(f, folder)), recursive=False)
         out.append(to)
     if ln.get('package'):
         dist = os.path.join(stage, 'dist')
@@ -339,7 +360,7 @@ def check(conf, base):
         ln = owner(f, lines) if f else None
         if ln:
             touched.setdefault(ln['tag'], []).append(f)
-        elif f and under(f, conf.get('guarded', [])) >= 0 and os.path.exists(f) \
+        elif f and under(f, conf['guarded']) >= 0 and os.path.exists(f) \
                 and os.path.basename(f) not in conf.get('allowed', ['README.md']):
             stray.append(f)
     bad = 0
@@ -349,7 +370,7 @@ def check(conf, base):
     done = set()
     for ln in lines:
         try:
-            v, old, files = version(ln), version(ln, base), touched.get(ln['tag'], [])
+            v, old, files = version(ln), before(ln, base), touched.get(ln['tag'], [])
             if v is None:
                 if old is not None or files:
                     raise Failed('%s is missing' % ln['version'])
@@ -357,6 +378,8 @@ def check(conf, base):
                 continue
             if old is not None and v < old:
                 raise Failed('the version goes down, from %s to %s' % (written(old), written(v)))
+            if v == old and written(v) != written(old):
+                raise Failed('%s is the same version as %s: write it as before, or raise it' % (written(v), written(old)))
             raised = old is None or v > old
             if raised and tag_commit(release_tag(ln, v)):
                 raise Failed('%s is released already: raise the version again' % written(v))
@@ -364,7 +387,8 @@ def check(conf, base):
             if unreleased and not raised:
                 raise Failed('%s changed and the version is still %s: raise it' % (', '.join(unreleased[:3]), written(v)))
             notes = examine(ln, lines, set(), done, raised)
-            say(ln['tag'], '%s: %s' % (written(v), 'due when this merges' if raised else 'nothing to release'))
+            tag = release_tag(ln, v)
+            say(ln['tag'], '%s: %s' % (written(v), 'due when this merges' if raised else 'nothing to release' if tag_commit(tag) else 'there is no tag %s yet' % tag))
             for n in notes:
                 say('', '  ' + n)
         except Failed as e:
@@ -409,14 +433,7 @@ def trusts(conf, by, since):
         return lambda ln, v: '*' in names
     if since is None:
         return lambda ln, v: True
-
-    def raised(ln, v):                          # what somebody else raised is not theirs
-        try:
-            old = version(ln, since)
-        except (Failed, ValueError):            # today's settings need not fit yesterday's file
-            old = None
-        return old is not None and v > old
-    return raised
+    return lambda ln, v: (before(ln, since) or v) < v           # what somebody else raised is not theirs
 
 
 def publish(conf, dry_run, by=(), since=None):
@@ -440,7 +457,7 @@ def publish(conf, dry_run, by=(), since=None):
                 continue
             needed = {release_tag(next(x for x in lines if x['tag'] == need), nv): (need, written(nv)) for need, nv in requires(ln)}
             held = {**drafted(), **waiting}             # what waits for a person, from earlier runs and from this one
-            first = ', '.join(want for want in needed if want in held)
+            first = ', '.join(want for want in needed if want in held and not release_exists(want))   # somebody may have published it by now
             after = first and ' (publish %s first)' % first
             if tag in held:
                 waiting[tag] = held[tag] + after
@@ -450,9 +467,9 @@ def publish(conf, dry_run, by=(), since=None):
                 raise Failed('the tag %s stands on an earlier commit and has no release: remove it, or raise the version'
                              % tag)
             for want, what in needed.items():           # one that failed in this run is not there either
-                if want not in released and want not in held and not tag_commit(want):
+                if want not in released and want not in held and not tag_commit(want) and not release_exists(want):
                     raise Failed('it requires %s %s, which is not released' % what)
-            notes = examine(ln, lines, {*released, *held}, done, True)
+            notes = examine(ln, lines, needed, done, True)
             at_once = not first and trusted(ln, v)
             with tempfile.TemporaryDirectory(prefix='release-') as stage:
                 files = assets(ln, v, stage)
@@ -468,8 +485,10 @@ def publish(conf, dry_run, by=(), since=None):
                         f.write(text)
                     try:
                         where = hosting.host().release(tag, head, title, notes_file, files, draft=not at_once, early=v.early)
-                    except hosting.Failed as e:
-                        raise Failed('the release was not made: %s' % e)
+                    except hosting.Failed as e:                 # perhaps it was made all the same, and only the answer got lost
+                        where = '' if at_once else drafts().get(tag, '')
+                        if not where and not (at_once and release_exists(tag)):
+                            raise Failed('the release was not made: %s' % e)
             if at_once:
                 released.append(tag)
             else:

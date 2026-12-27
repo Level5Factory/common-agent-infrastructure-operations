@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
-      group: release-publish
+      group: release-publish${{ inputs.dry-run && '-dry' || '' }} # a dry run must not push a waiting run out of the line
       cancel-in-progress: false
     permissions:
       contents: write
