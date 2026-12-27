@@ -57,7 +57,7 @@ PAGES = (  # what a code host shows behind orgs/acme/ and users/acme/, where no 
 APART = r'["\'\s,;&}]+'
 SETTING = r'(?:(?:export|const|let|var|val|env|set|final)\s+|\$env:)?(?:[a-z\d]{1,20}[_.-]){0,3}'
 REPO, OWNER = r'(?:repo(?:sitor(?:y|ies))?s?(?:[_-]?name)?)', r'(?:(?:repo)?owner|org(?:ani[sz]ation)?|namespace|group)(?:[_-]?name)?'
-IS = r'["\']?\s*[:=]\s*(?:[|>]-?\s+|-\s+|\[\s*)?'
+IS = r'["\']?\s*[:=][^\S\n]*(?:\n[^\S\n]*(?=["\'[-]))?(?:[|>]-?\s+|-\s+|\[\s*)?'  # on the next line only a list or a string, because words there are a text
 FIELD = r'%s(?:--repo(?:sitory)?[\s=]+|%s(?:%s|name|project)%s)["\']?' % (APART, SETTING, REPO, IS)
 FIELD_BACK = r'%s(?:--(?:owner|org)[\s=]+|%s(?:%s|user)%s(?:\{[^{}]{0,200}["\']?login["\']?\s*:\s*)?)["\']?' % (APART, SETTING, OWNER, IS)
 
