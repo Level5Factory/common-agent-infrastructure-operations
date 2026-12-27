@@ -102,9 +102,11 @@ class Clone:
         return {path: about.split()[2] for about, path in zip(fields[::2], fields[1::2]) if about.startswith(':160000 160000 ')}
 
     def stale(self):
-        """The submodules that lack the commit recorded for them.  To commit them would take back what somebody else recorded."""
+        """The submodules that lack the commit recorded for them, or are at one that was recorded earlier.  To commit them would take
+        back what somebody else recorded."""
         return [path for path, commit in self.moved().items()
-                if self.git('-C', path, 'merge-base', '--is-ancestor', commit, 'HEAD', ok=None).returncode]
+                if self.git('-C', path, 'merge-base', '--is-ancestor', commit, 'HEAD', ok=None).returncode
+                or self.text('log', '-1', '--format=%H', '--find-object=' + self.text('-C', path, 'rev-parse', 'HEAD'), 'HEAD', '--', ':(top,literal)' + path)]
 
     def follow(self):
         """Take the submodules to the commits recorded now, because git leaves them where they were.  Returns why it did not work."""
@@ -139,7 +141,7 @@ class Clone:
 
     def merged(self, ours, theirs, since=None):
         """What a merge would give, without doing it: (the tree, the files in conflict).  `since` stands for the common commit."""
-        done = self.git('merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', *['--merge-base=%s' % since] * bool(since), ours, theirs, ok=(0, 1))
+        done = self.git('-c', 'merge.conflictStyle=merge', 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', *['--merge-base=%s' % since] * bool(since), ours, theirs, ok=(0, 1))
         tree, *files = filter(None, done.stdout.split('\0'))
         for side in (ours, theirs):  # git calls a file that is in the way of a folder NAME~SIDE
             files = [name.partition('~' + side.replace('/', '_'))[0] for name in files]
@@ -156,7 +158,7 @@ class Clone:
             if self.has(base, done):
                 base = found = done
             elif not self.has(done, base) and not self.has(by, base):
-                tree, conflicts = self.merged(base, done)
+                tree, conflicts = self.merged(base, done, self.since(base, done, self.landed(done, base)))  # which may have had a part of it before
                 if not conflicts:  # nobody sees this commit, so it needs no name of yours
                     base = found = self.text('-c', 'user.name=git mend', '-c', 'user.email=none', 'commit-tree', tree, '-p', base, '-p', done, '-m', 'what both have')
         return found
@@ -216,6 +218,16 @@ class Clone:
             previous = commit
         return done, by
 
+    def taken_back(self, done, base):
+        """The files in which `base` took back something of the work up to `done`: it would go in again without a conflict"""
+        tree, conflicts = self.merged(base, done)
+
+        def same(name):
+            ours, both = (self.git('cat-file', 'blob', '%s:%s' % (one, name), ok=(0, 128)).stdout for one in (base, tree))
+            both = re.sub(r'^<{7} [^\n]*\n(.*?)^={7}\n.*?^>{7} [^\n]*\n?', r'\1', both, flags=re.M | re.S)  # a conflict is no taking back
+            return ours.rstrip('\n') == both.rstrip('\n')  # git ends a side of a conflict with a new line
+        return {name for name in self.files(base, tree) if name not in conflicts or not same(name)}
+
     def take(self, other, since=None, replace=False):
         """Bring `other` into the branch, or name the files in conflict and change nothing.
 
@@ -255,7 +267,8 @@ def sync(clone, onto=None, text=None, start=None, push=True):
     clone.path = os.path.join(clone.path, clone.text('rev-parse', '--show-cdup'))
     old = clone.stale()
     if old:
-        raise Failed('submodule %s lacks the commit that is recorded for it, as after a plain pull. Run git submodule update on it, or git add it yourself' % plain(*old))
+        raise Failed('submodule %s lacks the commit that is recorded for it, or is at one that was recorded earlier, as after a plain pull. '
+                     'Run git submodule update on it, or git add it yourself' % plain(*old))
     here, changed, said = start or clone.branch(), clone.changes(), []
     if not here:
         raise Failed('no branch is checked out. --branch NAME makes one here')
@@ -286,13 +299,13 @@ def sync(clone, onto=None, text=None, start=None, push=True):
         clone.git('commit', '-q', '-m', text)
         said.append('committed %s' % count(len(changed), 'file'))
 
-    def bring(what, since):
+    def bring(what, since, replace=True):
         # commits that a branch on the remote has too, this one or one that it is built on, are never replaced by others
-        alone = bool(since) and clone.ahead('HEAD', since) == clone.ahead('HEAD', since, '--remotes=' + clone.remote)
+        alone = replace and bool(since) and clone.ahead('HEAD', since) == clone.ahead('HEAD', since, '--remotes=' + clone.remote)
         try:
             return clone.take(what, since, replace=alone)
         except Failed as e:  # a hook said no, or a file is in the way
-            raise Failed('; '.join([*said, 'not pushed: %s' % e])) from None
+            raise Failed('; '.join([*said, *filter(None, [clone.follow()]), 'not pushed: %s' % e])) from None
 
     def approach(what, *landed):
         """Files conflict.  Take in at least the commits there that hold work of both sides, because git merge starts from them: so it
@@ -301,7 +314,7 @@ def sync(clone, onto=None, text=None, start=None, push=True):
             both = [pair for pair in landed if pair[0] and (clone.has(pair[0], one) or clone.has(pair[1], one))]
             if not clone.has(one, 'HEAD') and not bring(one, clone.since('HEAD', one, *both)):
                 said.append('took in ' + clone.title(one))
-    conflicts, taken = [], clone.landed(there, main) if there and not clone.has(there, 'HEAD') else (there, None)
+    conflicts, back, taken = [], set(), clone.landed(there, main) if there and not clone.has(there, 'HEAD') else (there, None)
     if taken[0] != there:
         # each side may have work of the other through main, as after somebody else brought the branch up to date
         sides, other = ((clone.landed(clone.commit('HEAD'), main), there), (taken, 'HEAD')), '%s/%s' % (clone.remote, here)
@@ -314,14 +327,20 @@ def sync(clone, onto=None, text=None, start=None, push=True):
     if not clone.has(main, 'HEAD') and clone.text('merge-base', main, 'HEAD', ok=(0, 1)):  # else it has a history of its own
         (done, by), behind = clone.landed(clone.commit('HEAD'), main), clone.ahead(main, 'HEAD')
         both = [(done, by), taken if taken[1] and clone.has(there, 'HEAD') else (None, None)]
-        landed = clone.since('HEAD', main, *both)
-        conflicts = bring(main, landed or (None if there else clone.text('merge-base', main, 'HEAD')))
+        landed, before = clone.since('HEAD', main, *both), clone.commit('HEAD')
+        back = set().union(*(clone.taken_back(one, main) for one, way in both if one != way)) if landed else set()
+        conflicts = bring(main, landed or (None if there else clone.text('merge-base', main, 'HEAD')), replace=not back)
+        if not conflicts:
+            back &= clone.files(before, 'HEAD')  # you may have taken it back too
         if conflicts:
             approach(main, *both)
         elif landed and done != by:
-            said.append('%s has the work up to %s already, as %s' % (base, done[:7], clone.title(by)))
+            said.append('%s %s the work up to %s already, as %s' % (base, 'had' if back else 'has', done[:7], clone.title(by)))
         said.append('conflicts with %s in %s, so it is not brought up to date. Run git merge %s/%s' % (base, plain(*conflicts), clone.remote, base)
                     if conflicts else 'took in %s of %s' % (count(behind, 'commit'), base))
+        if back:
+            said.append('%s took back what it had of your work in %s. git log %s/%s -- FILE shows where, and git revert of that commit brings it again'
+                        % (base, plain(*back), clone.remote, base))
     left, own = clone.follow(), clone.ahead('HEAD', main)
     said += [left] * bool(left)
     if clone.has('HEAD', main):
@@ -334,7 +353,7 @@ def sync(clone, onto=None, text=None, start=None, push=True):
             raise Failed('; '.join([*said, 'not pushed: %s' % e])) from None
         said.append('pushed')
     line = '%s: %s' % (here, '; '.join(said + ['%s ahead of %s' % (count(own, 'commit'), base)] * bool(own)))
-    if conflicts or left:
+    if conflicts or left or back:
         raise Failed(line)
     return line
 
@@ -458,10 +477,11 @@ def main(argv=None):
             print(e, file=sys.stderr)
             return 1
     for folder in a.what or ['.']:
+        where = shlex.quote(folder) + ': ' if a.what else ''
         try:
-            print(sync(Clone(os.path.join(a.folder, folder), a.remote), a.onto, a.text, a.branch, not a.no_push))
+            print(where + sync(Clone(os.path.join(a.folder, folder), a.remote), a.onto, a.text, a.branch, not a.no_push))
         except Failed as e:
-            print('%s%s' % (shlex.quote(folder) + ': ' if a.what else '', e), file=sys.stderr)
+            print('%s%s' % (where, e), file=sys.stderr)
             status = 1
     return status
 

@@ -84,7 +84,7 @@ def test_a_part_was_squashed_after_main_was_taken_in(work, capsys, later):
     on_main(work, 'Fix (#1)', squash=work.second)
     on_main(work, a=later + '\n2\n3\n', b='b\n')
     status, said = sync(capsys)
-    assert status == 0 and 'main has the work up to %s already' % work.second[:7] in said
+    assert status == (later == '1') and 'main %s the work up to %s already' % ('had' if status else 'has', work.second[:7]) in said
     assert [(work.clone / name).read_text() for name in 'abc'] == [later + '\n2\n3\n', 'b\n', 'c\n']
 
 
@@ -92,6 +92,53 @@ def test_work_taken_back_after_the_merge_is_not_lost(work, capsys):
     on_main(work, 'Fix (#1)', squash='fix')
     work.sh('git', 'revert', '--no-edit', work.second, work.first)
     assert sync(capsys)[0] == 0 and len(log(work)) == 2 and (work.clone / 'a').read_text() == '1\n2\n3\n'
+
+
+def test_a_merge_that_holds_a_change_of_its_own(work, capsys):
+    """A rebase would leave it out"""
+    on_main(work, 'Fix (#1)', squash='fix')
+    on_main(work, a='uno\n2\n3\n')
+    work.sh('git', 'checkout', '-qb', 'side')
+    work.commit('side', c='c\n')
+    work.sh('git', 'checkout', '-q', 'fix')
+    work.commit('third', d='d\n')
+    work.sh('git', 'merge', '-q', '--no-commit', 'side')
+    work.commit('merge', e='only here\n')
+    assert sync(capsys)[0] == 0 and (work.clone / 'e').exists() and (work.clone / 'a').read_text() == 'uno\n2\n3\n'
+
+
+def test_a_part_that_main_took_back_and_brought_again(work, capsys):
+    """Main took the first part back before the branch took main in, and brings it again with the next one"""
+    on_main(work, 'Fix (#1)', squash='fix')
+    on_main(work, a='1\n2\n3\n')
+    work.commit('third', c='c\n')
+    assert 'main took back' in sync(capsys)[1]
+    on_main(work, a='ONE\n2\n3\n', c='c\n')
+    assert sync(capsys)[0] == 0 and (work.clone / 'a').read_text() == 'ONE\n2\n3\n'
+
+
+@pytest.mark.parametrize('again', [False, True])
+def test_main_took_the_work_back(work, capsys, again):
+    """The commits stay on the branch, and it says so, because a merge leaves this work out"""
+    work.commit('first of b', b='b\n' + '\n' * 9 + 'mine\n', c='c\n')
+    work.push('fix')
+    by = on_main(work, 'Fix (#1)', squash='fix')
+    if again:  # the end of b is another one now, and its start is as before the work.  Of a, nothing was taken back
+        on_main(work, b='b\n' + '\n' * 9 + 'theirs\n', a='uno\n2\n3\n')
+        work.commit('repair', d='d\n')
+        assert sync(capsys)[0] == 0 and (work.clone / 'c').exists()
+        return
+    work.sh('git', 'checkout', '-q', 'main')
+    work.sh('git', 'revert', '--no-edit', by)
+    work.push('main')
+    work.sh('git', 'checkout', '-q', 'fix')
+    work.commit('repair', d='d\n')
+    status, said = sync(capsys)
+    assert status == 1 and 'main had the work up to ' in said and 'main took back what it had of your work in a, b, c. git log origin/main -- FILE ' in said
+    assert log(work, 'origin/main..origin/fix')[1:] == ['repair', 'first of b', 'second', 'first'] and not (work.clone / 'c').exists()
+    work.sh('git', 'revert', '--no-edit', 'origin/main')  # as it says
+    assert (work.clone / 'c').exists() and (work.clone / 'a').read_text() == 'ONE\n2\n3\n'
+    assert sync(capsys)[0] == 0
 
 
 def test_all_of_it_was_merged(work, capsys):
@@ -136,7 +183,7 @@ def test_a_merge_by_hand_shows_the_real_conflicts_only(work, capsys, tmp_path, l
     on_main(work, a=later + '\n2\n3\n', **({'c': 'main\n'} if other == 'main' else {}))
     if other == 'fix':
         work.commit('third', c='fix\n')
-        assert sync(capsys)[0] == 0
+        assert sync(capsys)[0] == (later == '1')
         work.clone = tmp_path / 'two'
     work.commit('mine', c='mine\n')
     status, said = sync(capsys, '-C', str(work.clone))
@@ -167,13 +214,14 @@ def test_two_who_work_on_one_branch_after_a_squash(work, capsys, tmp_path, later
     on_main(work, 'Fix (#1)', squash='fix')
     on_main(work, a=later + '\n2\n3\n')
     work.commit('third', c='c\n')
-    assert sync(capsys)[0] == 0 and log(work, 'origin/main..origin/fix') == ['third']  # the old commits are gone there
+    old = ['second', 'first'] if later == '1' else []  # the old commits are gone there, unless main took the work back
+    assert sync(capsys)[0] == bool(old) and log(work, 'origin/main..origin/fix')[bool(old):] == ['third', *old]
     work.clone = tmp_path / 'two'
     if more:
         work.commit('fourth', d='d\n')
     status, said = sync(capsys, '-C', str(work.clone))
     assert status == 0 and 'took in what origin/fix had' in said
-    assert (work.clone / 'a').read_text() == later + '\n2\n3\n' and log(work) == ['fourth'] * more + ['third']
+    assert (work.clone / 'a').read_text() == later + '\n2\n3\n' and [one for one in log(work) if 'erge' not in one] == ['fourth'] * more + ['third', *old]
 
 
 @pytest.mark.parametrize('later', ['uno', '1'])
@@ -190,7 +238,7 @@ def test_work_of_both_sides_was_squashed(work, capsys, tmp_path, later):
     work.commit('more', e='e\n')
     work.push('fix')
     work.clone = tmp_path / 'two'
-    assert sync(capsys, '-C', str(work.clone))[0] == 0
+    assert sync(capsys, '-C', str(work.clone))[0] == (later == '1')
     assert [(work.clone / name).read_text() for name in 'acde'] == [later + '\n2\n3\n', later, later, 'e\n']
 
 
@@ -208,7 +256,7 @@ def test_a_new_branch_and_several_clones_at_once(work, capsys, tmp_path):
     (work.clone / 'server.PEM').unlink()
     (work.clone / '.env').rename(work.clone / '.env.example')
     status, said = sync(capsys, '-C', str(tmp_path), '-m', 'New', 'clone', 'two', 'none')
-    assert status == 1 and said.count('ahead of main') == 2 and 'none: ' in said
+    assert status == 1 and [line.split(':')[0] for line in sorted(said.splitlines()) if 'ahead of main' in line] == ['clone', 'two'] and 'none: ' in said
     assert 'new' in work.remote_branches() and log(work) == ['New']  # on top of main, with no merge
 
 
@@ -273,9 +321,16 @@ def test_a_submodule_goes_along(work, capsys):
     work.sh('git', 'add', 'lib')  # as the message says, if it is meant
     assert sync(capsys, '-m', 'f')[0] == 0 and recorded_and_checked_out() == (seen[0], seen[0])
     work.sh('git', 'config', 'submodule.lib.update', 'none')
+    work.sh('git', 'checkout', '-q', seen[1], cwd=work.clone / 'lib')
+    work.commit('newer lib')
+    record(seen[0])  # back to an older one
+    assert 'submodule lib is not at the commit recorded for it: its settings keep it where it is' in sync(capsys)[1]
+    work.write('f', 'F\n')
+    assert ' or is at one that was recorded earlier, ' in sync(capsys, '-m', 'F')[1] and recorded_and_checked_out() == (seen[0], seen[1])
+    work.sh('git', 'checkout', '-q', '--', 'f')
     record(seen[2])
     work.sh('git', 'checkout', '-q', '-B', 'main', 'origin/main~1')
-    work.sh('git', 'checkout', '-q', seen[1], cwd=work.clone / 'lib')
+    work.sh('git', 'checkout', '-q', seen[0], cwd=work.clone / 'lib')
     assert sync(capsys)[1].endswith('raise lib; submodule lib is not at the commit recorded for it: its settings keep it where it is\n')
     work.sh('git', 'config', '--unset', 'submodule.lib.update')
     work.sh('git', 'submodule', '--quiet', 'update')

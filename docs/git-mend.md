@@ -14,11 +14,11 @@ To call it as `git mend` from anywhere, make a link to the file under the name `
 
 It brings the current branch up to date and pushes it. `-m TEXT` first commits every change, and `--branch NAME` first starts a branch. It takes several folders at once.
 
-- **After a squash or a rebase** main holds the work as new commits, and git no longer sees that it is the same. A plain merge then finds conflicts in work that is already in. `sync` finds the last commit whose work main has, and carries over only what came after it. That also helps a branch that was built on another one.
+- **After a squash or a rebase** main holds the work as new commits, and git no longer sees that it is the same. A plain merge then finds conflicts in work that is already in. `sync` finds the last commit whose work main has, and carries over only what came after it. That also helps a branch that was built on another one. If main took back a part of that work since, `sync` leaves the part out too, as git does after a merge. But it keeps your commits, names the files and says how to bring the part again.
 - **It tries before it acts.** If files conflict with main, it names them and doesn't touch them. What you committed is still pushed, so it is safe. If they conflict with what somebody else pushed to the same branch, nothing is pushed, and your commit is only here. In both cases a `git merge` by hand then shows the real conflicts only, because `sync` first takes in as much of the other side as already has work of yours.
-- **It never replaces a commit on the remote**, unless main has its work already. Commits that somebody else pushed to the branch are taken in. So after you changed commits yourself, with an amend or a rebase, push by hand with `--force-with-lease`.
+- **It never replaces a commit on the remote**, unless main has its work. Commits that somebody else pushed to the branch are taken in. So after you changed commits yourself, with an amend or a rebase, push by hand with `--force-with-lease`.
 - **New files that look like secrets**, such as `.env` or `*.pem`, stop it before the commit. So do conflicts that are not resolved yet, and a clone inside the clone.
-- **Submodules go along** to the commits that main records. Git alone leaves them behind, and the next commit then takes back what somebody else recorded. So one that lacks the recorded commit is not committed for you.
+- **Submodules go along** to the commits that main records. Git alone leaves them behind, and the next commit then takes back what somebody else recorded. So one that lacks the recorded commit, or is at one that was recorded earlier, is not committed for you.
 - On the main branch it only moves forward to what the remote has.
 
 It pushes to the branch of the same name on the remote, whatever upstream the branch has. `--no-push` leaves out the push. To go back, the branch's earlier commit is in `git reflog`.
