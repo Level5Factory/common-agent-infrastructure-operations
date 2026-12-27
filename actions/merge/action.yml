@@ -20,7 +20,7 @@ inputs:
     description: Files that only a person may merge a change to, one pattern on each line. `*` matches any text, `/` included. `default` stands for what runs checks, pins packages or tells agents how to work, and `none` for no file.
     default: default
   hold-label:
-    description: A pull request with this label is left alone.
+    description: A pull request with this label is left alone, or with one of several, one on each line.
     default: hold
   patience:
     description: How many seconds to wait for the other checks.
