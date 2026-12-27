@@ -1,0 +1,28 @@
+name: Request for a tool
+description: Something keeps costing time or tokens, goes wrong or is awkward, and a program could help
+title: "Tool request: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This page is public. Describe the problem in general words, and don't name your project or repository: the tool will be for everybody, so who asks doesn't matter. A private example belongs in a private repository, and [three checks](https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/going-public.md) come before anything is sent. Is there a request for the same problem already? Then add your case there. [When a tool is worth it](https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/recurring-issues.md)
+  - type: textarea
+    attributes:
+      label: What keeps happening?
+      description: The problem in general words, with an invented example if one helps
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How often, and in how many projects?
+      description: Counted if you can, otherwise your best guess
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What does it cost, or what goes wrong?
+      description: If you know. Tokens, minutes, review rounds, mistakes. A guess is fine
+  - type: textarea
+    attributes:
+      label: What could stop it?
+      description: If you have an idea. A setting, a change to a tool that exists, or a new tool

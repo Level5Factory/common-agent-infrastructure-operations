@@ -2,17 +2,23 @@ name: Merge
 description: Merge the pull request that this runs on into its base, once every check has passed.
 inputs:
   method:
-    description: "How to merge: `squash`, `merge` or `rebase`."
-    default: squash
+    description: "How to merge: `squash`, `merge` or `rebase`. Without this, the only way that the repository allows."
+    default: ""
   checks:
     description: "The check that covers each of `build`, `types`, `tests`, `lint`, `secrets` and `security`, as `kind: name`, one on each line, or `kind: status:name` for a commit status. Nothing merges until all six are named, and they must pass."
     default: ""
   max-lines:
-    description: How many lines a pull request may change, added and deleted ones together. A person merges a larger one.
-    default: "300"
+    description: How many lines a pull request may change, added and deleted ones together. A person merges a larger one. `0` for no limit.
+    default: "0"
+  reverts:
+    description: After how many reverts for the same issue a person decides about the next change for it. `0` for never.
+    default: "2"
+  revert-days:
+    description: For how many days a revert counts.
+    default: "90"
   by-hand:
-    description: More files that only a person may merge a change to, one pattern on each line. `*` matches any text, `/` included.
-    default: ""
+    description: Files that only a person may merge a change to, one pattern on each line. `*` matches any text, `/` included. `default` stands for what runs checks, pins packages or tells agents how to work, and `none` for no file.
+    default: default
   hold-label:
     description: A pull request with this label is left alone.
     default: hold
@@ -34,6 +40,8 @@ runs:
         MERGE_METHOD: ${{ inputs.method }}
         MERGE_CHECKS: ${{ inputs.checks }}
         MERGE_MAX_LINES: ${{ inputs.max-lines }}
+        MERGE_REVERTS: ${{ inputs.reverts }}
+        MERGE_REVERT_DAYS: ${{ inputs.revert-days }}
         MERGE_BY_HAND: ${{ inputs.by-hand }}
         MERGE_HOLD_LABEL: ${{ inputs.hold-label }}
         MERGE_PATIENCE: ${{ inputs.patience }}

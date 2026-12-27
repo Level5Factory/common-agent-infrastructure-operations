@@ -90,18 +90,25 @@ def test_an_address_that_does_not_answer_is_named(monkeypatch):
         fm.main([])
 
 
-@pytest.mark.parametrize('wrong', [None, 'check.py docs ended with 1', 'passes over a page'])
-def test_the_trial_writes_each_page_edits_one_and_then_checks_them(monkeypatch, wrong):
+@pytest.mark.parametrize('wrong', [None, 'check.py docs ended with 1', 'which statements rest on code', 'that it has just updated', 'a correction', 'only moved'])
+def test_the_trial_writes_two_pages_then_changes_them_and_checks_them(monkeypatch, wrong):
     asked, jobs = [], ['openwiki/quickstart.md', 'openwiki/parts/greeting.md']
+    due = ['Not due: %d of 3' % (wrong == 'only moved'), 'Not due: 0 of 3', 'Not due: %d of 3' % bool(wrong and 'just' in wrong), '- c%d: greet puts Hello before a name.\n  greet.py#L1-L2 (now L3-L4)\n' * 2 % (1, 2)]
 
     def run(command, input, cwd, **_):
         asked.append(command[2] if command[1].endswith('wiki.py') else ' '.join(command[1:])[-13:])
-        answer = '{"job": {"path": "/%s"}}' % jobs.pop() if asked[-1] == 'next' and jobs else '{}'
-        if asked.count('begin') == 2 and asked[-1] == 'begin' and wrong != 'passes over a page':
-            answer = '{"pageUpdateWindows": [{"pages": ["/openwiki/quickstart.md"]}]}'
-        assert asked[-1] != 'submit' or json.loads(input).get('claims') or asked.count('begin') == 2
-        if asked[-1] == 'check.py docs':
-            assert sorted(os.listdir(cwd + '/openwiki')) == ['parts', 'quickstart.md']
+        answer = '{}'
+        if asked[-1] == 'next' and jobs:
+            answer = json.dumps({'job': {'path': '/' + jobs.pop()}})
+        if asked[-1] == 'due':
+            answer = due.pop() + ('' if wrong and 'rest' in wrong else '+    return "Hello, " + name + "!"\n')
+        if asked[-1] == 'proof':
+            answer = '[greet.py#L1-L2]' * 3 + 'greet is loud.'
+        if asked[-1] == 'update':
+            answer = '{"status": "%s"}' % ('noop' if wrong == 'a correction' and asked.count('update') == 3 else 'complete')
+        if asked[-1] == 'update' and asked.count('update') == 1:
+            assert json.loads(input)['confirmed'] == ['c1'] and json.loads(input)['claims'][0]['id'] == 'c2'
+            assert sorted(os.listdir(cwd + '/openwiki/parts')) == ['farewell.md', 'greeting.md']
         return type('Done', (), {'returncode': int(asked[-1] == 'check.py docs' and wrong is not None), 'stdout': answer})
     monkeypatch.setattr(fm.subprocess, 'run', run)
     if not wrong:
@@ -109,5 +116,8 @@ def test_the_trial_writes_each_page_edits_one_and_then_checks_them(monkeypatch, 
     else:
         with pytest.raises(SystemExit, match=wrong):
             fm.main(['try'])
-    assert [a for a in asked if a in ('begin', 'plan', 'next', 'submit', 'finish', 'check.py docs')] == [
-        'begin', 'plan', 'next', 'submit', 'next', 'submit', 'next', 'finish', 'begin', 'plan', 'submit', 'finish', 'check.py docs'][:9 if wrong and 'page' in wrong else None]
+    steps = ['begin', 'plan', 'next', 'submit', 'next', 'submit', 'next', 'finish', 'due', 'update', 'due', 'proof',
+             'update', 'update', 'proof', 'due', 'update', 'due', 'update', 'check.py docs']
+    done = [a for a in asked if a in steps]
+    assert done == steps[:len(done)]
+    assert len(done) == {'which statements rest on code': 9, 'that it has just updated': 11, 'a correction': 14, 'only moved': 18}.get(wrong, 20)

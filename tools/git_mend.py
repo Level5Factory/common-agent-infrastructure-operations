@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """One call, and a line or two of answer, for git work that otherwise takes many calls or a script of its own.
 
-    git_mend.py trace NAME ...                  is this work in the main branch, and which commit brought it there?  A name
-                                                is a commit, a branch, or a pattern for branches such as 'fix/*'.
+    git_mend.py trace [NAME ...]                is this work in the main branch, and which commit brought it there?  A name
+                                                is a commit, a branch, a pattern such as 'fix/*', or anything that the
+                                                remote knows, such as pull/12/head.  With no name: the branches that
+                                                change the same files as you, and where they conflict
 
 Everywhere: -C FOLDER works in that folder, --onto BRANCH takes the place of the remote's main branch, and --remote NAME
 that of origin.
 
-Exit status: 0 all of it is in, 1 some is not or it did not work, 2 wrong usage.
+Exit status: 0 all is well, 1 there is something to read or it did not work, 2 wrong usage.
 Python 3.11 or later and git 2.40 or later.
 """
 import argparse
@@ -20,6 +22,15 @@ import sys
 
 class Failed(Exception):
     """Why it did not work, for the person to read."""
+
+
+def plain(*texts):
+    """A title or file names, without what would break the line or steer the terminal"""
+    return re.sub(r'[\x00-\x1f\x7f-\x9f]', lambda found: repr(found[0])[1:-1], ', '.join(sorted(texts)))
+
+
+def count(number, thing):
+    return '%d %s%s' % (number, thing, '' if number == 1 else 's')
 
 
 class Clone:
@@ -36,9 +47,13 @@ class Clone:
     def text(self, *args, ok=(0,), stdin=''):
         return self.git(*args, ok=ok, stdin=stdin).stdout.strip()
 
+    def names(self, command, *args):
+        """File names, whatever characters they have."""
+        return set(filter(None, self.git(command, '-z', *args).stdout.split('\0')))
+
     def files(self, old, new):
         """The files that differ, both names if one was renamed"""
-        return set(filter(None, self.git('diff-tree', '-r', '-z', '--name-only', old, new).stdout.split('\0')))
+        return self.names('diff-tree', '-r', '--name-only', old, new)
 
     def branches(self, prefix):
         """The commit of each branch under a prefix, the newest first"""
@@ -55,6 +70,13 @@ class Clone:
     def ahead(self, new, *old):
         return int(self.text('rev-list', '--count', new, '--not', *old))
 
+    def title(self, commit):
+        return plain(self.text('log', '-1', '--format=%h %s', commit))
+
+    def changes(self):
+        """The files that are not committed.  A submodule counts if its commit is another one."""
+        return {line[3:] for line in self.names('status', '--porcelain', '--no-renames', '--untracked-files=all', '--ignore-submodules=dirty')}
+
     def fetch(self, onto=None):
         """Fetch every branch: (the main branch's name, its reference here, the names of the branches that the remote has).  What
         the remote no longer has stays here, because it may be the last copy."""
@@ -66,6 +88,24 @@ class Clone:
         if base not in there:
             raise Failed('%s has no branch %s' % (self.remote, onto) if onto else '%s is empty, or names no main branch' % self.remote)
         return base, main, there
+
+    def merged(self, ours, theirs, since=None):
+        """What a merge would give, without doing it: (the tree, the files in conflict).  `since` stands for the common commit."""
+        done = self.git('merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', *['--merge-base=%s' % since] * bool(since), ours, theirs, ok=(0, 1))
+        tree, *files = filter(None, done.stdout.split('\0'))
+        for side in (ours, theirs):  # git calls a file that is in the way of a folder NAME~SIDE
+            files = [name.partition('~' + side.replace('/', '_'))[0] for name in files]
+        return tree, sorted(set(files)) if done.returncode else []
+
+    def conflicts(self, ours, theirs, *landed):
+        """The files in which a merge would conflict.  Work of one side that the other has through main is no conflict: `landed`
+        are the last commits of such work, and with each of them as the common commit it falls away."""
+        return set.intersection(*(set(self.merged(ours, theirs, since)[1]) for since in (None, *landed)))
+
+    def renamed(self, old, new):
+        """{new name: old name}"""
+        fields = self.git('diff-tree', '-r', '-z', '-M', '--diff-filter=R', '--name-status', old, new).stdout.split('\0')
+        return dict(zip(fields[2::3], fields[1::3]))
 
     def merges(self, since, pairs):
         """The tree that each merge of two commits would give, or None where files conflict.  `since` stands for the common commit
@@ -113,51 +153,104 @@ class Clone:
         return done, by
 
 
-def trace(clone, onto, names):
-    """A line for each name, and whether all of their work is in the main branch"""
+def trace(clone, onto=None, names=()):
+    """A line for each name, or for each branch that touches the same files; and whether all is well."""
     base, main, there = clone.fetch(onto)
     known = clone.branches('refs/remotes/%s/' % clone.remote)
-    known.pop(base)
-    gone = set(known) - there
-    for name, commit in clone.branches('refs/heads/').items():
-        if name not in known and name != base:
+    ours, here = clone.text('for-each-ref', '--format=%(refname:lstrip=2) %(upstream)%(upstream:track)', 'refs/heads'), clone.branches('refs/heads/')
+    gone = {*known, *re.findall(r'^(\S+) refs/remotes/%s/\1\[gone\]$' % re.escape(clone.remote), ours, re.M)} - there
+    left = gone - here.keys()  # only a copy of what the remote deleted.  A local branch may hold newer work, so it is just marked
+    for name, commit in here.items():
+        if name not in known:
             known[name] = commit
-        elif not clone.has(commit, known.get(name, main)):
+        elif not clone.has(commit, known[name]):
             known[name + ' here'] = commit  # it has work that was not pushed
-    lines, well = [], True
-    for name, commit in find(clone, names, known).items():
+    head, lines, well = clone.commit('HEAD'), [], True
+    edits = clone.changes() if clone.text('rev-parse', '--is-inside-work-tree') == 'true' else set()
+    fork = head and clone.text('merge-base', main, head, ok=(0, 1))
+    start, start_by = clone.landed(head, main) if fork else (None, None)
+    own = clone.files(fork, head) & clone.files(start or fork, head) if fork else set()
+    mine = edits | own
+    for name, commit in (find(clone, names, known) if names else {name: known[name] for name in known if mine and name not in left}).items():
+        fork, share = clone.text('merge-base', main, commit, ok=(0, 1)), head and clone.text('merge-base', head, commit, ok=(0, 1))
+        both = mine & clone.files(fork, commit) if fork else set()
+        both &= clone.files(share, commit) if share else both  # what we both have is no news
+        if not names and not both:
+            continue
         done, by = clone.landed(commit, main)
-        way = '' if by == done else ', as ' + clone.text('log', '-1', '--format=%h %s', by)
-        said, when = ['in ' + base + way], ''
-        if done != commit:
-            well, more, when = False, clone.ahead(commit, done or main, main), clone.text('log', '-1', '--format=(%cr)', commit)
-            said = ['%d commit%s not in %s' % (more, 's'[more == 1:], base)] + ['the work up to %s is%s' % ((done or '')[:7], way)] * bool(done)
-        said += ['no longer on ' + clone.remote] * (name in gone)
-        lines.append(' '.join([name + ':', '; '.join(said), *[when] * bool(when)]))
-    return lines, well
+        way, away = '' if by == done else ', as ' + clone.title(by), ['no longer on ' + clone.remote] * (name.removesuffix(' here') in gone)
+        if done == commit:
+            lines += ['%s: %s' % (name, '; '.join(['in %s%s' % (base, way), *away]))] * bool(names)
+            continue
+        both &= clone.files(done, commit) if done else both
+        if not names and not both:
+            continue
+        said = ['%s not in %s' % (count(clone.ahead(commit, done or main, main), 'commit'), base), *away]
+        if done:
+            said.append('the work up to %s is%s' % (done[:7], way))
+        whole = brought(clone, commit, main) if names else None
+        if whole:
+            said.append('a branch that holds it was merged as ' + clone.title(whole))
+        clash = clone.conflicts(head, commit, *(tip for tip, there, side in ((done, by, head), (start, start_by, commit)) if tip and clone.has(there, side))) if own and share else set()
+        if clash - (own & both):  # it renamed a file of mine, or main conflicts there with one of us
+            before, others = clone.renamed(share, commit), clone.conflicts(head, main, *[start] * bool(start))
+            others |= clone.conflicts(main, commit, *[done] * bool(done)) if fork else set()
+            called = {name: name if name in own else before.get(name, name) for name in clash}
+            clash = {called[name] for name in clash if called[name] in own & both or name not in others}
+        if clash:
+            said.append('conflicts with you in ' + plain(*clash))
+        if both - clash:
+            said.append('also changes ' + plain(*both - clash))
+        lines.append('%s: %s (%s)' % (name, '; '.join(said), clone.text('log', '-1', '--format=%cr', commit)))
+        well = False
+    return lines or ['no other branch changes the same files'], well
 
 
 def find(clone, names, known):
-    """The commit for each name."""
-    found = {}
+    """The commit for each name.  What is not here is fetched in one go."""
+    found, missing = {}, []
     for name in names:
         here = {match: commit for match, commit in known.items() if fnmatch.fnmatchcase(match.removesuffix(' here'), name)}
         if not here and clone.commit(name):
             here = {name: clone.commit(name)}
-        if not here:
-            raise Failed('neither this clone nor %s knows %s' % (clone.remote, name))
         found.update(here)
+        missing += [name] * (not here)
+    if missing:
+        there = clone.git('ls-remote', '--refs', clone.remote, *['refs/' + name for name in missing]).stdout.splitlines()
+        more = {ref.removeprefix('refs/'): commit for commit, ref in (line.split('\t') for line in there)}
+        more.update({name: name for name in missing if re.fullmatch('[0-9a-f]{40,}', name)})
+
+        def check():
+            unknown = [name for name in missing if not fnmatch.filter(more, name)]
+            if unknown:
+                raise Failed('neither this clone nor %s knows %s. A commit that is not here needs its full name' % (clone.remote, ', '.join(unknown)))
+
+        check()
+        clone.git('fetch', '-q', '--no-tags', '--no-recurse-submodules', '--stdin', clone.remote, stdin='\n'.join(more.values()))
+        more = {name: clone.commit(commit) for name, commit in more.items() if clone.commit(commit)}  # a tag may name something else
+        check()
+        found.update(more)
     return found
+
+
+def brought(clone, commit, main):
+    """The commit of the main branch that brought a branch with this commit.  Later commits there may have changed or taken back
+    what this one did, so that alone does not say that its work is in."""
+    for tip in dict.fromkeys(clone.text('for-each-ref', '--contains', commit, '--format=%(objectname)').split()):
+        done, by = clone.landed(clone.commit(tip), main) if tip != commit else (None, None)
+        if done != by and clone.has(commit, done):
+            return by
+    return None
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='git_mend.py', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('command', choices=['trace'])
-    ap.add_argument('what', nargs='+', help='see above')
+    ap.add_argument('what', nargs='*', help='see above')
     ap.add_argument('-C', dest='folder', default='.')
     ap.add_argument('--onto')
     ap.add_argument('--remote', default='origin')
-    a = ap.parse_args(argv)
+    a = ap.parse_intermixed_args(argv)  # names and options in any order, also with Python 3.11
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors='replace')  # a title may hold what this terminal cannot show
     os.environ.update(LC_ALL='C', GIT_TERMINAL_PROMPT='0')

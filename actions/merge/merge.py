@@ -4,11 +4,15 @@
     GITHUB_EVENT_PATH, GITHUB_REPOSITORY, GITHUB_RUN_ID   set by GitHub
     GH_TOKEN                                              writes contents and pull requests, reads checks, statuses and
                                                           workflow runs
-    MERGE_METHOD                                          squash, merge or rebase
+    MERGE_METHOD                                          squash, merge or rebase, or nothing for the only one that the
+                                                          repository allows
     MERGE_CHECKS                                          the check for each of KINDS, as `kind: name`, one on each line, or as
                                                           `kind: status:name` for a commit status
-    MERGE_MAX_LINES                                       how many lines may change, added and deleted ones together
-    MERGE_BY_HAND                                         more files that only a person merges, one pattern on each line
+    MERGE_MAX_LINES                                       how many lines may change, added and deleted ones together.  0: any number
+    MERGE_REVERTS, MERGE_REVERT_DAYS                      after how many reverts for one issue, in how many days, a person decides.
+                                                          0: never
+    MERGE_BY_HAND                                         files that only a person merges, one pattern on each line.  `default` stands
+                                                          for BY_HAND, and `none` for no file
     MERGE_HOLD_LABEL                                      a label that keeps a pull request open
     MERGE_PATIENCE                                        how many seconds to wait for the other checks
     MERGE_ONLY_WAIT                                       `true` to merge nothing, and to fail unless every check has passed and
@@ -23,17 +27,21 @@ import fnmatch
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 import urllib.parse
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', 'hosts'))
+import hosting  # noqa: E402
+from hosting import Failed as Leave  # noqa: E402 - a reason to leave the pull request open. No answer from the host is one too
+from hosting import Missing, ask, every  # noqa: E402
+
 GOOD = ('success', 'neutral', 'skipped')
 METHODS = ('squash', 'merge', 'rebase')
 KINDS = ('build', 'types', 'tests', 'lint', 'secrets', 'security')
-REVERTS, DAYS = 2, 90
-# Always for a person, at any depth: what runs the checks, what pins the dependencies, what tells agents how to work,
-# and the settings of tests, linters and scanners
+# Usually for a person, at any depth: what runs the checks, what pins the dependencies, what tells agents how to work,
+# and the settings of tests, linters and scanners.  prompteng.toml sets up prompts for agents, and cognition.toml names the
+# commands that prove an agent's work
 BY_HAND = """
     .github/workflows/* .github/actions/* .github/dependabot.y*ml CODEOWNERS .gitlab-ci.yml .circleci/* .buildkite/*
     .travis.yml azure-pipelines*.yml Jenkinsfile
@@ -41,38 +49,23 @@ BY_HAND = """
     Package.resolved *requirements*.txt
     AGENTS.md AGENTS.override.md CLAUDE.md CLAUDE.local.md GEMINI.md REVIEW.md SKILL.md .mcp.json .cursorrules
     .claude/* .agents/* .codex/* .cursor/* .gemini/* .github/copilot-instructions.md .github/instructions/*
-    .github/agents/* .github/prompts/*
-    pytest.ini .pytest.ini pytest.toml .pytest.toml tox.ini setup.cfg
+    .github/agents/* .github/prompts/* .github/land.toml prompteng.toml prompts/*.md
+    pytest.ini .pytest.ini pytest.toml .pytest.toml tox.ini setup.cfg cognition.toml
     ruff.toml .ruff.toml mypy.ini .mypy.ini .bandit .gitleaks.toml .gitleaksignore zizmor.y*ml .github/actionlint.y*ml
 """.split()
 
 
-class Leave(Exception):
-    """A reason to leave the pull request open."""
+class ForAPerson(Leave):
+    """A reason that a person can overrule."""
 
 
-class Missing(Leave):
-    """GitHub says that there is no such thing."""
+class Refused(Leave):
+    """The host did not merge it, although all that is asked for here is there."""
 
 
-def github(path, *more):
-    done = subprocess.run(['gh', 'api', *more, path], capture_output=True, text=True)
-    if done.returncode:
-        kind = Missing if re.search(r'HTTP (404|410|422)', done.stderr) else Leave
-        raise kind('GitHub did not answer, or refused: %s' % ' '.join(done.stderr.split())[:300])
-    return json.loads(done.stdout)
-
-
-def every(path, key=None):
-    """All items of a list that GitHub gives in pages of 100."""
-    found, page = [], 1
-    while True:
-        got = github('%s%sper_page=100&page=%d' % (path, '&' if '?' in path else '?', page))
-        got = got[key] if key else got
-        found += got
-        if len(got) < 100:
-            return found
-        page += 1
+def patterns(given):
+    """The patterns of a setting, with BY_HAND in place of `default`, and nothing in place of `none`."""
+    return [p for one in given for p in {'default': BY_HAND, 'none': []}.get(one.lower(), [one])]
 
 
 def for_a_person(name, patterns):
@@ -81,9 +74,14 @@ def for_a_person(name, patterns):
     return any(fnmatch.fnmatchcase('/'.join(parts[i:]), pattern.lower()) for i in range(len(parts)) for pattern in patterns)
 
 
+def held(files, patterns):
+    """The names in a change that these patterns match, those from before a move too."""
+    return {name for f in files for name in (f['filename'], f.get('previous_filename')) if name and for_a_person(name, patterns)}
+
+
 def in_the_way(repo, number, commit, base, hold):
     """Raise Leave if the pull request can go no further as it is, not even to a person, and return it otherwise."""
-    pull = github('repos/%s/pulls/%d' % (repo, number))
+    pull = ask('repos/%s/pulls/%d' % (repo, number))
     if pull['state'] != 'open' or pull['draft']:
         raise Leave('It is %s.' % ('a draft' if pull['state'] == 'open' else 'already closed'))
     if pull['head']['sha'] != commit:
@@ -106,21 +104,26 @@ def in_the_way(repo, number, commit, base, hold):
 
 
 def objections(repo, number, commit, base, max_lines, by_hand, hold):
-    """Raise Leave if the pull request should stay open whatever its checks say, and return it otherwise."""
+    """Raise Leave, with every reason, if the pull request should stay open whatever its checks say, and return it otherwise."""
     pull = in_the_way(repo, number, commit, base, hold)
+    why = []
     if pull['additions'] + pull['deletions'] > max_lines:
-        raise Leave('It changes %d lines, and more than %d are for a person.' % (pull['additions'] + pull['deletions'], max_lines))
-    for f in every('repos/%s/pulls/%d/files' % (repo, number)):
-        for name in filter(None, (f['filename'], f.get('previous_filename'))):
-            if for_a_person(name, BY_HAND + by_hand):
-                raise Leave('It changes %s, so a person merges it.' % name)
+        why.append('It changes %d lines, and more than %d are for a person.' % (pull['additions'] + pull['deletions'], max_lines))
+    files = every('repos/%s/pulls/%d/files' % (repo, number))
+    if by_hand and len(files) >= 3000:
+        why.append('It changes so many files that not all are listed, so a person merges it.')
+    names = held(files, by_hand)
+    if names:
+        why.append('It changes %s, so a person merges it.' % ', '.join(sorted(names)))
+    if why:
+        raise ForAPerson(' '.join(why))
     return pull
 
 
 def mentions(repo, text):
     """The issues and pull requests that a text names, as `owner/name#number`."""
     found = re.findall(r'(?:([\w.-]+/[\w.-]+))?(?<!&)#(\d+)\b', text)
-    found += re.findall(r'github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/(\d+)\b', text)
+    found += re.findall(hosting.host().LINK, text)
     return {'%s#%s' % (where.lower() or repo.lower(), number) for where, number in found}
 
 
@@ -130,14 +133,14 @@ def words(item):
 
 def lookup(path):
     try:
-        return github(path)
+        return ask(path)
     except Missing:
         return []
 
 
-def reverted(repo, branch):
+def reverted(repo, branch, days):
     """For each change that was taken back on the branch lately, the issues and pull requests that it had to do with."""
-    since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=DAYS)
+    since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
     for c in every('repos/%s/commits?sha=%s&since=%s' % (repo, urllib.parse.quote(branch, safe=''), since.strftime('%Y-%m-%dT00:00:00Z'))):
         message = c['commit']['message']
         nested = len(re.match(r'(revert ")*', message, re.I)[0]) // len('revert "')
@@ -150,14 +153,14 @@ def reverted(repo, branch):
         yield mentions(repo, '\n'.join([message, *map(words, about)]))
 
 
-def pause_after_reverts(repo, pull):
+def pause_after_reverts(repo, pull, most, days):
     """Raise Leave if changes for the same issue were taken back too often.  Without an issue, any revert may be of the same thing."""
     own = mentions(repo, words(pull))
-    taken_back = [names for names in reverted(repo, pull['base']['ref']) if not own or own & names]
-    if len(taken_back) >= REVERTS:
+    taken_back = [names for names in reverted(repo, pull['base']['ref'], days) if not own or own & names]
+    if len(taken_back) >= most:
         same = ', '.join(sorted(own & set().union(*taken_back)))
-        raise Leave('%d changes %s were reverted in the last %d days, so a person merges it.' % (
-            len(taken_back), 'to do with ' + same if own else '(it names no issue, so all count)', DAYS))
+        raise ForAPerson('%d changes %s were reverted in the last %d days, so a person merges it.' % (
+            len(taken_back), 'to do with ' + same if own else '(it names no issue, so all count)', days))
 
 
 def named(lines):
@@ -185,7 +188,7 @@ def waiting_for(repo, commit, workflow, needed):
     for a fork that has the same commit do not count either: a stranger can start those.
 
     A commit status is called `status:` and its name here, so that it cannot stand in for a check: a check comes from an app,
-    and a status from anybody who can push."""
+    and a status from anybody who can push.  `*` needs any of the two that has really passed."""
     runs = {r['id']: r for r in every('repos/%s/actions/runs?head_sha=%s' % (repo, commit), 'workflow_runs')}
     ignored = {i for i, r in runs.items() if r['workflow_id'] == workflow or (r['head_repository'] or {}).get('full_name') != repo}
     latest = {}
@@ -200,7 +203,9 @@ def waiting_for(repo, commit, workflow, needed):
     state = [(c['name'], result(c)) for c in latest.values()]
     state = [(name, 'not run' if name in needed and s in ('neutral', 'skipped') else s) for name, s in state]
     state += [('status:' + s['context'], s['state']) for s in every('repos/%s/commits/%s/status' % (repo, commit), 'statuses')]
-    state += [(name, 'pending') for name in needed - {name for name, _ in state}]
+    state += [(name, 'pending') for name in needed - {'*'} - {name for name, _ in state}]
+    if '*' in needed and not {'success', 'pending'} & {s for _, s in state}:
+        state.append(('any check that passes', 'pending'))
     # A run as a whole shows that a job waits for another one before it starts, or that the workflow could not start
     last = {r['workflow_id']: i for i, r in sorted(runs.items()) if i not in ignored}
     state += [(r['name'] or r['path'], result(r)) for i, r in runs.items()
@@ -214,26 +219,53 @@ def waiting_for(repo, commit, workflow, needed):
 def wait(repo, commit, run, needed, look, patience, pause=time.sleep):
     """The pull request as `look` finds it, once every check has passed.  Raise Leave if `look` does, or if one fails."""
     waited, step = 0, 5
-    workflow = github('repos/%s/actions/runs/%s' % (repo, run))['workflow_id']
+    workflow = run and ask('repos/%s/actions/runs/%s' % (repo, run))['workflow_id']  # None outside of a workflow
     while True:
         pull = look()
         waiting = waiting_for(repo, commit, workflow, needed)
         if pull['mergeable'] and not waiting:
             return pull
         if waited >= patience:
-            raise Leave('Still waiting for %s after %d seconds.' % (', '.join(waiting) or 'GitHub to work out if it can merge', waited))
+            raise Leave('Still waiting for %s after %d seconds.' % (', '.join(waiting) or 'the host to work out if it can merge', waited))
         step = min(step, patience - waited)
         pause(step)
         waited, step = waited + step, min(step * 2, 30)
 
 
-def merge(repo, number, commit, base, run, method, checks, max_lines, by_hand, hold, patience, pause=time.sleep):
-    needed = required(checks)
+def way(about, method):
+    """How to merge: `method`, or without it the only way that the repository allows."""
+    names = {'squash': 'allow_squash_merge', 'merge': 'allow_merge_commit', 'rebase': 'allow_rebase_merge'}
+    allowed = [m for m in METHODS if about.get(names[m])]
+    if not method and len(allowed) == 1:
+        return allowed[0]
+    if not method:
+        raise Leave('Set `method` to say how to merge: the repository allows %s.' % (', '.join(allowed) or 'ways that the host does not tell'))
     if method not in METHODS:
         raise Leave('The setting `method` is "%s", and it has to be one of %s.' % (method, ', '.join(METHODS)))
-    pull = wait(repo, commit, run, needed, lambda: objections(repo, number, commit, base, max_lines, by_hand, hold), patience, pause)
-    pause_after_reverts(repo, pull)
-    github('repos/%s/pulls/%d/merge' % (repo, number), '-X', 'PUT', '-f', 'sha=' + commit, '-f', 'merge_method=' + method)
+    return method
+
+
+def merge(repo, number, commit, base, run, method, checks, max_lines, by_hand, hold, reverts, days, patience, pause=time.sleep):
+    needed = required(checks)
+    method = way({} if method else ask('repos/' + repo), method)
+    pull = wait(repo, commit, run, needed, lambda: objections(repo, number, commit, base, max_lines, patterns(by_hand), hold), patience, pause)
+    if reverts:
+        pause_after_reverts(repo, pull, reverts, days)
+    try:
+        ask('repos/%s/pulls/%d/merge' % (repo, number), 'PUT', sha=commit, merge_method=method)
+    except Leave as e:
+        raise Refused('%s An agent\'s session can merge it with: land.py finish %d' % (e, number))
+
+
+def tell(repo, number):
+    """Say on the pull request which of the usual files did not wait for a person.  Whoever wrote the setting may not know."""
+    names = sorted(held(every('repos/%s/pulls/%d/files' % (repo, number)), BY_HAND))
+    if names:
+        ask('repos/%s/issues/%d/comments' % (repo, number), 'POST', body=(
+            'This merged without a person, although it changes %s%s. The setting `by-hand` names only files of your own, and it takes the place of the '
+            'usual ones: those that run checks, pin packages or tell agents how to work. To hold these again, put a line with `default` above yours. '
+            'If this is meant, put `none` there, and this note no longer comes.' % (
+                ', '.join('`%s`' % ' '.join(name.replace('`', "'").split()) for name in names[:3]), ' and %d more' % (len(names) - 3) if names[3:] else '')))
 
 
 def lines(name):
@@ -246,19 +278,30 @@ def main():
     repo, number, commit, base = os.environ['GITHUB_REPOSITORY'], pull['number'], pull['head']['sha'], pull['base']['ref']
     run, checks, hold = os.environ['GITHUB_RUN_ID'], lines('MERGE_CHECKS'), os.environ['MERGE_HOLD_LABEL']
     patience, only_wait = float(os.environ['MERGE_PATIENCE']), os.environ['MERGE_ONLY_WAIT'] == 'true'
-    done = True
+    by_hand, done = lines('MERGE_BY_HAND') or ['default'], True
+    unclear = not {'default', 'none'} & {one.lower() for one in by_hand}
+    if unclear:
+        print('::notice title=by-hand::Only the files that this setting names wait for a person, and not the usual ones. '
+              'Add a line with `default` to keep those, or one with `none` if this is meant.')
     try:
         if only_wait:
             wait(repo, commit, run, {name for _, name in named(checks)}, lambda: in_the_way(repo, number, commit, base, hold), patience)
             said = 'Every check has passed.'
         else:
-            merge(repo, number, commit, base, run, os.environ['MERGE_METHOD'], checks, int(os.environ['MERGE_MAX_LINES']),
-                  lines('MERGE_BY_HAND'), hold, patience)
+            merge(repo, number, commit, base, run, os.environ['MERGE_METHOD'], checks, int(os.environ['MERGE_MAX_LINES']) or float('inf'),
+                  by_hand, hold, int(os.environ['MERGE_REVERTS']), int(os.environ['MERGE_REVERT_DAYS']), patience)
             said = 'Merged.'
+            if unclear:
+                try:
+                    tell(repo, number)
+                except Leave as e:  # it is merged all the same
+                    print('The note on that could not be posted. %s' % e)
     except Leave as e:
-        done, title = False, 'Not reviewed' if only_wait else 'Left open'
-        said = '%s. %s' % (title, e)
-        print('::%s title=%s::%s' % ('error' if only_wait else 'notice', title, e))
+        # land.py goes by these titles: it merges what GitHub refused here, and asks a person about everything else
+        done, title = False, 'Not reviewed' if only_wait else 'Not merged' if isinstance(e, Refused) else 'Left open'
+        why = ' '.join(str(e).split())  # one line, because for GitHub each line is an entry of its own
+        said = '%s. %s' % (title, why)
+        print('::%s title=%s::%s' % ('error' if only_wait else 'notice', title, why.replace('%', '%25')))
     print(said)
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:

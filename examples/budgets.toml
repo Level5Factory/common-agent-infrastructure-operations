@@ -8,7 +8,8 @@ limit = 12.00                # dollars a month: what GitHub Free includes for al
 
 [[budget]]
 name = "Claude reviews"
-source = "claude-reviews"
+source = "reviews"
+vendor = "claude"            # leave this out to count all vendors together
 limit = 100.00               # dollars in each period: what you want to spend at most
 renews_on = 1                # the day of the month on which a new period begins
 

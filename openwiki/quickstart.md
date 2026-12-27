@@ -17,7 +17,7 @@ links:
     to: components-across-repositories
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T13:36:27.888Z
+    at: 2026-12-22T17:37:41.904Z
 sources:
   - id: openwiki-source-cd9ba4e69e55e460553a85cc
     resource: repo://.github/workflows/checks.yml
@@ -45,10 +45,10 @@ The [README](../README.md) lists the tools, and each one has a guide in `docs/` 
 ## Which page to read
 
 - **Changing anything:** [How a tool is built](concepts/how-a-tool-is-built.md). It has the habits that every script keeps and the tests expect.
-- **A pull request was not reviewed or did not merge:** [From a pull request to the merge](processes/review-and-merge.md).
+- **A pull request was not reviewed or did not merge, or Claude is to read the whole repository:** [From a pull request to the merge](processes/review-and-merge.md).
 - **A check fails, or the wiki has to be updated:** [Checks and documentation](components/checks-and-documentation.md).
-- **A branch was deleted or kept, or a release did not appear:** [Branches and releases](components/branches-and-releases.md).
-- **Pins, claims, the audit and the budget:** [Across repositories and agents](components/across-repositories.md).
+- **A branch was deleted or kept, a release did not appear, or you want to know whether some work is in the main branch:** [Branches and releases](components/branches-and-releases.md).
+- **Pins, shared files, the leak guard, claims, the audit and the budget:** [Across repositories and agents](components/across-repositories.md).
 
 ## Before you push
 

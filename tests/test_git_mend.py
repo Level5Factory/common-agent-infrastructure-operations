@@ -46,6 +46,37 @@ def test_what_became_of_work(work, capsys):
     assert ' knows z*' in trace(capsys, 'z*')[1]
 
 
+def test_rebased_commits_and_a_remote_of_another_name(work, capsys):
+    work.sh('git', 'remote', 'rename', 'origin', 'other')
+    work.sh('git', 'checkout', '-q', '--detach', 'main')
+    work.commit('before', b='B\n')
+    work.sh('git', 'cherry-pick', work.first, work.second)  # as a rebase merge does it
+    work.sh('git', 'push', '-q', 'other', 'HEAD:main')
+    first, second = work.sh('git', 'log', '-2', '--reverse', '--format=%h', 'HEAD').split()
+    assert trace(capsys, '--remote', 'other', work.first, 'fix') == (0, '%s: in main, as %s first\nfix: in main, as %s second\n' % (work.first, first, second))
+    assert trace(capsys, '--remote', 'other', 'ma*')[1] == 'main: in main\n'
+
+
+def test_names_that_only_the_remote_has(work, capsys):
+    by = on_main(work, b='B\n')
+    work.sh('git', 'tag', '-a', '-m', 'one', 'v1', by, cwd=work.remote)
+    work.sh('git', 'update-ref', 'refs/pull/7/head', by, cwd=work.remote)
+    assert trace(capsys, 'pull/*/head', 'tags/*') == (0, 'pull/7/head: in main\ntags/v1: in main\n') and not work.sh('git', 'tag')
+    far = work.sh('git', 'commit-tree', '-p', by, '-m', 'far', work.second + '^{tree}', cwd=work.remote)
+    work.sh('git', 'update-ref', 'refs/pull/8/head', far, cwd=work.remote)
+    assert far + ': 1 commit not in main; ' in trace(capsys, far)[1]
+    work.sh('git', 'clone', '-q', '--bare', str(work.remote), str(work.tmp / 'bare'))
+    assert trace(capsys, '-C', str(work.tmp / 'bare'), 'main') == (0, 'main: in main\n')
+    work.sh('git', 'checkout', '-q', '--orphan', 'new')
+    assert trace(capsys, 'main')[0] == 0
+    work.commit('new', a='new\n')
+    work.write('a', 'newer\n')
+    assert 'fix: 2 commits not in main; also changes a (' in trace(capsys, 'fix')[1]
+    work.sh('git', 'tag', 'file', by + ':b', cwd=work.remote)
+    assert trace(capsys, 'tags/*')[0] == 0 and 'knows tags/file' in trace(capsys, 'tags/file')[1]
+    assert 'knows z*, y.' in trace(capsys, 'z*', 'b' * 40, 'y')[1]
+
+
 def test_what_others_and_you_did_since(work, capsys):
     by = on_main(work, 'Fix (#1)', squash='fix')[:7]
     other = work.tmp / 'other'
@@ -79,6 +110,7 @@ def test_work_that_was_given_up_is_not_in_main(work, capsys):
         by = on_main(work, 'Keep (#2)', squash='fix')[:7]
         said = trace(capsys, 'HEAD', work.first)[1]
         assert 'HEAD: in main, as %s' % by in said
+    assert '%s: 1 commit not in main; a branch that holds it was merged as %s Keep (#2) (' % (work.first, by) in said
 
 
 def test_work_that_was_taken_back_after_it_was_merged(work, capsys):
@@ -102,3 +134,107 @@ def test_a_true_merge_and_a_branch_that_the_remote_deleted(work, capsys, tmp_pat
     assert trace(capsys, 'fix') == (0, 'fix: in main, as %s Merge fix; no longer on origin\n' % by)
     on_main(work, b='B\n')
     assert trace(capsys, work.second, work.first, 'HEAD') == (0, '{1}: in main, as {0} Merge fix\n{2}: in main, as {0} Merge fix\nHEAD: in main\n'.format(by, work.second, work.first))
+
+
+def test_who_else_changes_the_same_files(work, capsys):
+    work.sh('git', 'checkout', '-qb', 'mine', 'origin/main')
+    assert trace(capsys) == (0, 'no other branch changes the same files\n')
+    work.write('a', 'eins\n2\n3\n')  # not committed yet
+    assert 'fix: 2 commits not in main; also changes a (' in trace(capsys)[1]
+    work.commit('mine')
+    status, said = trace(capsys)
+    assert status == 1 and 'fix: 2 commits not in main; conflicts with you in a (' in said
+    on_main(work, b='B\n')
+    work.sh('git', 'checkout', '-q', '-B', 'fix', 'mine~1')
+    work.sh('git', 'mv', 'a', 'z')
+    work.commit('rename', b='bee\n')
+    work.push('+fix', 'mine')
+    work.sh('git', 'checkout', '-q', 'mine')
+    work.sh('git', 'merge', '-q', '--no-edit', 'origin/main')
+    status, said = trace(capsys)
+    assert 'fix: 1 commit not in main; ' in said and ' a (' in said and 'mine' not in said and ' b' not in said  # b is main's
+    assert 'conflicts' not in said
+    work.sh('git', 'checkout', '-q', 'fix')
+    work.commit('both', z='4\n2\n3\n')
+    work.push('fix', 'mine', 'fix:refs/heads/left')
+    work.sh('git', 'checkout', '-q', 'mine')
+    for said in (trace(capsys)[1], trace(capsys, 'fix')[1]):
+        assert 'fix: 2 commits not in main; conflicts with you in a (' in said  # by the name that I know
+    work.sh('git', 'branch', '-q', '-u', 'origin/fix', 'fix')
+    work.sh('git', 'branch', '-q', '-D', 'fix', 'left', cwd=work.remote)
+    work.sh('git', 'checkout', '-q', '-b', 'next', 'origin/fix')
+    work.commit('more', **{'n\nm': 'n\n'})
+    work.sh('git', 'checkout', '-q', 'mine')
+    work.commit('more', **{'n\nm': 'm\n'})
+    for tidy in ('show', 'prune'):
+        work.sh('git', 'remote', tidy, 'origin')
+        said = trace(capsys)[1]
+        assert 'fix: 2 commits not in main; no longer on origin; conflicts with you in a (' in said  # it may hold newer work
+        assert 'next: 3 commits not in main; conflicts with you in a, n\\nm (' in said and 'left: ' not in said
+
+
+def test_where_a_merge_would_conflict(work, capsys):
+    first = on_main(work, 'Fix (#1)', squash='fix')
+    work.commit('more', a='ONE\n2\nthree\n', b='bee\n', d='a file\n')
+    work.push('fix')
+    work.sh('git', 'checkout', '-qb', 'mine', 'origin/main')
+    work.commit('mine', a='uno\n2\n3\n')
+    said = trace(capsys)[1]
+    assert said.startswith('fix: 1 commit not in main; the work up to %s is, as %s Fix (#1); also changes a (' % (work.second[:7], first[:7]))
+    on_main(work, b='B\n')
+    work.sh('git', 'merge', '-q', '--no-edit', 'origin/main')
+    work.write('b', 'me\n')
+    assert 'Fix (#1); also changes a, b (' in trace(capsys)[1]  # b conflicts with main, and mine is not committed
+    work.commit('folder', **{'d/e': 'e\n'})
+    for said in (trace(capsys)[1], trace(capsys, 'fix')[1]):
+        assert 'Fix (#1); conflicts with you in b, d; also changes a (' in said
+    work.sh('git', 'checkout', '-q', '--orphan', 'new')
+    assert 'Fix (#1); also changes a, b (' in trace(capsys)[1] and 'fix: 1 commit not' in trace(capsys, 'fix')[1]
+
+
+def test_a_merge_after_a_part_has_landed(work, capsys):
+    on_main(work, 'Fix (#1)', squash='fix', c='c\n')
+    work.sh('git', 'checkout', '-qb', 'other', 'origin/main')
+    work.commit('other', a='uno\n2\n3\n', b='B\n')
+    work.push('other')
+    work.sh('git', 'checkout', '-q', 'fix')
+    work.commit('more', b='bee\n', c='C\n')
+    assert trace(capsys)[1].startswith('other: 1 commit not in main; conflicts with you in b (')  # my part of a is in main, c is main's
+    work.sh('git', 'push', '-q', 'origin', ':other')
+    work.sh('git', 'branch', '-q', '-D', 'other')
+    work.sh('git', 'merge', '-q', '--no-edit', '-X', 'ours', 'origin/main')
+    work.commit('X', a='X\n2\n3\n')
+    work.push('fix')
+    work.commit('Y', a='Y\n2\n3\n')
+    assert 'conflicts' not in trace(capsys, 'origin/fix')[1] and trace(capsys)[0] == 0  # it is a part of mine
+    work.push('fix')
+    work.sh('git', 'reset', '-q', '--hard', 'HEAD~1')
+    assert trace(capsys)[1].startswith('fix: 4 commits not in main; ')
+
+
+def test_what_both_have_is_not_a_change_of_the_other(work, capsys):
+    work.commit('theirs', c='c\n')
+    work.push('fix', 'fix:refs/heads/next')
+    work.sh('git', 'reset', '-q', '--hard', work.second)
+    work.commit('ours', b='B\n')
+    assert trace(capsys) == (0, 'no other branch changes the same files\n')  # `a` is in all three, by the same commits
+    work.sh('git', 'push', '-q', 'origin', 'fix:on-top')
+    work.sh('git', 'reset', '-q', '--hard', work.second)
+    assert trace(capsys)[0] == 0  # they went on from my last commit, in other files
+    work.sh('git', 'checkout', '-q', '--detach')
+    work.commit('again', a='two\n')
+    work.sh('git', 'push', '-q', 'origin', 'HEAD:on-top', '--force')
+    work.sh('git', 'checkout', '-q', 'fix')
+    assert trace(capsys)[1].startswith('on-top: 3 commits not in main; also changes a (')
+    work.sh('git', 'push', '-q', 'origin', ':on-top')
+    work.commit('ours', b='B\n')
+    work.write('c', 'C\n')
+    said = trace(capsys)[1]
+    assert said.count('3 commits not in main; also changes c (') == 2 and 'fix: ' in said and 'next: ' in said
+    (work.clone / 'c').unlink()
+    on_main(work, 'Fix (#1)', squash='fix')
+    work.sh('git', 'checkout', '-qb', 'last', 'origin/main')
+    work.commit('last', a='uno\n2\n3\n')
+    work.push('last')
+    work.sh('git', 'checkout', '-q', 'fix')
+    assert trace(capsys) == (0, 'no other branch changes the same files\n')  # my change of `a` is in main

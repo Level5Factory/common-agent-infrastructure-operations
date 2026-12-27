@@ -21,6 +21,8 @@ your-org/shared-internal    private   workflows and settings that only you may s
 
 A private repository can call both. A public one can call only `shared`, because GitHub [does not let it use a private workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations). `shared-internal` is set up in the same way, with a submodule and pins of its own. Its workflows may also call those in `shared` and add to them. `shared` never mentions what is in it.
 
+What cannot be called, such as a security policy or a part of the instructions for agents, can be [copied and kept equal](copies.md).
+
 ## Set it up
 
 1. Mount this repository in `shared` as a submodule. You run the commands and read the guides from it.
@@ -38,7 +40,7 @@ A private repository can call both. A public one can call only `shared`, because
    | `main-guard.yml` | [Main guard](main-guard.md) |
    | `pins.yml` | Nothing. It checks the layer itself |
 
-   For another tool, turn its workflow in [`examples/`](../examples) into one like these: `on: workflow_call`, and the permissions in the job.
+   For another tool, turn its workflow in [`examples/`](../examples) into one like these: `on: workflow_call`, and the permissions in the job. If your repositories can name files of their own for `by-hand` of [review and merge](review-and-merge.md), put `default` on a line above theirs, because what a repository names would take its place.
 
 3. Run `python3 common/tools/pins.py set common main`. It writes the commit in place of `COMMIT`, in every workflow.
 

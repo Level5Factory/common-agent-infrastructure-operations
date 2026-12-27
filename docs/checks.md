@@ -1,6 +1,6 @@
 # Checks
 
-One action that runs the six kinds of check that [review and merge](review-and-merge.md) asks for, and one for documentation. It looks at what is in the repository and runs what fits.
+One action that runs the six kinds of check that [review and merge](review-and-merge.md) asks for, one for documentation and one for shared files. It looks at what is in the repository and runs what fits.
 
 | Kind | What it does |
 | --- | --- |
@@ -11,6 +11,7 @@ One action that runs the six kinds of check that [review and merge](review-and-m
 | `secrets` | [gitleaks](https://github.com/gitleaks/gitleaks) on every commit up to this one, and on the files |
 | `security` | [bandit](https://bandit.readthedocs.io) on the Python files, [zizmor](https://docs.zizmor.sh) on the workflows and actions, from medium severity |
 | `docs` | The validators of [OKF](https://github.com/open-knowledge-format/open-knowledge-format) and [AI-XF](https://github.com/DavidROliverBA/ai-xf-format), on each folder that says it has that format: an `index.md` with `okf_version`, or a `manifest.ai-xf.yaml`. See [Documentation](documentation.md) |
+| `copies` | The copies that `copies.toml` names are as in their source. See [Shared files](copies.md) |
 
 A kind that finds none of its files passes and says so. So a repository that holds only text passes `types` today, and the check starts to count with the first line of code.
 
@@ -20,6 +21,8 @@ A kind that finds none of its files passes and says so. So a repository that hol
 2. In the workflow that merges, name the jobs under `checks`, as the [example](../examples/review-and-merge.yml) does.
 
 **In a private repository, run them all in one job.** GitHub bills [each job as at least a whole minute](https://docs.github.com/en/billing/reference/actions-runner-pricing), and most kinds take a few seconds. Take out `strategy` and `name`, and set `kind: all`. The log has a section for each kind, and its last line says which ones failed. The name of the job then covers all kinds in the workflow that merges. A repository that calls [your organization's layer](organization-layer.md) gives `one-job: true` instead. Jobs of their own show sooner what failed, and cost nothing in a public repository.
+
+In one job all kinds share one Python, one time limit and one machine. The code of a pull request runs there too, for `build` and `tests`, and could disturb the scans that follow. So keep separate jobs if people whom you don't know may open pull requests.
 
 If the repository has a job of its own for a kind, such as tests on several versions, take that kind out of the list and name your job instead.
 
@@ -31,7 +34,7 @@ If the repository has a job of its own for a kind, such as tests on several vers
 | `skip` | none | Files to leave out of every kind but `secrets`, one pattern on each line |
 | `install` | none | What `types` and `tests` need besides their own tool, as pip takes it, one on each line, such as `.[test]` |
 
-Each tool also reads its own settings from your repository. ruff uses its standard rules unless you select some. A change to those settings can switch a check off, so a person merges it. Add `pyproject.toml` to `by-hand` if it holds any.
+Each tool also reads its own settings from your repository. ruff uses its standard rules unless you select some. A change to those settings can switch a check off, so a person merges it. Add `pyproject.toml` to `by-hand`, below `default`, if it holds any.
 
 A workflow has to name every action and workflow of somebody else by commit. One that belongs to the same owner as your repository may be named by branch, so that your repositories can follow [your organization's layer](organization-layer.md). A `zizmor.yml` of your own replaces this rule.
 

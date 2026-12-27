@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What GitHub Actions and Claude's reviews used, where it went, and whether the pace fits a budget.  It needs no key.
+"""What GitHub Actions and the reviews used, where it went, and whether the pace fits a budget.  It needs no key.
 
     budget.py [<settings>]     .github/budgets.toml unless named (docs/budget.md)
 
@@ -26,11 +26,12 @@ UTC = datetime.timezone.utc
 TOP = {'warn_at': 80, 'budget': []}
 NEEDED = {'name': str, 'source': str}
 OPTIONAL = {'repositories': list, 'limit': (int, float)}
-SOURCES = {'github-actions': {'sample': int, 'prices': dict}, 'claude-reviews': {'renews_on': int, 'reviewer': str}}
+SOURCES = {'github-actions': {'sample': int, 'prices': dict}, 'reviews': {'renews_on': int, 'reviewer': str, 'vendor': str},
+           'claude-reviews': {'renews_on': int, 'reviewer': str}}  # the older name of the reviews by the vendor `claude`
 PRICES = [(r'ubuntu-slim', 0.002), (r'ubuntu-(latest|[\d.]+)', 0.006), (r'ubuntu-[\d.]+-arm', 0.005),  # dollars a minute, December 2026
           (r'windows-(latest|\d+)(-vs\d+)?(-arm)?', 0.010), (r'macos-(latest|\d+)(-intel)?', 0.062)]
 FREE = ('dynamic/pages/', 'dynamic/dependabot/')  # GitHub's own workflows that cost nothing
-USAGE = re.compile(r'^<!-- claude-usage: (\{.*\}) -->$', re.M)
+USAGE = re.compile(r'^<!-- (?:claude-)?usage: (\{.*\}) -->$', re.M)
 ROWS = 15  # in each table of details
 AT_ONCE = 5
 
@@ -192,10 +193,20 @@ def github_actions(budget, repositories, start):
     return used, ['Repository', 'Workflow', 'Event', 'Runs', 'Jobs', 'Minutes', 'Cost'], table, failed, notes
 
 
-def claude_reviews(budget, repositories, start):
-    """What the reviews say about themselves.  One that says nothing counts as the average of those that do: what a subscription paid is $0."""
-    reviewer = budget.get('reviewer', 'github-actions[bot]')
-    rows, silent = collections.defaultdict(collections.Counter), collections.Counter()
+def spent(line):
+    """What a review took, by its line for programs.  One that cannot be read says nothing."""
+    try:
+        took = {'vendor': 'claude', **json.loads(line)}  # older versions of the action knew only this one, and did not say
+        return took['vendor'], took['cost_usd'] is not None and ((took['model'], took['paid_by']), {
+            'reviews': 1, 'read': sum(n for k, n in took.items() if k.endswith('input_tokens')), 'written': 0 + took['output_tokens'], 'dollars': 0 + took['cost_usd']})
+    except (ValueError, KeyError, TypeError):
+        return None, None
+
+
+def reviews(budget, repositories, start):
+    """What the reviews say about themselves, those by one vendor if the budget names it.  One that says nothing counts as the average of those that do: what a subscription paid is $0."""
+    reviewer, vendor = budget.get('reviewer', 'github-actions[bot]'), 'claude' if budget['source'] == 'claude-reviews' else budget.get('vendor')
+    rows, silent, others = collections.defaultdict(collections.Counter), collections.Counter(), set()
 
     def look(repository, pull):
         for review in pages('repos/%s/pulls/%d/reviews' % (repository, pull['number'])):
@@ -203,10 +214,12 @@ def claude_reviews(budget, repositories, start):
             if (review['user'] or {}).get('login') != reviewer or not review.get('submitted_at') or when(review['submitted_at']) < start:
                 continue
             said = USAGE.findall(body)
-            took = json.loads(said[-1]) if said else {}
-            if took.get('cost_usd') is not None:
-                read = sum(n for k, n in took.items() if k.endswith('input_tokens'))
-                yield (took['model'], took['paid_by']), {'reviews': 1, 'read': read, 'written': took['output_tokens'], 'dollars': took['cost_usd']}
+            who, took = spent(said[-1]) if said else (None, None)
+            if who and vendor and who != vendor:
+                others.add(who)
+                continue
+            if took:
+                yield took
             elif said or body.startswith('**Review: '):
                 yield None, {'reviews': 1}
 
@@ -231,6 +244,8 @@ def claude_reviews(budget, repositories, start):
         used = used + used / known * silent.total() if known else None
         notes.append('Reviews that do not say what they took: %s. %s' % (', '.join('%s %d' % found for found in sorted(silent.items())),
                                                                          'They count as the average of the others.' if known else 'None does, so the cost is not known.'))
+    if others and not known:
+        notes.append('No review by the vendor `%s` says what it took. There are some by: %s. Is the name right?' % (vendor, ', '.join('`%s`' % who for who in sorted(others))))
     if any(payer != 'api' for _, _, payer in rows):
         notes.append('What a subscription paid is shown at the prices of the API, and does not count here.')
     table = [[repository, model, payer, *('{:,}'.format(row[k]) for k in ('reviews', 'read', 'written')), row['dollars']]
@@ -241,7 +256,7 @@ def claude_reviews(budget, repositories, start):
 def report(budget, warn_at, now):
     """The row for one budget, the lines with its details, and whether it needs a look."""
     start, end = period(now, budget.get('renews_on', 1))
-    read = {'github-actions': github_actions, 'claude-reviews': claude_reviews}[budget['source']]
+    read = {'github-actions': github_actions}.get(budget['source'], reviews)
     repositories = budget.get('repositories') or [r for r in [os.environ.get('GITHUB_REPOSITORY')] if r]
     try:
         if not repositories:

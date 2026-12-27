@@ -167,7 +167,7 @@ def test_a_tag_without_its_release(repo, capsys):
     repo.commit('later')
     repo.push('main')
     repo.answer('repos/{owner}/{repo}/releases/tags/lib%2Fv1.0.0', 'down')
-    assert repo.publish() == 1 and 'could not say' in capsys.readouterr().out
+    assert repo.publish() == 1 and 'Nothing says whether' in capsys.readouterr().out
 
 
 def test_an_old_tag_is_never_moved(repo, capsys):

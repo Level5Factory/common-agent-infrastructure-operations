@@ -25,8 +25,8 @@ def repo(box):
         return sha
 
     def run(*args, expect=0):
-        box.answer('repos/{owner}/{repo}/pulls?state=all&per_page=100', box.pulls)
-        box.answer('repos/{owner}/{repo}/branches?protected=true&per_page=100', [{'name': b} for b in box.protected])
+        box.answer('repos/{owner}/{repo}/pulls?state=all&per_page=100&page=1', box.pulls)
+        box.answer('repos/{owner}/{repo}/branches?protected=true&per_page=100&page=1', [{'name': b} for b in box.protected])
         assert bc.main(list(args)) == expect
         return box.remote_branches()
 
