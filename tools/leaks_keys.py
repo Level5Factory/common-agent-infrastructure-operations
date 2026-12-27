@@ -78,7 +78,8 @@ KEYS = {whose: [*map(re.compile, patterns)] for whose, (_, *patterns) in LOOKS.i
 FOR_SHOW = re.compile(  # words that say so, the short ones only where they hardly come up by chance, and keys that the guides of their services show
     r'(?i)example|placeholder|redacted|dummy|not-?a-?real|your[-_]|(?:^.{0,40}|(?<![a-z0-9]))(?:fake|xxxx)|(?:fake|xxxx)$|abcdefgh|1234567890|0123456789abcdef'
     r'|d0phbHJYVXRuRkVNSS9LN01ERU5H|SflKxwRJSMeKKF2QT4fwpMeJf36POk6|Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50u|4eC39HqLyjWDarjtT1z|16C7e42F292c6912E77|1B4a2e77838347a7E42')
-ADDRESS = re.compile(r'(?:://)?((?:\{\{[^{}]*\}\}|[^/:])*):(.*)')
+FILLED = re.compile(r'\{\{[^{}]*\}\}')  # a name that a template fills in, which may hold a colon
+ADDRESS = re.compile(r'(?:://)?([^/:]*):(.*)')
 SETTING = re.compile(r'://(?:[^@/?;]*@)?([\w.-]*|\[[\da-fA-F:.]+\]).*[?&;](?i:(?:ssl)?(?:password|passwd|pwd))=([^=]*)')
 DEFAULT = re.compile(r'\$\{[\w.]+(?::?[-=]|\|\|)["\']?(.*?)["\']?\}')
 HOST = re.compile(r'@(\[[\da-fA-F:.]+\]|[\w.-]*)')
@@ -95,8 +96,9 @@ def for_show(found):
     be, or if it is one of the usual ones on this computer.  What is too short for one counts as a word too."""
     if '://' not in found and '@tcp(' not in found:
         return bool(FOR_SHOW.search(found))
-    if '@' in found and (address := ADDRESS.fullmatch(found.replace('@tcp(', '@'))) and not SETTING.fullmatch(found):
-        name, rest = address.groups()
+    bare = found.replace('@tcp(', '@')
+    if '@' in found and (address := ADDRESS.fullmatch(FILLED.sub(lambda m: '-' * len(m[0]), bare))) and not SETTING.fullmatch(found):
+        name, rest = bare[slice(*address.span(1))], bare[address.start(2):]
         places = [(rest[:at.start()], at[1]) for at in HOST.finditer(rest)]  # each may be the end of the password
     else:  # ?user=ann&password=
         name, (host, word) = ''.join(re.findall(r'(?i)[?&;]user(?:name)?=([^&;]*)', found)[:1]), SETTING.fullmatch(found).groups()

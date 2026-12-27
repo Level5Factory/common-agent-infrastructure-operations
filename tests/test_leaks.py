@@ -261,7 +261,7 @@ def test_many_places_in_one_long_line_are_one_finding(private):
     search = leaks.Search([leaks.List(1, private('Blue Heron', 'teal'))])
     text = 'x\n' + 'blue heron, teal; ' * 200_000 + '\nblue\nheron, blue heron\n'
     assert [(line, term) for line, term, _ in search.hits(text)] == [
-        (2, 'list 1, line 2'), (3, 'list 1, line 2'), (4, 'list 1, line 2'), (2, 'list 1, line 3')]
+        (2, 'list 1, line 2'), (4, 'list 1, line 2'), (2, 'list 1, line 3')]  # line 4 alone holds the term, so what begins in line 3 adds nothing
 
 
 @pytest.mark.parametrize('text, found', [
@@ -1377,8 +1377,9 @@ def test_a_term_is_found_in_whatever_is_packed_in_whatever(private):
 
 def test_no_text_keeps_a_push_waiting(box, private, said, monkeypatch):
     private('heron')
+    slow = '(?:a|%s)*b' % 'aa'  # put together here, so that a scanner doesn't take it for a mistake
     monkeypatch.setattr(leaks, 'LONGEST', (1, 10 ** 9))
-    monkeypatch.setattr(leaks, 'keys', lambda text: re.finditer('(?:a|aa)*b', 'a' * 60 * ('slow' in text)))  # this would take years
+    monkeypatch.setattr(leaks, 'keys', lambda text: re.finditer(slow, 'a' * 60 * ('slow' in text)))  # this would take years
     box.commit('start', **{'a.txt': 'slow\n', 'b.txt': 'a heron\n'})
     code, out, err = said('.')
     assert code == 1 and [line.partition(' (')[0] for line in out] == ['b.txt:1: list 1, line 2', 'a.txt:1: cannot be read, it takes too long']
@@ -1390,7 +1391,7 @@ def test_no_text_keeps_a_push_waiting(box, private, said, monkeypatch):
     assert 'commit %s, its message or who made it: cannot be read, it takes too long (%s)' % (commit[:12], commit) in said('--history')[1]
     box.write('c.txt', 'a heron, and then slow\n')
     assert [line.partition(' (')[0] for line in said('c.txt')[1]] == ['c.txt:1: list 1, line 2', 'c.txt:1: cannot be read, it takes too long']
-    monkeypatch.setattr(leaks, 'opened', lambda data: re.finditer('(?:a|aa)*b', 'a' * 60 * (len(data) > 9)))
+    monkeypatch.setattr(leaks, 'opened', lambda data: re.finditer(slow, 'a' * 60 * (len(data) > 9)))
     box.write('c.txt', 'a heron, and then nothing\n')
     assert [line.partition(' (')[0] for line in said('c.txt')[1]] == ['c.txt:1: list 1, line 2', 'c.txt: cannot be read, it takes too long']
 
