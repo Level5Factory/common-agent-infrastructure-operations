@@ -45,6 +45,8 @@ What cannot be called, such as a security policy or a part of the instructions f
 
 3. Run `python3 common/tools/pins.py set common main`. It writes the commit in place of `COMMIT`, in every workflow.
 
+4. Copy [`.github/dependabot.yml`](../.github/dependabot.yml) too, with only `/` under `directories`. The workflows name other people's actions by commit, so they stay at one version until somebody raises it. Dependabot does that in one pull request each month. Its pull requests [get no secrets](https://docs.github.com/en/code-security/reference/supply-chain-security/troubleshoot-dependabot/dependabot-on-actions), so have them [reviewed in a session](land.md).
+
 The submodule alone is not enough. GitHub Actions downloads a repository without its submodules, so a workflow cannot reach an action through `common/`. The tool keeps both at the same commit.
 
 ## Use it in a repository

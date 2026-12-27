@@ -1,4 +1,5 @@
 """The parts that no other test runs: the actions, the workflows and the examples."""
+import fnmatch
 import glob
 import json
 import os
@@ -132,7 +133,7 @@ def test_the_scan_runs_when_the_guide_says_and_the_merge_waits_for_it():
     (['a.md'], '', 'actions'), (['a.md', 'src/b.py'], '', 'actions,python'), (['b.py'], 'ruby', 'actions,python,ruby')])
 def test_the_code_scanning_of_a_layer_finds_the_languages(tmp_path, files, more, languages):
     job = yaml.safe_load(read(ROOT + '/examples/organization-layer/code-scanning.yml'))['jobs']['scan']
-    assert job['permissions'] == {'contents': 'read', 'security-events': 'write'} and 'private' in job['if']
+    assert job['permissions'] == {'contents': 'read', 'security-events': 'write'} and job['if'] == '${{ !github.event.repository.private }}'
     for name in files:
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / name).write_text('')
@@ -141,8 +142,20 @@ def test_the_code_scanning_of_a_layer_finds_the_languages(tmp_path, files, more,
     assert '${{' not in script
     subprocess.run(['bash', '-e', '-c', script], cwd=tmp_path, check=True, env={**os.environ, 'MORE': more, 'GITHUB_OUTPUT': str(tmp_path / 'out')})
     assert read(tmp_path / 'out') == 'languages=%s\n' % languages
-    used = {step['uses'].split('@')[1] for step in job['steps'] if step.get('uses', '').startswith('github/codeql-action/')}
-    assert len(used) == 1 and re.fullmatch('[0-9a-f]{40}', *used)  # the parts of CodeQL work together only at one version
+
+
+def test_other_peoples_actions_are_at_one_version_everywhere_and_dependabot_raises_them_all():
+    versions, folders = {}, set()
+    for path in ACTIONS + LAYER + glob.glob(ROOT + '/examples/*.yml') + glob.glob(ROOT + '/.github/workflows/*.yml'):
+        for action, version in re.findall(r'(?m)^\s*(?:- )?uses: (?!Level5Factory/)([\w.-]+/[\w.-]+)\S*@(.+)$', read(path)):
+            versions.setdefault(action, set()).add(version)
+            folders.add(os.path.relpath(os.path.dirname(path), ROOT))
+    assert 'github/codeql-action' in versions  # its parts work together only at one version
+    assert not {action: found for action, found in versions.items() if len(found) > 1}
+    assert all(re.fullmatch(r'[0-9a-f]{40} # v[\d.]+', *found) for found in versions.values())
+    (settings,) = yaml.safe_load(read(ROOT + '/.github/dependabot.yml'))['updates']
+    looked_at = {'.github/workflows' if one == '/' else one.strip('/') for one in settings['directories']}
+    assert not {folder for folder in folders if not any(fnmatch.fnmatch(folder, one) for one in looked_at)}
 
 
 def test_the_form_for_a_tool_and_the_guide_to_it_fit_together():
