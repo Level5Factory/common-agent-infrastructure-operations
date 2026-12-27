@@ -50,10 +50,11 @@ DEFAULTS = {
     'trusted': [],              # repositories, as owner/name, whose default branch counts as reviewed
     'generated': [],            # patterns of files that a tool writes.  The reviewer gets them without what only a program can read
     'light': [],                # patterns of files that are easy to review: for a change to only these a small model is enough
+    'rounds': 3,                # from which review on that asks for changes it also says to change the method.  0: never
     'hold_label': ['hold'],     # labels that keep a pull request open
 }
 # At the end of a review: the verdict, a name for all that was read, and one for the change alone, after this tool also the commit
-OURS = 'land'  # the mark of the reviews from this tool, as review.MARK is that of the action in actions/review
+OURS = review.LAND  # the mark of the reviews from this tool, as review.MARK is that of the action in actions/review
 
 CHANGED = 'The description, an issue, a rule, a setting or the branch that it goes into changed after the review, so that it no longer counts. Start again.'
 
@@ -283,7 +284,7 @@ def unfit(text, private):
         return ['it could not be checked: %s' % e]
 
 
-def post(repo, pull, path, digest, parts, private):
+def post(repo, pull, path, digest, parts, private, rounds):
     """Put the answer on the pull request.  Raise Leave if it does not approve."""
     try:
         with open(os.path.join(os.path.dirname(path), 'about.json'), encoding='utf-8') as f:
@@ -302,11 +303,13 @@ def post(repo, pull, path, digest, parts, private):
     if about['digest'] != digest:
         raise Leave(CHANGED)
     not_yet(repo, pull, digest, parts)
-    print(text)
+    late = '' if approved else review.method(reviews(repo, pull['number']), rounds)
+    print(text + late)
     why = unfit(text, private)
     if why:
         print('Only the verdict is posted, because of this: %s' % '; '.join(why))
         text = review.comment('approve' if approved else 'changes', None)
+    text += late
     mark = '<!-- %s: %s -->' % (OURS, ' '.join(['approve' if approved else 'changes', digest, review.name_of(parts), about['commit']]))
     ask('repos/%s/pulls/%d/reviews' % (repo, pull['number']), event='COMMENT', commit_id=about['commit'],
         body='%s\n\n_Reviewed by an AI agent._\n\n%s' % (text, mark))
@@ -325,7 +328,7 @@ def finish(repo, pull, settings, options, private):
             raise Leave('The %s would become public, and may not: %s' % (what, '; '.join(why)))
     parts, digest, ends = material(repo, pull, settings)
     if options.answer:
-        post(repo, pull, options.answer, digest, parts, private)
+        post(repo, pull, options.answer, digest, parts, private, settings['rounds'])
     agreed = ready(repo, pull, settings, options, parts, digest, ends)
     parts, again, ends = material(repo, pull, settings)  # because that may have waited
     if again != digest:

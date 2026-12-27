@@ -102,7 +102,7 @@ def main(argv=None):
                 last = 'found' in bet
                 print('Due: bet %d, %s\n  count: %s\n  before: %s\n  expected: %s%s\n  %s' % (
                     i, bet['what'], bet['count'], bet['before'], bet['expect'], '\n  watch: ' + bet['watch'] if 'watch' in bet else '',
-                    'Second and last look, after "%s". Then keep, change or take out.' % bet['found'] if last else 'Then add `found`, `result` and `then`.'))
+                    'Second and last look, after "%s". Then replace `found`, `result` and `then`.' % bet['found'] if last else 'Then add `found`, `result` and `then`.'))
     return 1 if faults else 0
 
 
