@@ -14,6 +14,7 @@ They are for anybody who lets agents such as Claude Code, Codex or Cursor work o
 | Two agents do the same work, or overwrite each other's | [Coordination](docs/coordination.md) and [Git mend](docs/git-mend.md) |
 | Something private could end up in a public repository | [Leak guard](docs/leaks.md) |
 | Old branches pile up | [Branch clean-up](docs/branch-cleanup.md) |
+| Reviews and repairs go round in circles, or nobody knows whether a new rule helped | [Improving on purpose](docs/improving.md) |
 | Nobody knows what the automation in your private repositories costs | [Budget](docs/budget.md) |
 | The same files and settings drift apart in many repositories | [Shared files](docs/copies.md) and [A layer for your organization](docs/organization-layer.md) |
 
@@ -89,6 +90,7 @@ This is the whole list, so look here before you build a tool of your own. If not
 | [Reading](docs/reading.md) ◆ | Has a model read the whole repository for faults, or for documentation that does not fit the code, and keeps what it finds in one issue | You want one change read: that is a review | Action |
 | [Documentation](docs/documentation.md) ◆ | Has an agent write a wiki of the code that says which lines each statement rests on | A README and a few pages by hand say enough | Command |
 | [Compare](docs/compare.md) ◆ | Shows how well a model or vendor reviews, on finished changes whose faults you know | You have no such changes yet: collect about ten faults first | Action |
+| [Improving on purpose](docs/improving.md) | Ways to look back, choose between alternatives and stop in time, and a list of improvements that says when to look whether they helped | You plan improvements as issues already: add the number that you expect and the day to look there | Guide and command |
 
 **Cost and long jobs**
 
