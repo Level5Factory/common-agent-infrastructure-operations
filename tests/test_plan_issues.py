@@ -44,7 +44,8 @@ class Hub:
 def hub(box, monkeypatch):
     hub = Hub()
     monkeypatch.setattr(hosting.found('github', ''), 'ask', hub.ask)
-    monkeypatch.setattr(tool.time, 'sleep', lambda seconds: None)
+    hub.pauses = []
+    monkeypatch.setattr(tool.time, 'sleep', hub.pauses.append)
     tool.private.cache_clear()
     hosting.say.cache_clear()
     return hub
@@ -69,6 +70,7 @@ def test_nothing_is_written_unless_it_is_asked_for(run, hub):
 def test_each_package_gets_an_issue_after_those_that_it_needs(run, hub):
     code, lines, _ = run('--write', overview='All', intro='Start here.')
     assert code == 0 and lines[:3] == ['opened P1 #1', 'opened P2 #2', 'opened overview #3']
+    assert hub.pauses == [hosting.host().APART] * 3
     assert [i['title'] for i in hub.issues] == ['P1: Read', 'P2: Send', 'All']
     assert hub.issues[1]['body'] == ('<!-- plan: shop/P2 -->\n## What\n\n- Send them\n\n## Done when\n\n- Nothing twice\n\n## Needs\n\n- #1 P1: Read\n'
                                      '<!-- plan ends -->')
@@ -155,6 +157,39 @@ def test_two_plans_do_not_share_an_issue(run, hub):
     hub.issues[0]['state'] = 'closed'
     assert run('--write', name='garden', packages=[{'id': 'P1', 'title': 'Dig'}])[1] == ['opened P1 #3', 'packages: 1, opened: 1, changed: 0, left: 0']
     assert run()[0] == 0
+
+
+def test_a_plan_with_a_new_name_is_noticed_before_it_opens_all_again(run, hub):
+    run('--write')
+    notice = [line for line in run(name='garden')[1] if line.startswith('No issue has the name `garden` yet, but there are issues of: shop.')]
+    assert len(notice) == 1 and len(hub.issues) == 2
+    assert not any('there are issues of' in line for line in run()[1])
+
+
+def test_what_others_wrote_is_not_among_the_texts(run, hub):
+    hub.issues.append({'number': 1, 'state': 'open', 'title': 'Old', 'body': '::set-env name=x::y', 'labels': []})
+    texts = run('--texts', packages=[{**PLAN['packages'][1], 'issue': 1}])[1]
+    assert texts[:2] == ['=== P1: Read', '<!-- plan: shop/P1 -->'] and not any('::' in line for line in texts)
+
+
+def test_a_point_with_several_lines_stays_one_point(run, hub):
+    run('--write', packages=[{'id': 'P1', 'title': 'Read', 'what': ['One\n# two\r\nthree\n', 'Four']}])
+    assert '- One\n  # two\n  three\n- Four\n' in hub.issues[0]['body']
+
+
+def test_a_mark_that_goes_while_it_runs_stops_it(run, hub, monkeypatch):
+    run('--write')
+    ask = hub.ask
+
+    def meanwhile(path, method, fields):
+        if path.endswith('/issues/1') and method is None:
+            hub.issues[0]['body'] = hub.issues[0]['body'].replace(tool.START % ('shop', 'P1'), '')
+        return ask(path, method, fields)
+
+    monkeypatch.setattr(hosting.found('github', ''), 'ask', meanwhile)
+    writes = hub.writes
+    code, _, err = run('--write', packages=[PLAN['packages'][0], {**PLAN['packages'][1], 'what': 'Read all.'}])
+    assert code == 2 and 'Issue #1' in err and hub.writes == writes and hub.issues[0]['body'].count(tool.END) == 1
 
 
 def test_an_issue_that_belongs_to_something_else_is_not_taken_over(run, hub):
