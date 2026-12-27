@@ -389,6 +389,15 @@ def test_the_next_reviewer_gets_what_the_last_one_asked_for(repo, first):
     assert ('Asked here.' in text, 'Asked there.' in text) == (first == 'workflow', first == 'session') and '<!--' not in text
 
 
+@pytest.mark.parametrize('rounds, first', [(None, 3), (2, 2), (0, 0)])
+def test_after_several_refusals_it_says_to_change_the_method(repo, rounds, first):
+    more = [] if rounds is None else settings(repo, 'rounds = %d' % rounds)
+    for number in (1, 2, 3):
+        repo.push([('a.txt', '%d\n' % number)])
+        repo('finish', repo.review({**FINE, 'findings': [HARM]}), *more, fails=True)
+        assert ('change the method' in repo.posts()[-1]) == bool(first and number >= first)
+
+
 @pytest.mark.parametrize('files, model', [
     (['a.txt'], ', on a small and cheap model, '), (['a.txt', 'b.py'], ' '), (['a.txt', 'AGENTS.md'], ', on the strongest model that you have, ')])
 def test_it_says_which_model_fits_the_change(repo, files, model):

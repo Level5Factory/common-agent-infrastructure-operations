@@ -68,6 +68,8 @@ The reviewer sees titles of commits, issues and pull requests, and a model can a
 
 GitHub keeps no copy of a review that was held back.
 
+**If the model gives no answer, a public log does not say what its vendor said instead.** That can be about your account. The log only says who gave no answer, and with an API key also whether the vendor blames its own servers. In a private repository, it says all.
+
 ## Settings
 
 Set these under `with:` in the workflow.
@@ -83,6 +85,7 @@ Set these under `with:` in the workflow.
 | `review` | `light-model`, `light-effort` | the same as `model` and `effort` | With a key: another model or effort for a change to only `light` files. Where `careful-model` applies, it comes first |
 | `review` | `max-tokens` | `100000` | With a key: how many tokens a review may read and write. A change that needs more is not reviewed |
 | `review` | `daily` | `0`, no limit | How many reviews the repository gets in 24 hours. [After that, a session reviews](#what-a-review-costs) |
+| `review` | `rounds` | `3` | From which review on that asks for changes it also says to [change the method](improving.md#the-third-time). `0` for never |
 | `review` | `show-usage` | `private` | Where to show the tokens and the cost of each review: in `private` repositories, `always` or `never` |
 | `review` | `spec` | none | Files that say what the software must do, one pattern on each line |
 | `review` | `rules` | none | More files with rules for working in the repository, one pattern on each line. `careful-model` is for a change to one of them too |
@@ -127,7 +130,7 @@ This is only for those who used `merge` before that commit. Three of its default
 
 With a key and the usual model, a review that reads 20,000 tokens and writes 10,000 costs 28 cents (prices of December 2026). What Claude thinks counts as written. To keep that low:
 
-- **Need few rounds.** Each round is a whole review, and what Claude writes costs five times as much as what it reads. So the reviewer names everything at once, and blocks for a case that hardly ever happens only if something is lost or revealed. In the next round it also gets what the last review asked for. You help with a short description, because the reviewer holds the change to every sentence of it. Mend everything in one push, and never push for remarks that are not in the way.
+- **Need few rounds.** Each round is a whole review, and what Claude writes costs five times as much as what it reads. So the reviewer names everything at once, and blocks for a case that hardly ever happens only if something is lost or revealed. In the next round it also gets what the last review asked for. You help with a short description, because the reviewer holds the change to every sentence of it. Mend everything in one push, and never push for remarks that are not in the way. From the third refusal on, the review also says to [change the method](improving.md#the-third-time), because what it finds then often came with a mend.
 - The review waits for the checks, and does not start if one fails.
 - What a review asked to change is not reviewed again until something is different: the change with its surroundings, the description, the issues, the rules, what `generated` leaves out, the model or the effort. An approval is not remembered, because a workflow that somebody pushes could post one under the same name. Only `land.py finish` without an answer goes by an approval that was posted, so it trusts everyone who may push to the repository, as it does for its own reviews. If you give `review` a `token` of your own, nothing is remembered, because only reviews by GitHub's own bot count for this.
 - `max-tokens` is a limit for each run, and all its attempts count. One answer, the thinking included, can take 32,000 of them, or a quarter of a larger limit up to 64,000. A strong model that thinks hard can need that. Claude is only asked if that many are left, because an answer that is cut short costs money for nothing. So the usual limit leaves 68,000 for the change and what goes with it, and a second attempt only follows if the first one left enough. An answer that breaks off counts with the most that it could have, so the real cost can be lower than the one shown.
@@ -150,4 +153,4 @@ In a private repository, the summary of the run and the posted review say what i
 - **A safety filter can stop a review**, most likely of code about security. With a key, the API then has another model do it where it can. If that does not help, the change counts as not approved, and a person looks at it.
 - **A revert counts if git or GitHub wrote its title**, as in `Revert "Add a greeting"`. A change taken back in other words is not seen. With `rebase` or `merge`, each commit that is taken back counts as one.
 - **Protect your main branch too.** GitHub runs the workflows of a branch as they are on that branch. So whoever can push one can also push a workflow that merges without any review, or that reads your secrets. These actions cannot stop that. A ruleset for the main branch that asks for a pull request, and for the checks and the `review` to pass, stops everything short of a forgery. Leave out the `review` if sessions review too, because it fails where they step in. A job that is skipped, as in the example in a private repository, counts as passed for a ruleset. [`examples/ruleset.json`](../examples/ruleset.json) is one to import, once the names in it are those of your checks: a check that never reports stops every merge. It does not ask for the `review`, so add that if no session reviews. The number beside each says that it has to come from GitHub Actions. On GitHub's free plan only public repositories can have one.
-- **A merge made this way starts no other workflow.** GitHub does this for everything done with its built-in token. If a workflow must run on the push to your main branch, such as a release, give `merge` a `token` from a GitHub App of your own.
+- **A merge made this way starts no other workflow.** GitHub does this for everything done with its built-in token. If a workflow must run on the push to your main branch, such as a release, start it by name in the job's last step, as [Release](release.md#what-starts-it) shows, or give `merge` a `token` from a GitHub App of your own.

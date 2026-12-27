@@ -96,7 +96,7 @@ def main():
             answer, used = reviewed(who, case, repo['default_branch'])
             answers += 1
         except (Exception, SystemExit) as e:  # whatever it is, the others still get their turn.  An empty change gives a SystemExit
-            answer = e if str(e) else type(e).__name__
+            answer = e.public if isinstance(e, asking.NoAnswer) and not repo['private'] else e if str(e) else type(e).__name__
         print('\n'.join(shown(case, answer, used, time.monotonic() - begun, not repo['private'])), flush=True)
     print('\n%d of %d changes got an answer.' % (answers, len(wanted)))
     return 0 if answers else 1

@@ -17,7 +17,7 @@ It runs once a week, or when you press the button on the Actions page. In a publ
 - **A public issue does not say how to attack.** A finding that an attacker could use only names the place.
 - **An issue in a public repository is searched first.** If the [leak guard](review-and-merge.md#what-a-review-may-say-in-public) finds something in it, or could not check it, the issue only says how many things were found. An agent's session can then read the repository itself.
 - **A question that fails does not stop the others.** What goes wrong before anything is asked, such as a wrong name under `task`, stops all of them.
-- **A used up credit is no failure.** The run then ends with a warning and reads nothing. Every other error fails.
+- **In a private repository, a used up credit is no failure.** The run then ends with a warning and reads nothing. Every other error fails. In a public one it fails too, and looks like any other error, because everybody can see how a run ended.
 
 It changes no file. Check a finding against the code before you mend it, because a reading can be wrong.
 

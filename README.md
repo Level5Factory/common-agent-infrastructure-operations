@@ -13,7 +13,9 @@ They are for anybody who lets agents such as Claude Code, Codex or Cursor work o
 | Agents open more pull requests than you can read | [Review and merge](docs/review-and-merge.md), and [Checks](docs/checks.md) to go with it |
 | Two agents do the same work, or overwrite each other's | [Coordination](docs/coordination.md) and [Git mend](docs/git-mend.md) |
 | Something private could end up in a public repository | [Leak guard](docs/leaks.md) |
+| Somebody has to fill in every release by hand | [Release](docs/release.md) |
 | Old branches pile up | [Branch clean-up](docs/branch-cleanup.md) |
+| Reviews and repairs go round in circles, or nobody knows whether a new rule helped | [Improving on purpose](docs/improving.md) |
 | Nobody knows what the automation in your private repositories costs | [Budget](docs/budget.md) |
 | The same files and settings drift apart in many repositories | [Shared files](docs/copies.md) and [A layer for your organization](docs/organization-layer.md) |
 
@@ -43,7 +45,7 @@ The [guide](docs/leaks.md) shows how git asks the guard before every push.
 - **Python 3.11 or later and git.** Some tools need nothing else. Those that read or change something on GitHub also need its [gh](https://cli.github.com) command, signed in.
 - **GitHub**, for everything that deals with issues, pull requests or workflows. It is the only code host so far. [`hosts/hosting.py`](hosts/hosting.py) says what a file for another one has to do.
 - **An AI model for some of them**, marked ◆ below. A review by a workflow uses a Claude subscription, or an API key for Claude, Gemini or Cloudflare, which can cost money. The reading and most comparisons need an API key. A review that your agent starts by itself, from the conversation in which it works, uses the plan that the agent runs on.
-- **More for a few.** The documentation tool needs Node.js. It and the model choice need PyYAML too, if your files are YAML. The checks install the programs that they run.
+- **More for a few.** The documentation tool needs Node.js. It, the model choice and the issues from a plan need PyYAML too, if your files are YAML. The checks install the programs that they run.
 
 GitHub's standard machines run workflows for public repositories free of charge. In a private one they use up the minutes of your plan.
 
@@ -64,13 +66,14 @@ This is the whole list, so look here before you build a tool of your own. If not
 | [Review and merge](docs/review-and-merge.md) ◆ | Has a model review each pull request, and merges it when the review and all checks pass | A person should merge each change: then take the review alone. Where a workflow's minutes cost money, as in a private repository, review from a session | Two actions |
 | [Review and merge from a session](docs/land.md) ◆ | The same from the conversation in which an agent works, without a workflow or a key: a second agent, which knows nothing of the work, reviews the change | No agent's session is there to start it, such as for changes that people write | Command |
 | [Main guard](docs/main-guard.md) | Opens an issue when a push goes around your pull requests or rewrites history | Your plan has rulesets or branch protection: set those up, because they stop such a push | Action |
-| [Release](docs/release.md) | Checks that a pull request leaves every part ready to release, and makes the releases when it merges | Unfinished work may be in your main branch | Action |
+| [Release](docs/release.md) | Checks that a pull request leaves every part ready to release, and prepares each release when it merges, with tag, text and files. A person publishes it, or whoever you trust publishes at once | Unfinished work may be in your main branch | Action |
 
 **Work that is shared out**
 
 | Tool | What it does | Use something else if | Kind |
 | --- | --- | --- | --- |
 | [Coordination](docs/coordination.md) | Lets agents claim issues, hand them over and take a number that nobody else can take, without a server | Only one agent works at a time | Command |
+| [Issues from a plan](docs/plan-issues.md) | Opens an issue for each package of a plan, says what each one waits for, and changes them when the plan changes | You have a handful of tasks, or change them on the issues themselves and not in a file: open them by hand | Command |
 | [Git mend](docs/git-mend.md) | Says in one call whether work is in the main branch, even after a squash, and who else changes the same files | You only ask whether a branch was merged, and your main branch gets merge commits only: after `git fetch`, `git branch -r --merged origin/main` lists those that were | Command |
 | [Branch clean-up](docs/branch-cleanup.md) | Deletes branches whose pull request was merged, or was closed some time ago (30 days by default), and says why for each one. If you set it, also those of closed issues | Branches should only go when their pull request merges: GitHub has a setting for that | Action |
 
@@ -89,6 +92,7 @@ This is the whole list, so look here before you build a tool of your own. If not
 | [Reading](docs/reading.md) ◆ | Has a model read the whole repository for faults, or for documentation that does not fit the code, and keeps what it finds in one issue | You want one change read: that is a review | Action |
 | [Documentation](docs/documentation.md) ◆ | Has an agent write a wiki of the code that says which lines each statement rests on | A README and a few pages by hand say enough | Command |
 | [Compare](docs/compare.md) ◆ | Shows how well a model or vendor reviews, on finished changes whose faults you know | You have no such changes yet: collect about ten faults first | Action |
+| [Improving on purpose](docs/improving.md) | Ways to look back, choose between alternatives and stop in time, and a list of improvements that says when to look whether they helped | You plan improvements as issues already: add the number that you expect and the day to look there | Guide and command |
 
 **Cost and long jobs**
 
