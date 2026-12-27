@@ -1,6 +1,7 @@
 import datetime
 
 import pytest
+import yaml
 from conftest import load
 
 claims = load('coordination/agent_claims.py')
@@ -245,6 +246,175 @@ def test_a_shallow_clone_is_refused(repo, tmp_path, monkeypatch, capsys):
 @pytest.mark.parametrize('text', ['stale = 3', 'stale_days = "3"', 'stale_days = true', 'stale_days = 0', 'keep = "main"',
                                   'keep = [1]', 'issue_branches = ["held/*"]'])
 def test_a_wrong_setting_stops_everything(repo, text):
+    repo.pulls = [pull(1, 'done', repo.branch('done'), merged='2026-01-02T00:00:00Z')]
+    repo.write('.github/branch-cleanup.toml', text)
+    assert repo.run(expect=1) == {'main', 'done'}
+
+
+# ---- only what is merged at its newest commit -------------------------------------------------------------------------
+@pytest.fixture
+def strict(repo):
+    """The stricter settings, a branch that came into main by a squash, and nothing that still runs."""
+    def merged(number, name, at=None, into='main', **changes):
+        sha = repo.branch(name, **changes)
+        merge = repo.commit('%s (#%d)' % (name, number), **{name.replace('/', '-'): 'x'})
+        repo.push('main')
+        quiet(name, sha)
+        return {**pull(number, name, at or sha, merged='2026-01-0%dT00:00:00Z' % number, base=into), 'merge_commit_sha': merge}
+
+    def quiet(name, sha, runs=(), checks=(), statuses=()):
+        page = 'per_page=100&page=1'
+        repo.answer('repos/{owner}/{repo}/actions/runs?branch=%s&%s' % (name.replace('/', '%2F'), page), {'workflow_runs': list(runs)})
+        repo.answer('repos/{owner}/{repo}/commits/%s/check-runs?%s' % (sha, page), {'check_runs': list(checks)})
+        repo.answer('repos/{owner}/{repo}/commits/%s/status?%s' % (sha, page), {'statuses': list(statuses)})
+
+    plain = repo.run
+    repo.merged, repo.quiet, repo.run = merged, quiet, lambda more='', **expect: plain('--settings', 'only_merged = true\n' + more, **expect)
+    return repo
+
+
+def test_only_what_main_has_at_its_newest_commit_goes(strict, capsys):
+    strict.pulls = [strict.merged(1, 'feature/done'), strict.merged(2, 'more', at='0' * 40),
+                    pull(3, 'closed', strict.branch('closed', days_ago=400))]
+    elsewhere = strict.branch('below')
+    strict.pulls.append({**pull(4, 'above', strict.branch('above'), merged='2026-01-04T00:00:00Z', base='below'), 'merge_commit_sha': elsewhere})
+    strict.branch('idea', days_ago=400)
+    assert strict.run() == {'main', 'more', 'closed', 'below', 'above', 'idea'}
+    end = capsys.readouterr().out.split('for a person to decide:\n')[1]
+    assert end.splitlines()[0].split() == ['above', '1', 'commit,', 'the', 'last', 'one:', 'above']
+    assert [line.split()[0] for line in end.split('\n\n')[0].splitlines()] == ['above', 'below', 'closed', 'idea']
+
+
+def test_a_merge_that_main_has_lost_does_not_count(strict):
+    strict.pulls = [strict.merged(1, 'done')]
+    strict.sh('git', 'reset', '-q', '--hard', 'main~1')
+    strict.sh('git', 'push', '-q', '--force', 'origin', 'main')
+    assert strict.run() == {'main', 'done'}
+
+
+@pytest.mark.parametrize('way', ['squash', 'merge'])
+def test_a_branch_with_a_tag_may_be_one_for_releases(strict, capsys, way):
+    strict.pulls = [strict.merged(1, 'done'), strict.merged(2, 'v1')]
+    if way == 'merge':
+        strict.sh('git', 'merge', '-q', '--no-ff', '-X', 'ours', '-m', 'v1 as it is', 'v1')
+        strict.push('main')
+        strict.pulls[1]['merge_commit_sha'] = strict.sh('git', 'rev-parse', 'main')
+    strict.sh('git', 'tag', '-a', '-m', 'one', 'v1.0.0', 'v1')
+    strict.sh('git', 'tag', 'v2.0.0', 'main')  # on main, which says nothing about a branch
+    strict.push('v1.0.0', 'v2.0.0')
+    assert strict.run() == {'main', 'v1'}
+    assert 'keep     pull request #2 is merged, but a release may come from here, because the tag v1.0.0 is on it' in capsys.readouterr().out
+
+
+HERE = 'https://github.com/example/project/actions/runs/7'
+RUN = {'id': 7, 'status': 'in_progress', 'html_url': HERE}
+CHECK = {'id': 1, 'name': 'build', 'conclusion': None, 'details_url': HERE + '/job/1'}
+
+
+@pytest.mark.parametrize('running, what', [({'runs': [{**RUN, 'id': 6, 'status': 'completed'}, RUN]}, HERE), ({'checks': [CHECK]}, 'build'),
+                                           ({'statuses': [{'context': 'outside', 'state': 'pending'}]}, 'outside')])
+def test_what_something_still_runs_on_stays_for_now(strict, capsys, running, what):
+    strict.pulls = [strict.merged(1, 'x/done')]
+    sha = strict.pulls[0]['head']['sha']
+    strict.quiet('x/done', sha, **running)
+    assert strict.run() == {'main', 'x/done'}
+    assert 'x/done stays for now: %s has not ended yet\n0 deleted' % what in capsys.readouterr().out
+    strict.quiet('x/done', sha)
+    assert strict.run() == {'main'}
+
+
+def test_the_run_of_the_clean_up_itself_does_not_count(strict, monkeypatch):
+    strict.pulls = [strict.merged(1, 'done')]
+    strict.quiet('done', strict.pulls[0]['head']['sha'], runs=[RUN], checks=[CHECK])
+    monkeypatch.setenv('GITHUB_RUN_ID', '7')
+    assert strict.run() == {'main'}
+
+
+def test_a_branch_stays_if_nobody_knows_what_runs_on_it(strict, capsys):
+    strict.pulls = [strict.merged(1, 'done')]
+    strict.answer('repos/{owner}/{repo}/commits/%s/status?per_page=100&page=1' % strict.pulls[0]['head']['sha'], 'down')
+    assert strict.run(expect=1) == {'main', 'done'}
+    assert 'done was not deleted: it is not known whether something still uses it.' in capsys.readouterr().out
+
+
+def meanwhile(monkeypatch, change):
+    """What somebody else does after the first look at the repository."""
+    look = bc.Repo
+
+    def first():
+        monkeypatch.setattr(bc, 'Repo', look)
+        seen = look()
+        change()
+        return seen
+    monkeypatch.setattr(bc, 'Repo', first)
+
+
+def test_a_pull_request_opened_meanwhile_keeps_its_branch(strict, monkeypatch, capsys):
+    strict.pulls = [strict.merged(1, 'again'), strict.merged(2, 'done')]
+    meanwhile(monkeypatch, lambda: strict.answer('repos/{owner}/{repo}/pulls?state=all&per_page=100&page=1',
+                                                 [*strict.pulls, pull(3, 'again', '0' * 40, state='open')]))
+    assert strict.run() == {'main', 'again'}
+    assert 'again stays for now: an open pull request uses it' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('text, left', [('keep: [again]', {'main', 'again'}), ('keep:', {'main', 'again', 'done'})])
+def test_a_list_changed_meanwhile_counts(strict, monkeypatch, text, left):
+    strict.pulls = [strict.merged(1, 'again'), strict.merged(2, 'done')]
+    strict.commit('list', **{'about.yaml': 'keep: []'})
+    strict.push('main')
+    changed = strict.commit('list', **{'about.yaml': text})
+    meanwhile(monkeypatch, lambda: strict.sh('git', 'push', '-q', str(strict.remote), changed + ':refs/heads/main'))
+    assert strict.run('keep_list = "about.yaml#keep"') == left
+
+
+# ---- the list of branches to keep, in a file of the project -----------------------------------------------------------
+@pytest.mark.parametrize('file, text, left', [
+    ('about.yaml', 'project:\n  keep:\n    - "do*"  # why\n', {'main', 'done'}),
+    ('about.yaml', 'project:\n  keep: []\n', {'main'}),
+    ('about.yaml', 'project:\n  keep: # such as build/*\n', None),
+    ('about.toml', '[project]\nkeep = ["done"]', {'main', 'done'}),
+    ('about.toml', '[project]\nkeep = []', {'main'}),
+    ('about.toml', 'project = 1', None),
+    ('about.json', '{"project": {"keep": ["done"]}}', {'main', 'done'}),
+    ('other.yaml', 'project:\n  keep: []\n', None)])
+def test_nothing_goes_before_the_project_has_said_what_to_keep(repo, capsys, file, text, left):
+    repo.pulls = [pull(1, 'done', repo.branch('done'), merged='2026-01-02T00:00:00Z')]
+    repo.commit('list', **{file: text})
+    repo.push('main')
+    place = 'about.%s#project.keep' % file.partition('.')[2]
+    repo.write('.github/branch-cleanup.toml', 'keep_list = "%s"' % place)
+    repo.write(file, '')  # what counts is the file on the default branch, and not the one that lies here
+    assert repo.run() == (left or {'main', 'done'})
+    out = capsys.readouterr().out
+    assert (left is None) == ('nobody has filled in %s yet' % place in out)
+    assert (left != {'main', 'done'}) == ('delete   pull request #1 is merged' in out)  # it still says what would go
+
+
+@pytest.mark.parametrize('file, text', [('about.yaml', 'project:\n  keep: main\n'), ('about.toml', 'project = '), ('about.json', '{"project": {"keep": [1]}}')])
+def test_a_list_that_cannot_be_read_stops_everything(repo, capsys, file, text):
+    repo.pulls = [pull(1, 'done', repo.branch('done'), merged='2026-01-02T00:00:00Z')]
+    repo.commit('list', **{file: text})
+    repo.push('main')
+    repo.write('.github/branch-cleanup.toml', 'keep_list = "%s#project.keep"' % file)
+    assert repo.run(expect=1) == {'main', 'done'}
+    assert file in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('text, understood', [
+    ('a:\n  b:\n  - x\n  - "y/*"\n  - \'z*\' # why\n  c: 1\n', True), ('---\n# a\na:\n    b: [x, "y*", ]  # why\n', True), ('a: {}\n', False),
+    ('c: 1\nd:\n  b: [no]\na:\n  c:\n    b: [no]\n\n  "b": []\ne:\n  b: [no]\n', True), ('a:\n  c: |\n    b: [no]\n  b:\n    - feature/x.y-z\n', True),
+    ('a:\n  b:\n', True), ('a:\n  b: ~\n', True), ('a:\nb: [no]\n', True), ('', True), ('a:\n  b: x\n', False), ('a:\n  b: |\n    - x\n', False),
+    ('a:\n  b: [x,\n    y]\n', False), ('a:\n  b:\n    - x\n      y\n', False), ('a:\n  b:\n    - [x]\n', False), ('a:\n  b:\n    - x: y\n', False),
+    ('a: {b: [x]}\n', False), ('a: &c\n  b: [x]\n', False), ('c: &c [x]\na:\n  b: *c\n', False), ('a:\n  b:\n    - "x\\u002a"\n', False),
+    ('a:\n  b: []\n  b: [x]\n', False), ('a:\n  b:\n    -\n    - x\n', False), ('a:\n  b: [x, [y]]\n', False), ('a:\n  b: ["x,y"]\n', False),
+    ('a:\n  b:\n    -\tx\n', False), ('a:\n  b: []\n...\n---\na:\n  b: [x]\n', False)])
+def test_yaml_is_read_as_everybody_reads_it_or_not_at_all(text, understood):
+    assert bc.in_yaml(text, ['a', 'b']) == (((yaml.safe_load(text) or {}).get('a') or {}).get('b') if understood else False)
+
+
+@pytest.mark.parametrize('text', ['only_merged = true\ndelete_unmerged = true', 'only_merged = true\ndelete_empty = true', 'keep_list = "about.yaml"',
+                                  'keep_list = "about.txt#keep"', 'keep_list = "about.yaml#a b"'])
+def test_settings_that_cannot_be_meant_are_refused(repo, text):
     repo.pulls = [pull(1, 'done', repo.branch('done'), merged='2026-01-02T00:00:00Z')]
     repo.write('.github/branch-cleanup.toml', text)
     assert repo.run(expect=1) == {'main', 'done'}

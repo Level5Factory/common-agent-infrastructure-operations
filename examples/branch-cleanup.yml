@@ -12,6 +12,7 @@ permissions:
   contents: write
   pull-requests: read
   issues: read
+  # for only_merged in a private repository also actions: read, checks: read and statuses: read
 
 concurrency:
   group: branch-cleanup

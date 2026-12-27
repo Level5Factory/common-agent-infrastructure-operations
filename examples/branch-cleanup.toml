@@ -5,3 +5,5 @@ issue_branches = ["held/issue-{number}"]   # claims; unless set: none
 expire_only = ["used/*"]                   # reservations; unless set: none
 delete_empty = false
 delete_unmerged = false
+only_merged = false                        # true: only what is surely merged goes (docs/branch-cleanup.md)
+keep_list = ""                             # like "project.yaml#cleanup.keep_branches": more to keep, and nothing goes before that list is filled in

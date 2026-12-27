@@ -29,6 +29,7 @@ jobs:
       contents: write
       pull-requests: read
       issues: read
+      # for only_merged in a private repository also actions: read, checks: read and statuses: read, first in every workflow that calls this one
     concurrency: # a workflow that calls this one must not use the same name, or the two wait for each other
       group: organization-branch-cleanup
       cancel-in-progress: false

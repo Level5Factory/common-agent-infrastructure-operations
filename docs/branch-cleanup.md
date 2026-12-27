@@ -30,6 +30,40 @@ Two settings delete more. Both are off unless you turn them on.
 
 A branch is deleted only if it still points at the commit that was examined, so a push made at the same moment is not lost.
 
+## Delete only what is surely merged
+
+With `only_merged = true`, the branch of a pull request goes only if all of this holds:
+
+- The pull request was merged when the branch was at its present last commit, and the history of the default branch still has that merge. How it was merged does not matter: merge commit, squash or rebase.
+- No tag is on a commit that came from the branch, because a release may be built from such a branch. A branch that releases will come from later has no tag yet, so name it in `keep`.
+- No open pull request uses it.
+- No workflow run, check or status on it is still going. The branch then stays until the next run of the clean-up. A build that does not report to the code host is not seen.
+
+All of this is looked at again before the first branch goes. If something cannot be found out, the branch stays and the run fails with the reason. Branches of pull requests closed without merging stay too, however old. They are named at the end like other unmerged work.
+
+`issue_branches` and `expire_only` still work as in the table above. `delete_empty` and `delete_unmerged` cannot be combined with `only_merged`.
+
+In a private repository, the workflow needs three more permissions for this: `actions: read`, `checks: read` and `statuses: read`. If it calls a workflow of your organization, the calling one needs them first, or GitHub refuses to start it.
+
+## Keep the list of branches somewhere else
+
+If your project already has a file with its rules, the branches to keep can stand there. `keep_list` names the file and the place in it:
+
+```toml
+keep_list = "project.yaml#cleanup.keep_branches"
+```
+
+```yaml
+cleanup:
+  keep_branches:
+    - "release/*"
+    - demo
+```
+
+These names and patterns count together with those in `keep`. The file is read from the default branch, and can be TOML, JSON or YAML. YAML is read without a package, so write the list in the plain form above, or as `["release/*", demo]`.
+
+**Until the list is filled in, nothing is deleted.** The run still shows what would go. Write `[]` if there is no branch to keep. A list that cannot be read stops the run.
+
 ## Unmerged work
 
 The end of the list names the branches that stay because they hold work the default branch lacks. The tool never decides about those: merge them, or delete them yourself. Commits that change no file do not count, nor do changes that the default branch already has as a commit of its own. If you merge by squash, a branch without a pull request may be named although its work is in.

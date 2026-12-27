@@ -15,6 +15,12 @@ What happens to a branch, the first rule that fits:
               keeps the commits of a pull request)
     kept      everything else, unless `delete_empty` or `delete_unmerged` is set
 
+With `only_merged`, the last three are stricter.  The branch of a pull request goes only if its last commit is the merged one, and the
+default branch still has that merge.  It stays if there is a tag on a commit of its own, because a release may be built from it.
+Before anything is deleted, all of this is looked at again, and a branch that something still runs on stays for now.
+
+`keep_list` names one more list of branches to keep, in a file of the project.  Until somebody has filled that in, nothing is deleted.
+
 Every branch is listed with its last commit before the first one is deleted, so a deleted branch can be made again from
 the list.  The branches that stay because they hold unmerged work are named at the end, for a person to decide.  A branch
 is deleted only if it still points at the commit that was looked at, so a push made meanwhile is never lost.
@@ -24,12 +30,14 @@ for an organization that sets them in one place: the file then changes only what
 """
 import argparse
 import fnmatch
+import json
 import os
 import re
 import subprocess
 import sys
 import time
 import tomllib
+import urllib.parse
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', 'hosts'))
 import hosting  # noqa: E402
@@ -38,8 +46,10 @@ EMPTY = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'  # git's empty tree, which th
 DEFAULTS = {
     'stale_days': 30,
     'keep': [],
+    'keep_list': '',
     'issue_branches': [],
     'expire_only': [],
+    'only_merged': False,
     'delete_empty': False,
     'delete_unmerged': False,
 }
@@ -77,10 +87,73 @@ def overlay(out, text, path):
         out[k] = v
     if out['stale_days'] < 1:
         raise Failed('%s: stale_days must be at least 1' % path)
+    for k in ('delete_empty', 'delete_unmerged'):
+        if out['only_merged'] and out[k]:
+            raise Failed('%s: only_merged and %s exclude each other' % (path, k))
+    if out['keep_list'] and not re.fullmatch(r'[^#]+\.(toml|json|ya?ml)#[\w-]+(\.[\w-]+)*', out['keep_list']):
+        raise Failed('%s: keep_list must be like "folder/file.yaml#key.key", with a TOML, JSON or YAML file' % path)
     for p in out['issue_branches']:
         if p.count('{number}') != 1:
             raise Failed('%s: %r in issue_branches must hold {number} once' % (path, p))
     return out
+
+
+def listed(text, place):
+    """The texts in the list at this place of a file, or None if nobody has filled it in."""
+    name, _, keys = place.partition('#')
+    if name.endswith(('.toml', '.json')):
+        try:
+            value = tomllib.loads(text) if name.endswith('.toml') else json.loads(text)
+        except ValueError as e:
+            raise Failed('%s: %s' % (name, e))
+        for key in keys.split('.'):
+            value = value.get(key) if isinstance(value, dict) else None
+    else:
+        value = in_yaml(text, keys.split('.'))
+    if value is not None and not (isinstance(value, list) and all(isinstance(s, str) and s for s in value)):
+        raise Failed('%s: the list cannot be read. Write one name or pattern on each line, like `- "release/*"`, or [] for none' % place)
+    return value
+
+
+WORD = r"""(?:"([^"\\]+)"|'([^']+)'|([\w./+][^\s,:#"'\[\]{}]*))"""  # what begins with a `*` needs quotes in YAML
+
+
+def in_yaml(text, keys):
+    """The same for YAML, which Python cannot read without a package.  This knows only its plainest form, and answers False to any other, because
+    a name that it overlooks costs a branch."""
+    rows = []
+    for row in text.splitlines():
+        row = re.sub(r'(^|\s)#.*', '', row).rstrip()  # also between quotes, but the name of a branch has no space in it
+        if row and (rows or row != '---'):
+            rows.append((len(row) - len(row.lstrip(' ')), row.lstrip(' ')))
+    if any(row[0] == '\t' or row in ('---', '...') for _, row in rows):
+        return False
+    depth, rest = -1, ''
+    for key in keys:
+        if rest:
+            return False
+        end = next((i for i, (d, _) in enumerate(rows) if d <= depth), len(rows))
+        if not end:
+            return None
+        depth = rows[0][0]
+        at = [i for i, (d, row) in enumerate(rows[:end]) if d == depth and re.match(r'''(["']?)%s\1\s*:(\s|$)''' % re.escape(key), row)]
+        if len(at) != 1:
+            return False if at else None
+        rest = rows[at[0]][1].partition(':')[2].strip()
+        rows = rows[at[0] + 1:end]
+    if rest.startswith('['):
+        items = [part.strip() for part in rest[1:-1].split(',')]
+        if not items[-1]:
+            items.pop()  # [] or a comma after the last one
+    else:
+        end = next((i for i, (d, row) in enumerate(rows) if d < depth or d == depth and not row.startswith('-')), len(rows))
+        items = [re.sub('^- +', '', row) if d == rows[0][0] and row.startswith('-') else '' for d, row in rows[:end]]
+        if not items and rest in ('', '~', 'null'):
+            return None
+    found = [re.fullmatch(WORD, item) for item in items]
+    if not all(found) or rest and not re.fullmatch(r'\[.*\]', rest):
+        return False
+    return [m.group(1) or m.group(2) or m.group(3) for m in found if m]
 
 
 def issue_of(branch, patterns):
@@ -110,7 +183,7 @@ class Repo:
         self.pulls = hosting.every('repos/{owner}/{repo}/pulls?state=all')
         self.protected = {b['name'] for b in hosting.every('repos/{owner}/{repo}/branches?protected=true')}
         self._issues = {}
-        self._trees = None
+        self._trees = self._tags = None
 
     def branches(self):
         out = run('git', 'for-each-ref', '--format=%(refname:strip=3)', 'refs/remotes/origin').stdout.split()
@@ -145,6 +218,28 @@ class Repo:
                 if tree != before and tree not in self._trees:
                     out.append(c)
         return out
+
+    def has(self, commit):
+        """Whether the default branch has it in its history."""
+        return bool(commit) and run('git', 'merge-base', '--is-ancestor', commit, 'refs/remotes/origin/' + self.default, check=False).returncode == 0
+
+    def tag_on(self, b, merge):
+        """A tag on one of the commits that this merge brought in from the branch, or None."""
+        if self._tags is None:
+            self._tags = dict(line.split('\t') for line in run('git', 'ls-remote', '--tags', 'origin').stdout.splitlines())
+        own = run('git', 'rev-list', '%s^1..refs/remotes/origin/%s' % (merge, b)).stdout.split()
+        return next((self._tags[c].removeprefix('refs/tags/').removesuffix('^{}') for c in own if c in self._tags), None)
+
+    def running(self, b, sha):
+        """What has not ended yet on this branch, or None.  The run that this is a part of does not count."""
+        me, commit = os.environ.get('GITHUB_RUN_ID') or '-', 'repos/{owner}/{repo}/commits/%s/' % sha
+        for one in hosting.every('repos/{owner}/{repo}/actions/runs?branch=' + urllib.parse.quote(b, safe=''), 'workflow_runs'):
+            if one['status'] != 'completed' and str(one['id']) != me:
+                return one['html_url']
+        for one in hosting.every(commit + 'check-runs', 'check_runs'):
+            if one['conclusion'] is None and '/runs/%s/' % me not in (one['details_url'] or ''):
+                return one['name']
+        return next((one['context'] for one in hosting.every(commit + 'status', 'statuses') if one['state'] == 'pending'), None)
 
     def issue_state(self, n):
         """'open', 'closed', or why the host did not say."""
@@ -185,6 +280,13 @@ def decide(b, repo, conf):
             return False, 'its last commit is %d days old, but it holds unmerged work' % age, True
         return old, 'its last commit is %d days old' % age, False
     merged = [p for p in own if p.get('merged_at')]
+    if conf['only_merged']:
+        done = [p for p in merged if p['head']['sha'] == repo.tip(b) and repo.has(p['merge_commit_sha'])]
+        if not done:
+            return False, 'no pull request merged its last commit into %s, last commit %d days ago' % (repo.default, age), True
+        p = min(done, key=lambda p: p['merged_at'])
+        tag = repo.tag_on(b, p['merge_commit_sha'])
+        return not tag, 'pull request #%d is merged' % p['number'] + (', but a release may come from here, because the tag %s is on it' % tag if tag else ''), False
     if merged:
         p = max(merged, key=lambda p: p['merged_at'])
         if p['head']['sha'] == repo.tip(b):
@@ -202,6 +304,15 @@ def decide(b, repo, conf):
     return old and not by_hand, 'no pull request, last commit %d days ago' % age, by_hand
 
 
+def filled(conf, repo):
+    """The settings, with what `keep_list` names, or None if nobody has filled that in."""
+    if not conf['keep_list']:
+        return conf
+    shown = run('git', 'show', 'refs/remotes/origin/%s:%s' % (repo.default, conf['keep_list'].partition('#')[0]), check=False)
+    more = listed(shown.stdout, conf['keep_list']) if shown.returncode == 0 else None
+    return None if more is None else {**conf, 'keep': conf['keep'] + more}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--dry-run', action='store_true')
@@ -209,7 +320,11 @@ def main(argv=None):
     ap.add_argument('--settings', default='', metavar='TEXT', help='settings in TOML, which the file may change')
     a = ap.parse_args(argv)
     try:
-        conf, repo = settings(a.config, a.settings), Repo()
+        given, repo = settings(a.config, a.settings), Repo()
+        conf = filled(given, repo)
+        if conf is None:
+            conf, a.dry_run = given, True
+            print('Nothing is deleted, because nobody has filled in %s yet. Name there the branches to keep, or write [] if there are none.\n' % given['keep_list'])
         gone = failed = 0
         doomed, work = [], []
         for b in sorted(repo.branches()):
@@ -221,9 +336,26 @@ def main(argv=None):
             elif by_hand:
                 n = len(repo.unmerged(b))
                 if n:
-                    work.append('%-50s %d commit%s' % (b, n, '' if n == 1 else 's'))
-        for b, sha in [] if a.dry_run else doomed:
-            error = repo.delete(b, sha)
+                    work.append('%-50s %d commit%s, the last one: %s' % (b, n, '' if n == 1 else 's', run('git', 'log', '-1', '--format=%s', sha).stdout.strip()))
+        if a.dry_run:
+            doomed = []
+        if doomed and conf['only_merged']:
+            run('git', 'fetch', '-q', 'origin')
+            repo = Repo()
+            conf = filled(given, repo) or {**given, 'keep': ['*']}
+        for b, sha in doomed:
+            error = None
+            if conf['only_merged']:
+                try:
+                    delete, why, _ = decide(b, repo, conf)
+                    still = delete and repo.running(b, sha)
+                except Failed as e:
+                    error = 'it is not known whether something still uses it. %s' % e
+                else:
+                    if still or not delete:
+                        print('%s stays for now: %s' % (b, '%s has not ended yet' % still if still else why))
+                        continue
+            error = error or repo.delete(b, sha)
             if error:
                 failed += 1
                 print('%s was not deleted: %s' % (b, error))
