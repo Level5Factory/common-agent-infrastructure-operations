@@ -1,6 +1,9 @@
+import datetime
+
 import pytest
 from conftest import load
 
+claims = load('coordination/agent_claims.py')
 bc = load('actions/branch-cleanup/branch_cleanup.py')
 
 
@@ -88,6 +91,19 @@ def test_reservations_only_expire(repo):
     assert repo.run() == {'main', 'used/migration/1', 'used/migration/2', 'used/migration/3'}
     repo.write('.github/branch-cleanup.toml', CLAIMS)
     assert repo.run() == {'main', 'used/migration/3'}
+
+
+def test_a_reservation_by_agent_claims_expires(repo, monkeypatch):
+    now = claims.now()
+    for number, days in ('1', 40), ('2', 2):
+        monkeypatch.setattr(claims, 'now', lambda: now - datetime.timedelta(days=days))
+        assert claims.main(['--as', 'ann', 'reserve', 'migration', number]) == 0
+    repo.sh('git', 'checkout', '-q', '--orphan', 'used/migration/3')
+    repo.commit('work', days_ago=40, work='x')
+    repo.push('used/migration/3')
+    repo.sh('git', 'checkout', '-q', 'main')
+    repo.write('.github/branch-cleanup.toml', CLAIMS)
+    assert repo.run() == {'main', 'used/migration/2', 'used/migration/3'}
 
 
 def test_a_reservation_that_holds_work_does_not_expire(repo, capsys):

@@ -236,3 +236,19 @@ def test_no_file_names_another_repository_of_the_same_owner():
                 named |= {(file, name.lower()) for name in re.findall(r'(?i)\blevel5factory/([\w.-]*[\w-])', f.read().decode(errors='replace'))}
     assert len(named) > 10 and {name for _, name in named} == {
         'common-agent-infrastructure-operations', 'agent-cognition'}  # the second is a public program that a guide tells strangers to install
+
+
+def test_the_readme_lists_every_tool_and_says_when_it_does_not_fit():
+    section = read(ROOT + '/README.md').split('\n## The tools\n')[1].split('\n## ')[0]
+    heads = re.findall(r'(?m)^\| Tool \|.*', section)
+    assert heads and set(heads) == {'| Tool | What it does | Use something else if | Kind |'}
+    rows = [[cell.strip() for cell in row.strip('|').split('|')] for row in re.findall(r'(?m)^\| \[.*', section)]
+    assert all(len(row) == 4 and all(row) for row in rows)
+    guides = {os.path.relpath(path, ROOT) for path in glob.glob(ROOT + '/docs/*.md')}
+    assert not guides - set(re.findall(r'\]\((docs/[^)#]+)', section))  # so no row can get lost
+    text = ''.join(read('%s/%s' % (ROOT, path)) for row in rows for path in re.findall(r'^\[[^]]+\]\((docs/[^)]+)\)', row[0]))
+    text += ''.join(read('%s/%s' % (ROOT, path)) for path in sorted(set(re.findall(r'\(\.\./(examples/[\w./-]+\.yml)\)', text))))
+    # a tool counts as listed if a guide in the list names it, or an example that this guide has copied
+    tools = [os.path.relpath(path, ROOT) for kind in ('actions/*/action.yml', 'tools/*.py', 'coordination/*.py') for path in glob.glob('%s/%s' % (ROOT, kind))]
+    names = {re.sub(r'/action\.yml$|^(tools|coordination)/', '', path) for path in tools}
+    assert not sorted(name for name in names if not re.search(r'(?<![\w-])%s(?![\w-])' % re.escape(name), text))
