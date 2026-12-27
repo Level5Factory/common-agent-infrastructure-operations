@@ -1,5 +1,6 @@
 """Issues that are written from a plan, on a stand-in for GitHub that keeps them in memory."""
 import json
+import urllib.parse
 
 import pytest
 from conftest import ROOT, hosting, load
@@ -21,7 +22,7 @@ class Hub:
             return {'private': self.private}
         if '?' in path:
             page = int(path.rpartition('=')[2])
-            label = path.partition('labels=')[2].partition('&')[0]
+            label = urllib.parse.unquote(path.partition('labels=')[2].partition('&')[0])
             return [{**i, 'labels': [{'name': name} for name in i['labels']]} for i in self.issues if label in i['labels']][(page - 1) * 100:page * 100]
         if path.endswith('/labels'):
             issue = self.issues[int(path.split('/')[-2]) - 1]
@@ -43,7 +44,6 @@ class Hub:
 def hub(box, monkeypatch):
     hub = Hub()
     monkeypatch.setattr(hosting.found('github', ''), 'ask', hub.ask)
-    monkeypatch.setattr(tool, 'PAUSE', 0)
     monkeypatch.setattr(tool.time, 'sleep', lambda seconds: None)
     tool.private.cache_clear()
     hosting.say.cache_clear()
@@ -268,7 +268,7 @@ def test_two_issues_for_one_package(run, hub):
     [{'id': 'P1', 'title': 'x', 'needs': 'P1'}], [{'id': 'P1', 'title': 'x', 'needs': ['P2']}, {'id': 'P2', 'title': 'x', 'needs': ['P1']}],
     [{'id': 'P1', 'title': 'x', 'needs': ['P1']}], [{'id': 'P1', 'title': 'x', 'what': '<!-- plan ends -->'}], [{'id': 'P1', 'title': 'x', 'needs': [['P1']]}],
     [{'id': 'P1', 'title': None}], [{'id': 'P1', 'title': True}], [{'id': 'P1', 'title': 'x', 'done': 0}], [{'id': 'P1', 'title': 'x', 'done': [None]}],
-    [{'id': 'P1', 'title': 'x', 'issue': '7'}], [{'id': 'P1', 'title': 'x', 'what': {'a': 'b'}}], [{'id': 'P1', 'title': 'x', 'what': [['a']]}]])
+    [{'id': 'P1', 'title': 'x', 'issue': '7'}], [{'id': 'P1', 'title': 'x', 'issue': 0}], [{'id': 'P1', 'title': 'x', 'what': {'a': 'b'}}], [{'id': 'P1', 'title': 'x', 'what': [['a']]}]])
 def test_a_plan_that_does_not_hold_together_changes_nothing(run, hub, packages):
     code, _, err = run('--write', packages=packages)
     assert code == 2 and err and not hub.issues
@@ -277,6 +277,11 @@ def test_a_plan_that_does_not_hold_together_changes_nothing(run, hub, packages):
 @pytest.mark.parametrize('settings', [{'lable': 'x'}, {'sections': 'what'}, {'sections': {'what': None}}, {'sections': {'what': True}}, {'title': 1}, {'title': '{size}'}, {'title': '{ id }'}, {'label': ''}, {'label': 'a,b'}])
 def test_settings_that_cannot_be_used(run, settings):
     assert run(**settings)[0] == 2
+
+
+@pytest.mark.parametrize('label', ['area/plan', 'kind: plan & more', 'plän'])
+def test_a_label_with_other_signs(run, hub, label):
+    assert run('--write', label=label)[0] == run(label=label)[0] == 0 and len(hub.issues) == 2
 
 
 def test_other_sections_and_titles(run, hub):

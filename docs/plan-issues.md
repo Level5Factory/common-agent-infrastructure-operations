@@ -18,12 +18,12 @@ It ends with 0 if every open issue is as the plan says, with 1 if something diff
 
 ## The plan
 
-Copy [`examples/plan.yaml`](../examples/plan.yaml). TOML and JSON work too, and need no PyYAML. Give the plan a name under `issues.name`, and keep it: the name stands in the issues, and tells them from those of another plan. Keep the label too. The issues are found by it, so with another one they would all be opened a second time. To change it, rename the label on GitHub first. A package needs an `id`, and what the pattern of the title names, usually a `title`. All other fields are up to you:
+Copy [`examples/plan.yaml`](../examples/plan.yaml). TOML and JSON work too, and need no PyYAML. Give the plan a name under `issues.name`, and keep it: the name stands in the issues, and tells them from those of another plan. Keep the label too. The issues are found by it, so with another one they would all be opened a second time. To change it, rename the label on GitHub first. For the same reason, don't take it off an issue, unless the plan names that issue's number. A package needs an `id`, and what the pattern of the title names, usually a `title`. All other fields are up to you:
 
 | Field | What happens with it |
 | --- | --- |
 | `needs` | The ids of the packages that have to be done first. The issue names their issues, so those are opened first. For this, `sections` has to have `needs`, as it does by default |
-| `issue` | The number of an issue that exists already. The plan's part is added below its text, and the issue gets the label |
+| `issue` | The number of an issue that exists already. The plan's part is added below its text, and the issue gets the label and the title from the plan |
 | Any other | It is written if `sections` names it: a list as points, a text as it is. In YAML, put a word such as `yes`, or a number, in quotes |
 
 Under `issues` also stand the settings: the `label`, the pattern of the `title`, the `sections` with their headings, and the title and first words of an `overview`, one more issue that lists all packages and ticks off those whose issue is closed. If your repository has a form for issues, use its headings in `sections`. They take the place of the default ones, so keep `needs: Needs` among them.

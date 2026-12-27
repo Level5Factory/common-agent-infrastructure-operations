@@ -16,7 +16,7 @@ packages:
 
 issues:
   name: invoices # yours. It stands in the issues, so don't change it later
-  # The rest may be left out. The values are the defaults, but for `overview` and `intro`, which are empty.
+  # The rest may be left out. The values are the defaults. Only `overview` and `intro` are empty by default.
   label: plan # the issues are found by it, so don't change it later either
   title: "{id}: {title}"
   sections: # which fields become a part of the issue, in this order, and the heading of each

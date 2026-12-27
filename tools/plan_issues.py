@@ -38,8 +38,6 @@ MARKED = re.compile(r'<!-- plan: ([\w.-]+)/([\w.-]+) -->')
 NAME, FIELD = r'\w[\w.-]*', re.compile(r'\{([^{}]*)\}')
 MEND = ('Put the marks back, `%s` before the part that comes from the plan and `%s` after it, with `%s` as the id for the overview. Or take that part out, and '
         'name the issue in the plan as the `issue` of its package. If it has nothing to do with this plan, take the label off.' % (START % ('NAME', 'ID'), END, OVERVIEW))
-LONGEST = 256, 65536, 131000  # signs in a title and in a text, which is what GitHub takes, and bytes in a text, which is what Linux hands to gh
-PAUSE = 1  # second between two changes, which is what GitHub asks for
 
 
 class Wrong(Exception):
@@ -75,8 +73,8 @@ def load(path):
         needs = one.get('needs', [])
         if not isinstance(needs, list) or not all(isinstance(x, str) and x in packages for x in needs):
             raise Wrong('%s: `needs` of %s is not a list of packages in this plan. Put a number in quotes.' % (path, name))
-        if type(one.get('issue', 1)) is not int:
-            raise Wrong('%s: `issue` of %s is not a number' % (path, name))
+        if type(one.get('issue', 1)) is not int or one.get('issue', 1) < 1:
+            raise Wrong('%s: `issue` of %s is not the number of an issue' % (path, name))
         for field in settings['sections']:
             value = one.get(field, [])
             if not all(isinstance(x, str) and x.strip() for x in (value if isinstance(value, list) else [value])):
@@ -157,7 +155,7 @@ def existing(packages, settings):
     found: dict[str, dict] = {}
     unmarked = []
     titles = {settings['overview'], *(title(one, settings['title']) for one in packages.values() if not one.get('issue'))}
-    for issue in hosting.every('repos/{owner}/{repo}/issues?state=all&labels=%s' % urllib.parse.quote(settings['label'])):
+    for issue in hosting.every('repos/{owner}/{repo}/issues?state=all&labels=%s' % urllib.parse.quote(settings['label'], safe='')):
         if issue.get('pull_request'):
             continue
         pairs = marks(issue)
@@ -229,8 +227,8 @@ def work(packages, settings, order, have, numbers):
         issue = have.get(name)
         body = placed(issue['body'] if issue else '', name, new, settings)
         long = len(heading), len(body), len(body.encode())
-        if any(one > most for one, most in zip(long, LONGEST)):
-            raise Wrong('%s: its title or its text is too long: %d and %d signs, or %d bytes, and %d, %d and %d are possible' % (name, *long, *LONGEST))
+        if any(one > most for one, most in zip(long, hosting.host().LONGEST)):
+            raise Wrong('%s: its title or its text is too long: %d and %d signs, or %d bytes, and %d, %d and %d are possible' % (name, *long, *hosting.host().LONGEST))
         if not issue or (issue['title'], lines(issue['body'])) != (heading, body) or not labelled(issue['labels'], settings):
             yield name, issue, heading, new, body
 
@@ -265,7 +263,7 @@ def run(path, write=False, texts=False):
                 raise Wrong('Issue #%d for %s did not get the label `%s`, perhaps because your account may not set one. Set it before you run this again, '
                             'or the issue is opened a second time.' % (made['number'], name, settings['label']))
             numbers[name] = made['number']
-            time.sleep(PAUSE)
+            time.sleep(hosting.host().APART)
         done[bool(issue)] += 1
         print('%s %s%s' % (('changed' if issue else 'opened') if write else 'change' if issue else 'open', name, ' #%d' % numbers[name] if name in numbers else ''))
     left = [(name, issue['number']) for name, issue in gone.items() if issue['state'] != 'closed']

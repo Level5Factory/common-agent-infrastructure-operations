@@ -11,6 +11,8 @@ CODE_HOST, and has
     release(tag, commit, title, notes, files)      make a release, with the text in the file `notes`.  Only the release action needs it
 
     LINK                                           a pattern for the address of an issue or a pull request there: its `owner/name`, and its number
+    LONGEST, APART                                 how many signs the title of an issue and its text may have, and how many bytes the text, and how
+                                                   many seconds to wait between two changes.  Only tools that write issues need them
 
 and raises Failed if there is no answer, Missing if there is nothing at this path, and Nothing if the host has no such thing at all, as one
 without workflows.  Then the tool goes on with what CALLS has for that, and says so, or stops if it cannot do without.
