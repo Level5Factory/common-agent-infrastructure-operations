@@ -57,9 +57,12 @@ class Clone:
     def text(self, *args, ok=(0,), stdin=''):
         return self.git(*args, ok=ok, stdin=stdin).stdout.strip()
 
-    def names(self, command, *args):
-        """File names, whatever characters they have."""
-        return set(filter(None, self.git(command, '-z', *args).stdout.split('\0')))
+    def names(self, command, *args, skip=0):
+        """File names, whatever characters they have.  `skip` leaves out what comes before each."""
+        found = [name[skip:] for name in self.git(command, '-z', *args).stdout.split('\0')[:-1]]
+        if '' in found:
+            raise Failed('git %s names a file without a name, as when a damaged disk gives back zeros. Check the disk' % command)
+        return set(found)
 
     def files(self, old, new):
         """The files that differ, both names if one was renamed"""
@@ -71,7 +74,7 @@ class Clone:
         return {ref.removeprefix(prefix): commit for ref, commit in map(str.split, lines) if ref != prefix + 'HEAD'}
 
     def commit(self, name):
-        return self.text('rev-parse', '-q', '--verify', name + '^{commit}', ok=(0, 1, 128))
+        return self.text('rev-parse', '-q', '--verify', name + '^{commit}', ok=(0, 1) if name == 'HEAD' else (0, 1, 128))  # a branch need not have an upstream
 
     def tree(self, commit):
         return self.text('rev-parse', commit + '^{tree}')
@@ -91,7 +94,7 @@ class Clone:
 
     def changes(self):
         """The files that are not committed.  A submodule counts if its commit is another one."""
-        return {line[3:] for line in self.names('status', '--porcelain', '--no-renames', '--untracked-files=all', '--ignore-submodules=dirty')}
+        return self.names('status', '--porcelain', '--no-renames', '--untracked-files=all', '--ignore-submodules=dirty', skip=3)
 
     def moved(self):
         """{submodule: the commit recorded for it} where another commit is checked out"""

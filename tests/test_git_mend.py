@@ -1,4 +1,5 @@
 import shutil
+import subprocess
 
 import pytest
 from conftest import load
@@ -401,6 +402,14 @@ def test_what_others_and_you_did_since(work, capsys):
     work.commit('more', d='d')
     status, said = trace(capsys, 'HEAD~1', 'HEAD', '--onto', 'main')
     assert status == 1 and 'HEAD~1: in main, as %s' % by in said and 'HEAD: 1 commit not in main; the work up to' in said
+
+
+@pytest.mark.parametrize('status, said, ask', [(0, '\0\0', lambda clone: clone.files('a', 'b')), (0, ' M \0', lambda clone: clone.changes()),
+                                               (128, '', lambda clone: clone.commit('HEAD'))])
+def test_what_git_cannot_read_is_not_taken_for_no_work(monkeypatch, status, said, ask):
+    monkeypatch.setattr(mend.subprocess, 'run', lambda *args, **more: subprocess.CompletedProcess([], status, said, ''))
+    with pytest.raises(mend.Failed, match='^git (diff-tree|status) names a file without a name|^git rev-parse: '):
+        ask(mend.Clone())
 
 
 def test_a_submodule_that_moved_is_work(box, capsys):
