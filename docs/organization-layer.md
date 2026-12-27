@@ -37,6 +37,7 @@ What cannot be called, such as a security policy or a part of the instructions f
    | --- | --- |
    | `checks.yml` | [Checks](checks.md). A private repository calls it with `one-job: true`, and pays for one job |
    | `branch-cleanup.yml` | [Branch clean-up](branch-cleanup.md) |
+   | `code-scanning.yml` | Nothing here: GitHub's CodeQL. See [code scanning](checks.md#githubs-own-code-scanning) |
    | `main-guard.yml` | [Main guard](main-guard.md) |
    | `pins.yml` | Nothing. It checks the layer itself |
 

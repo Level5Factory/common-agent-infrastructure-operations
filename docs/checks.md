@@ -39,3 +39,30 @@ Each tool also reads its own settings from your repository. ruff uses its standa
 A workflow has to name every action and workflow of somebody else by commit. One that belongs to the same owner as your repository may be named by branch, so that your repositories can follow [your organization's layer](organization-layer.md). A `zizmor.yml` of your own replaces this rule.
 
 Only Python code gets types, tests and a security scan so far. For another language, add jobs of your own.
+
+## GitHub's own code scanning
+
+In a public repository, also turn on GitHub's [code scanning](https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning), which is free there. It follows data through the code, so it finds faults that `security` cannot see, and it knows more languages. There are two ways, and only one of them at a time:
+
+- **A switch**, best for a few repositories. Somebody who administers the repository opens its settings: **Advanced Security**, **CodeQL analysis**, **Set up**, **Default** ([GitHub's guide](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configure-code-scanning)). It needs no file, and GitHub keeps it up to date.
+- **A workflow**, best for many repositories, or if agents set them up, because it needs nobody at the settings. [Your organization's layer](organization-layer.md) holds [`code-scanning.yml`](../examples/organization-layer/code-scanning.yml), and each repository calls it as below. It scans workflows, and Python where there is any. Name other languages under `languages`, if CodeQL [can read them without a build](https://docs.github.com/en/code-security/code-scanning/creating-an-advanced-setup-for-code-scanning/codeql-code-scanning-for-compiled-languages). It does nothing in a private repository, because GitHub asks for a paid plan there. If you have one, take the job's `if` out of your layer's copy.
+
+```yaml
+name: code scanning
+on:
+  pull_request:
+  push: # what GitHub compares a pull request with
+    branches: [main]
+  schedule: # new rules find faults in code that nobody has changed
+    - cron: "41 5 * * 2"
+permissions: # as many as the called job has, or GitHub refuses to start it
+  contents: read
+  security-events: write
+jobs:
+  scan:
+    uses: your-org/shared/.github/workflows/code-scanning.yml@main
+```
+
+Either way, GitHub adds a check with what the scan found. It [fails](https://docs.github.com/en/code-security/how-tos/manage-security-alerts/manage-code-scanning-alerts/triage-alerts-in-pull-requests) if the change brings a finding of the severity error, critical or high, and like every check that fails, that stops [the merge](review-and-merge.md). Milder findings are shown on the pull request and stop nothing. If a finding is wrong, somebody who may write to the repository dismisses it there and says why.
+
+The merge waits for every workflow that runs on the commit, and the scan ends only once GitHub has worked out the findings. But nobody would notice a scan that never started. So also name the scan itself under `checks`, as `code scanning: scan / scan` for this workflow. For the switch, name what GitHub shows on a pull request for each language. Do this only where the scan runs, because the merge takes a named check that was skipped as one that did not run.
