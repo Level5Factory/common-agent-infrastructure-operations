@@ -47,6 +47,12 @@ ALSO = {'\xe4': 'ae', '\xf6': 'oe', '\xfc': 'ue', '\xf8': 'oe', '\xe5': 'aa', '\
 ODD = re.compile(  # what hardly belongs to a term: quotes, brackets, signs of a pattern, a comma at an end, the start of an entry, a remark behind a dash or a colon
     r'["\u201c\u201d\u201e\xab\xbb`<>\[\]{}()|*\\^$=;\t]|,(?:\s|$)|^(?:[-+\u2022]|\d+[.)])\s|^\'|\'$|\s(?://|--|[-\u2013\u2014])\s|[:\uff1a](?:\s|$)|^\w+\s*[:\uff1a](?!//)')
 GAP = r'(?:[^\w\n]|_|\n(?![^\S\n]*\n))*+(?:[ts]m(?![^\W_])(?:[^\w\n]|_)*+)?'  # what may stand between two words of a term: no letters but the sign of a trade mark, and no empty line
+PAGES = (  # what a code host shows behind orgs/acme/ and users/acme/, where no repository stands
+    'actions|agents|announcement|attestations|audit-log|billing|blocks|campaigns|code-scanning|code-security|codespaces|copilot|dashboard|dependabot|discussions|domains?|events|'
+    'external-groups?|failed_invitations|followers|following|gists|gpg_keys|hooks|hovercard|insights|installations?|interaction-limits|invitations|issue-types|issues|keys|members|'
+    'memberships|migrations|orgs|outside_collaborators|packages|people|personal-access-tokens?|personal-access-token-requests|private-registries|projects|projectsV2|properties|'
+    'public_members|pulls|received_events|repos|repositories|rulesets|secret-scanning|security|security-advisories|security-managers|settings|social_accounts|sponsoring|sponsors|'
+    'sponsorships|ssh_signing_keys|starred|subscriptions|team-sync|teams')
 FIELD = r'["\'\s,;&]+(?:--repo(?:sitory)?[\s=]+|(?:repo(?:sitory)?(?:[_-]?name)?|name|project)["\']?\s*[:=]\s*)["\']?'  # "owner": "acme", "repo": "tools"
 
 
@@ -113,8 +119,8 @@ def command_of_push():
         try:
             with open('%s/%d/cmdline' % (PROC, number), 'rb') as f:
                 words = f.read().split(b'\0')[:-1]
-            with open('%s/%d/stat' % (PROC, number)) as f:
-                number = int(f.read().rpartition(')')[2].split()[1])
+            with open('%s/%d/stat' % (PROC, number), 'rb') as f:
+                number = int(f.read().rpartition(b')')[2].split()[1])
         except OSError:
             exact = False
             try:  # no Linux; here the borders between the words are lost.  Behind a `=` all is the title of that column, so each has its own -o
@@ -123,7 +129,7 @@ def command_of_push():
             except (OSError, ValueError, IndexError):
                 break
         if words and re.fullmatch(rb'git(?:\.exe)?', os.path.basename(words[0])) and b'push' in words:
-            return [text_of(word) for word in words[words.index(b'push') + 1:]], exact
+            return [typed(word) for word in words[words.index(b'push') + 1:]], exact
     return None, exact
 
 
@@ -131,7 +137,7 @@ def settings(name):
     r = run('config', '--get-all', name)
     if r.returncode not in (0, 1):  # 1 says that nothing is set
         raise Unchecked('git config: %s' % text_of(r.stderr).strip())
-    return text_of(r.stdout).split('\n')[:-1]
+    return typed(r.stdout).split('\n')[:-1]
 
 
 OPTION = re.compile(r'(?s)--pu[a-z-]*(?:=(.*))?|-[a-zA-Z46]*?o(.*)')  # git knows a long one by its first letters
@@ -173,6 +179,11 @@ def fits(pattern, name):
 
 def text_of(data):
     return tidy(as_text(data)[0])
+
+
+def typed(data):
+    """As it stands there, so that git gets the same bytes again: `text_of` puts a letter and its accent together."""
+    return data.decode('utf-8', 'surrogateescape')
 
 
 def bytes_of(text):
@@ -234,10 +245,8 @@ class List:
             except re.error as e:
                 raise Unchecked('%s, line %d is not a regular expression' % (self.name, n)) from e
         for n, owner in self.owners:  # each of its repositories that is not named as public, also one that is newer than the list
-            known = '|'.join(re.escape(name.partition('/')[2]) for name in self.public if name.partition('/')[0].lower() == owner.lower())
-            pattern = (r'(?<![\w.@-])(?<!orgs/)(?<!users/)(?<!sponsors/)%s(?:/|\\{1,2}(?=[\w.-]{4})|%s)(?!(?:%s)(?:\.wiki)?(?:\.git|\.svg)?(?!_*[^\W_]|-+\w|\.\w))[\w.-]*\w'
-                       % (re.escape(owner), FIELD, known or '/'))
-            self.terms.append((n, re.compile(pattern, re.I), max(re.findall('[a-z0-9]+', owner.lower()), key=len, default=''), None))
+            public = [name.partition('/')[2] for name in self.public if name.partition('/')[0].lower() == owner.lower()]
+            self.terms.append((n, of_owner(owner, public), max(re.findall('[a-z0-9]+', owner.lower()), key=len, default=''), None))
             if not owner.isascii():
                 self.rough[n] = roughly(owner)
         if not (self.terms or self.zones or self.authors):
@@ -313,6 +322,17 @@ def letter(sign):
     return '(?:%s)' % '|'.join(map(re.escape, sorted(ways - {''}, key=len, reverse=True)))
 
 
+def of_owner(owner, public):
+    """A pattern for the name of each repository of this owner but the public ones."""
+    owner = re.escape(owner)
+    name = r'(?!(?:%s)(?:\.wiki)?(?:\.git|\.svg)?(?!_*[^\W_]|-+\w|\.\w))[\w.-]*\w' % ('|'.join(map(re.escape, public)) or '/')
+    page = '|'.join(r'(?<=%s/%s/)' % (word, owner) for word in ('orgs', 'users', 'organizations', 'sponsors'))
+    start = r'(?:(?<![^\W_])(?<![^\W_]-)(?<!\.)|(?<=\.\.)|(?<=\.github\.))'  # my-acme and git.acme are others, but com.github.acme is this one
+    between = r'(?:/| / |\\{1,2}(?=[\w.-]{4})|%s|(?<=\.github\.%s):|\.git(?:hub|lab)\.io/)' % (FIELD, owner)
+    packages = r'(?:orgs|users)/%s/packages(?:/[\w-]+/(?:package/|(?!package/))|[^\s"\'<>]{0,200}[?&]repo_name=)' % owner
+    return re.compile(r'(?:%s%s%s(?!(?:%s)(?:%s)(?![\w.-]))|%s)%s' % (start, owner, between, page, PAGES, packages, name), re.I)
+
+
 def roughly(word):
     return re.compile(''.join(re.escape(sign) if sign.isascii() else '(?:%s|%s)' % (re.escape(sign), letter(sign)) for sign in word.lower()))
 
@@ -327,17 +347,20 @@ def names_of(data):
     return [kind(b'blob %d\0' % len(data) + data).hexdigest() for kind in (hashlib.sha1, hashlib.sha256)]
 
 
-def with_host(path):
-    """Whether it leads through a host, as in vendor/git.example/acme/tools.  Behind one stands an owner, and elsewhere often a folder with that name."""
-    return bool(re.search(r'\w\.[a-z]+/', path))
+def tells_owners(path):
+    """Whether an owner may stand in this path: behind a host, as in vendor/git.example/acme/tools, or behind an `@`, as in
+    node_modules/@acme/tools.  Elsewhere it is often a folder with that name."""
+    return bool(re.search(r'\w\.[a-z]+/|(?:^|/)@', path))
 
 
-def names_a_file(text, place):
-    """Whether this place stands in a line with which a diff names a file, and in no address there."""
+def of_no_repository(text, place):
+    """Whether the name of an owner at this place is only that of a folder in a line with which a diff names a file, or the start of a
+    branch in a message that git or its host wrote."""
     first, last = max(0, place - 10000), place + 10000  # farther than two paths can reach, so that a long line costs no time
     start, end = text.rfind('\n', first, place) + 1, text.find('\n', place, last)
     row = text[start or first:end if end >= 0 else last]
-    return bool(re.match(r'(?:= )?(?:diff --(?:git|cc|combined) |--- a/|\+\+\+ b/|(?:rename|copy) (?:from|to) |Binary files )', row)) and not with_host(row)
+    return bool(re.match(r'(?:= )?(?:diff --(?:git|cc|combined) |--- a/|\+\+\+ b/|(?:rename|copy) (?:from|to) |Binary files )', row)) and not tells_owners(row) \
+        or bool(re.search(r'\bMerge (?:pull request #\d+ from |(?:remote-tracking )?branch(?:es)? \'(?:origin/)?)$', text[max(first, place - 60):place]))
 
 
 def by_chance(text, start, end):
@@ -374,7 +397,7 @@ class Search:
         self.all = known  # none of their terms is shown, also where a list does not hold
         self.rules = [ls for ls in known if not (url and ls.keeps(url))]
         self.accented, self.hidden = ([ls for ls in map(List.accented, some) if ls.terms] for some in (self.rules, self.all))
-        self.found, self.closed, self.objects, self.known = {}, {}, None, {}  # a dict keeps the order, and each finding once
+        self.found, self.closed, self.objects, self.known, self.sizes = {}, {}, None, {}, {}  # a dict keeps the order, and each finding once
         self.met, self.near = set(), {}  # the words of all texts so far, and the terms that each of a few may belong to
         self.ways, self.seen = {}, None  # where folders lie in their repository, and the files that somebody has looked at
         self.began, self.told = time.monotonic(), 0
@@ -417,7 +440,7 @@ class Search:
             terms = ((a, n, *m.span(), '%s, line %d' % (ls.name, n)) for a, ls in enumerate(rules) for n, term, word, edge in ls.terms
                      if (not word or word in near) and not (binary and edge is EDGE) for m in term.finditer(low if edge else form)
                      if (edge.match(form, m.start()) and edge.match(form, m.end()) and not by_chance(form, *m.span()) if edge
-                         else n not in dict(ls.owners) or not names_a_file(form, m.start())))
+                         else n not in dict(ls.owners) or not of_no_repository(form, m.start())))
             for order, n, start, end, term in itertools.chain(terms, ((len(rules), 0, start, end, KEY + whose) for start, end, whose in keys(form))):
                 ends = [m.start() for m in re.finditer('\n', form)] if ends is None else ends
                 first, last = (bisect.bisect_left(ends, place) for place in (start, end))
@@ -521,19 +544,20 @@ class Search:
 
     def name(self, path, where=None):
         """The path as it may be shown.  With `where` it is a new name, so a term in it is a finding."""
-        shown = self.shown(path, '') or self.shown('/'.join(self.shown(part, '***') for part in path.split('/')), '(a file with such a name)')
+        but = self.folders(path)
+        shown = self.shown(path, '', but) or self.shown('/'.join(self.shown(part, '***', but) for part in path.split('/')), '(a file with such a name)', but)
         if where is not None:
-            self.say(bytes_of(path), '%s, its name%s' % (shown, where), but=self.folders(path))
+            self.say(bytes_of(path), '%s, its name%s' % (shown, where), but=but)
         return shown
 
     def folders(self, path):
         """The terms that don't count in this path, because a folder is often named like an owner."""
-        return () if with_host(path) else {'%s, line %d' % (ls.name, n) for ls in self.rules for n, _ in ls.owners}
+        return () if tells_owners(path) else {'%s, line %d' % (ls.name, n) for ls in self.all for n, _ in ls.owners}
 
-    def shown(self, text, instead):
-        """The text, if no term stands in it, also none that only shows in the letters of another code."""
+    def shown(self, text, instead, but=()):
+        """The text, if no term stands in it but these, also none that only shows in the letters of another code."""
         others = [tidy(way) for data in bytes_of(text) for way in in_other_letters(data)] if self.hidden and not text.isascii() else []
-        return instead if any(self.hits(text, self.all)) or any(any(self.hits(way, self.hidden)) for way in others) else text
+        return instead if any(term not in but for hits in (self.hits(text, self.all), *(self.hits(way, self.hidden) for way in others)) for _, term, _ in hits) else text
 
     def data(self, data, path):
         found, closed = self.look(data)
@@ -620,28 +644,41 @@ class Search:
             fields = text_of(row[parents:]).split()
             before = [thing for thing, mode in zip(fields[parents + 1:], fields[:parents]) if mode not in ('000000', '160000')]
             if fields[parents] in ('000000', '160000'):  # deleted, or a submodule
-                gone.setdefault(commit, []).extend(before)
+                gone.setdefault(commit, []).extend((path, thing) for thing in before)
             changes.append((commit, path, fields[parents], fields[-2], before, set(fields[-1]) == {'A'}))
         for done, (commit, path, mode, thing, before, added) in enumerate(changes):
             self.alive(done, len(changes))
             if added:
                 self.name(path, ' in commit ' + commit)
             if mode not in ('000000', '160000'):  # a file that the same commit takes away elsewhere may have moved here
-                self.change(thing, before + (gone.get(commit, []) if added else []), path, ' in commit ' + commit)
+                self.change(thing, before, path, ' in commit ' + commit, gone.get(commit, []) if added else [])
 
-    def change(self, new, old, path, where):
+    def change(self, new, old, path, where, gone):
         """A term counts if its line is in none of the versions before, and what cannot be read if none of them holds the same."""
-        if new in old:
+        if new in old or any(thing == new for _, thing in gone):
             return
         found, closed = self.known_look(new)
+        if not (found or closed):
+            return
+        old, shown = old + self.alike(new, path, gone), self.name(path)
         before = ['\n%s\n' % text_of(self.read(t)[1]) for t in old] if found else []
         seen = {why for t in old for _, why in self.known_look(t)[1]} if closed else ()
         for place, term, whole in found:
             if whole is None or not any('\n%s\n' % whole in text for text in before):
-                self.note('%s%s%s: %s' % (self.name(path), place, where, term))
+                self.note('%s%s%s: %s' % (shown, place, where, term))
         for place, why in closed:
             if why not in seen:
-                self.closed['%s%s%s: cannot be read, %s' % (self.name(path), place, where, why)] = True
+                self.closed['%s%s%s: cannot be read, %s' % (shown, place, where, why)] = True
+
+    def alike(self, new, path, gone):
+        """Which of the files that the same commit takes away may be the new one, in another place and changed: those with the same name, and
+        those of about the same size, a few of each.  To look at all of them would take long where a large folder goes away."""
+        if not gone:
+            return []
+        if more := [thing for thing in {new, *(thing for _, thing in gone)} if thing not in self.sizes]:
+            self.sizes.update(zip(more, map(int, git('cat-file', '--batch-check=%(objectsize)', given='\n'.join(more).encode() + b'\n').split())))
+        nearest = sorted(gone, key=lambda one: abs(self.sizes[one[1]] - self.sizes[new]))
+        return [thing for _, thing in [one for one in nearest if one[0].rpartition('/')[2] == path.rpartition('/')[2]][:8] + nearest[:8]]
 
     def known_look(self, thing):
         if thing not in self.known:
@@ -650,7 +687,7 @@ class Search:
 
     def reference(self, name, thing):
         """A branch or tag by its name; the commit that it leads to."""
-        self.say(bytes_of(name), 'the name of a branch or tag')
+        self.say(bytes_of(name), 'the name of a branch or tag', but=self.folders(name))  # often acme/topic, and refs/remotes/acme/main
         inner = thing
         kind, data = self.read(inner)
         while kind == 'tag':
@@ -714,13 +751,15 @@ class Search:
         If git said nothing at all, for every branch and tag."""
         found, own, told = [], self.own(''), {name for _, _, name, _ in sent}
         for place in places:
-            source, colon, goal = place.removeprefix('+').partition(':')
+            before, colon, goal = place.removeprefix('+').rpartition(':')  # as git does it, because `HEAD^{/fix: typo}` has one too
+            asked, goal = (before, goal) if colon else (goal, '')
+            source, goal = (text_of(name.encode('utf-8', 'surrogateescape')) for name in (asked, goal))
             if '*' in source and source[0] != '^':
                 found += [(name, thing) for thing, name in own if fits(source, name) and not any(fits(other[1:], name) for other in places if other[0] == '^')]
             elif not source and colon and not goal:  # and nothing before the colon, but something behind it, takes a branch away
                 found += [(name, thing) for thing, name in own if name in at and name not in told and run('merge-base', '--is-ancestor', at[name], thing).returncode]
             elif source and source[0] != '^':
-                thing, _, kind = text_of(git('cat-file', '--batch-check=%(objectname) %(objecttype)', given=source.encode() + b'\n')).strip().rpartition(' ')
+                thing, _, kind = text_of(git('cat-file', '--batch-check=%(objectname) %(objecttype)', given=asked.encode('utf-8', 'surrogateescape') + b'\n')).strip().rpartition(' ')
                 here = run('symbolic-ref', '-q', 'HEAD').stdout.decode().strip() if source == 'HEAD' else ''
                 if kind != 'missing':
                     found.append((goal or here or source, thing))

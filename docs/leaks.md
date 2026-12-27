@@ -32,8 +32,8 @@ It is three files: `leaks.py`, `leaks_forms.py` and `leaks_keys.py`. If you copy
    | `term:` | A term exactly as it stands, also with brackets, quotes or a colon in it |
    | `zone:` | Commits may carry only the time zones named this way |
    | `author:` | Only such authors and committers, as `name <address>` |
-   | `owner:` | Every repository of this owner is private, also one that is newer than the list, unless a `public:` line names it. The name of the owner alone passes, and so does a folder named like it in the path of a file, also where a diff names that file, but not within an archive |
-   | `public:` | Such a repository, as `owner/name`. One named `.github` needs a line too |
+   | `owner:` | Every repository of this owner is private, also one that is newer than the list, unless a `public:` line names it. It counts as `acme/tools` or `@acme/tools`, as an owner and a name next to each other in settings, and as a page such as `acme.github.io/tools`. A term such as `acme/tools` is found in more forms, for example `acme-tools`, so name those that you know too. The name of the owner alone passes. So does a folder or a branch named like it, also where a diff or the message of a merge names that, but not within an archive |
+   | `public:` | Such a repository, as `owner/name`. One named `.github` needs a line too, and so does a team or a package, as in `@acme/name` |
    | `private:` | A repository that this list doesn't guard, because its terms belong there. With the host in front, such as `git.example/acme/tools`, only there; without it, on every host. If every list has such a line for it, nothing looks at a push to it, also not for keys |
 
    A comment needs a line of its own. If links to chats or sessions with your agents are private, a `re:` line with the start of such an address finds them all.
@@ -146,7 +146,7 @@ python3 leaks_try.py                               # this guard
 python3 leaks_try.py --variable MY_LIST -- my-verifier before-push   # another one
 ```
 
-It makes a repository for each attempt, hides an invented term or key in it, and really pushes, to a folder on your computer. It names each attempt that gets through, and each harmless text that is stopped. Try any command that you name in `leaks.check` with it. If you find a new way past the guard, add it there first.
+It makes a repository for each attempt, hides an invented term or key in it, and really pushes, to a folder on your computer. It names each attempt that gets through, and each harmless text that is stopped. Try any command that you name in `leaks.check` with it. `--variable` names the variable in which your guard expects the file with the terms, and `--terms FILE` gives it the same terms in a form of its own; the usual ones stand in `TERMS` at the start of the program. If you find a new way past the guard, add it there first.
 
 ## What it cannot do
 

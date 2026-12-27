@@ -699,6 +699,17 @@ def test_the_attempts_see_a_check_that_lets_all_pass_or_nothing(capsys):
     assert attempts.main(['--only', 'harmless', '--', 'false']) == 1 and 'stopped for nothing: harmless, German' in capsys.readouterr().out
 
 
+def test_the_attempts_give_another_guard_its_own_list(box, capsys):
+    """In the variable that it reads, and in the form that it reads."""
+    terms, guard = box.tmp / 'own.txt', ['env', '-u', 'LEAKS_LISTS', 'sh', '-c', 'exec %s %s/tools/leaks.py --list "$OWN_LIST" "$@"' % (sys.executable, ROOT), 'sh']
+    terms.write_text(attempts.TERMS)
+    assert attempts.main(['--only', 'link', '--', *guard]) == 0 and attempts.main(['--only', 'harmless', '--', *guard]) == 1  # it finds no list, and stops all
+    assert attempts.main(['--only', 'harmless', '--variable', 'OWN_LIST', '--terms', str(terms), '--', *guard]) == 0
+    terms.write_text('robin\n')
+    capsys.readouterr()
+    assert attempts.main(['--only', 'link', '--variable', 'OWN_LIST', '--terms', str(terms), '--', *guard]) == 1 and 'gets through: link' in capsys.readouterr().out
+
+
 def test_the_attempts_say_what_they_could_not_try(capsys, monkeypatch):
     monkeypatch.setitem(attempts.PLACES, 'the message', lambda box: box.git('no-such-command'))
     assert attempts.main(['--only', 'place', '--', 'false']) == 2
@@ -707,7 +718,11 @@ def test_the_attempts_say_what_they_could_not_try(capsys, monkeypatch):
 
 @pytest.mark.parametrize('text, found', [
     ('https://git.example/Acme/hidden', True), ('git@git.example:acme/hidden.git', True), ('acme/tools and acme/tools.git, acme/Site/issues/1 and acme/tools.', False),
-    ('acme/tools-internal', True), ('acme/tools.internal', True), ('acme/ and my-acme/x', False), ('mail@acme/x', False)])
+    ('acme/tools-internal', True), ('acme/tools.internal', True), ('acme/ and my-acme/x, .acme/x, git.acme/x', False), ('npm install x@acme/hidden', True), ('-acme/hidden', True), ('...acme/hidden', True),
+    ('"@acme/hidden": "1"', True), ('/@acme/hidden/-/hidden-1.0.tgz', True), ('@acme/tools@1.0, @acme', False), ('_acme/hidden_', True), ('/Users/acme/hidden', True), ('orgs/acme/hidden', True), ('orgs/acme/projects-hidden', True),
+    ('orgs/acme/packages/container/package/hidden', True), ('orgs/acme/packages/npm/hidden', True), ('orgs/acme/packages?repo_name=hidden', True), ('orgs/acme/packages, orgs/acme/packages/npm/package/tools, orgs/acme/packages?repo_name=tools', False),
+    ('orgs/acme/repositories, organizations/acme/settings/apps, users/acme/repos?page=1', False), ('acme.github.io/hidden', True), ('acme.github.io/ and acme.github.io/site/x', False), ('com.github.acme:hidden:1', True), ('acme / hidden', True),
+    ('Merge pull request #1 from acme/hidden', False), ("Merge branch 'acme/main'", False), ("Merge branch 'x' of git.example:acme/hidden", True)])
 def test_all_repositories_of_an_owner_are_private_but_those_that_are_named(private, said, text, found):
     private('owner:acme', 'public:acme/tools', 'public:ACME/site')
     assert said('-', given=text)[1] == (['the text:1: list 1, line 2'] if found else [])
@@ -848,6 +863,43 @@ def test_a_fault_of_the_guard_itself_does_not_pass(box, private, said, monkeypat
     monkeypatch.setattr(leaks.Search, 'files', lambda *a: 1 / 0)
     code, out, err = said('-', given='fine')
     assert (code, out) == (2, []) and 'not checked: the guard itself failed, ZeroDivisionError in test_leaks.py' in err
+
+
+def test_a_file_in_such_a_folder_is_named_and_so_is_nothing_of_a_remote(box, private, said):
+    private('owner:acme', 'zorb')
+    box.commit('start', **{'src/acme/core.py': 'one\n'})
+    box.sh('git', 'push', '-q', 'origin', 'main:acme/topic')
+    box.sh('git', 'remote', 'rename', 'origin', 'acme')
+    assert said('--history')[:2] == (0, [])
+    start = box.commit('more', **{'src/acme/core.py': 'one\na zorb\n'})
+    assert said('.')[1] == ['src/acme/core.py:2: list 1, line 3']
+    assert said('--history')[1] == ['src/acme/core.py:2 in commit %s: list 1, line 3' % start[:12]]
+    box.commit('and more', **{'node_modules/@acme/hidden/a.js': 'x'})
+    out = said('--history')[1]
+    assert any('its name' in line for line in out) and 'hidden' not in ''.join(out)
+
+
+def test_a_large_folder_that_goes_away_costs_no_time(box, private):
+    """Only what is most like the new file may have been it before."""
+    pictures = {'old/%02d.png' % n: attempts.png() + bytes(n) for n in range(40)}
+    box.commit('start', **pictures, **{'old/a.svg': drawing(1)})
+    for name in (*pictures, 'old/a.svg'):
+        (box.clone / name).unlink()
+    box.commit('more', **{'new.png': attempts.png() + bytes(99), 'b/a.svg': drawing(2)})
+    search = leaks.Search([leaks.List(1, private('heron'))])
+    search.commits(['HEAD', '^HEAD~1'])
+    assert len(search.known) < 25 and [name.partition(' ')[0] for name in search.closed] == ['new.png']
+
+
+def drawing(number):
+    return '<svg id="%d"><image href="data:image/png;base64,%s"/></svg>' % (number, attempts.base64_of(attempts.png() + bytes(500)))
+
+
+def test_what_is_packed_in_a_text_counts_together(private, monkeypatch):
+    monkeypatch.setitem(leaks.opened.__globals__, 'LARGEST', 100_000)
+    search = leaks.Search([leaks.List(1, private('heron'))])
+    rows = [attempts.base64_of(gzip.compress(b'%d' % n + bytes(30_000))) for n in range(6)]
+    assert search.look('\n'.join(rows[:1]).encode())[1] == [] and any('holds too much' in why for _, why in search.look('\n'.join(rows).encode())[1])
 
 
 def test_a_fault_in_one_part_of_a_file_leaves_the_others(private, monkeypatch):
@@ -992,6 +1044,21 @@ def test_the_command_is_found_above_other_programs(box, private):
     box.commit('more')
     refused = push('main', '-o', 'title=the heron')
     assert refused.returncode != 0 and 'an option of the push' in refused.stdout + refused.stderr
+
+
+def test_git_gets_the_names_as_they_were_typed(box, private):
+    """A colon in the words of a message, an accent that stands by itself, and a program whose name is cut within a letter."""
+    private('heron')
+    path = box.tmp / 'aaaaaaaaaaaaaa\u00e9'
+    path.write_text('#!/bin/sh\n%s %s/tools/leaks.py --push "$@"\nexit $?\n' % (sys.executable, ROOT))
+    path.chmod(0o755)
+    push = hook(box, '#!/bin/sh\n%s "$@"\nexit $?\n' % path)
+    box.commit('start')
+    box.commit('fix: typo')
+    box.sh('git', 'branch', 'Gru\u0308n')
+    for name in ('HEAD^{/fix: typo}:refs/heads/x', 'Gru\u0308n', 'Gru\u0308n:refs/heads/y', '+main:z'):
+        got = push(name)
+        assert got.returncode == 0, got.stderr
 
 
 def test_the_destination_is_asked_and_no_mirror_of_it(box, private):

@@ -254,11 +254,11 @@ def inflated(data):
     return out if tool.eof and len(tool.unused_data) < 4 else b''
 
 
-def forms(text, unread=None, depth=0, met=None):
+def forms(text, unread=None, depth=0, met=None, spent=None):
     """(form, the line of the text for each of its lines or None if they are the same).
     `unread` is a list that gets (line, why, bytes) for what lies in there and cannot be read."""
     yield from spellings(text)
-    unread, met = [] if unread is None else unread, {} if met is None else met
+    unread, met, spent = [] if unread is None else unread, {} if met is None else met, [0, 0] if spent is None else spent
 
     def new(data):  # once, also where another form of the text has only the start of it
         data = data.args[0] if isinstance(data, Closed) else data
@@ -267,16 +267,19 @@ def forms(text, unread=None, depth=0, met=None):
 
     for line, more in inside_text(text):
         if new(more) and depth:  # `opened` names what stands in the text itself
-            unread += [(line, part.why, part.data) for part in closed(more)]
+            unread += [(line, part.why, part.data) for part in closed(more, 0, spent)]
     pieces, lines = [], []
     for line, data, other in decoded(text):
         found = telling(data)
         if not found and wrapped(data):
-            found = '\n'.join(part.text for part in opened(data))
+            found = '\n'.join(part.text for part in opened(data, spent=spent))
+            if spent[0] > LARGEST or spent[1] > MOST:  # all that is packed in this text counts together
+                unread.append((line, 'it holds too much', data))
+                break
         if not found and len(data) > 24:  # among other bytes, as in a certificate, only what can hardly come up by chance
             found = telling(inflated(data)) or b'\n'.join(run for run in re.findall(rb'[\x20-\x7e]{5,}', data) if re.search(rb'[A-Za-z]{4}', run)).decode()
         if other and len(data) > 29 and SURE.match(data) and new(data):  # and not only the sign of its kind, as in a table of them
-            unread += [(line, part.why, part.data) for part in closed(data)]
+            unread += [(line, part.why, part.data) for part in closed(data, 0, spent)]
         if found:
             pieces.append(found)
             lines += [line] * (found.count('\n') + 1)
@@ -287,7 +290,7 @@ def forms(text, unread=None, depth=0, met=None):
         if not more.isascii():  # as it is, for the regular expressions of a list
             yield more, places
         below = []
-        for form, inner in forms(more, below, depth + 1, met):
+        for form, inner in forms(more, below, depth + 1, met, spent):
             yield form, [places[n - 1] for n in inner] if inner else places
         unread += [(places[line - 1], why, data) for line, why, data in below]
 

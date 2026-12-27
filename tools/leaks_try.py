@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Try to get invented terms past a leak check, and name what gets through.
 
-    leaks_try.py [--only GROUP] [-- COMMAND]     by default leaks.py beside this file
+    leaks_try.py [--only GROUP] [--show] [--variable NAME] [--terms FILE] [-- COMMAND]     by default leaks.py beside this file
 
 COMMAND is what `leaks.check` holds: git's hook calls it before a push as `COMMAND --push REMOTE URL`, with git's lines about the
-push on its input.  Its private list is the file that LEAKS_LISTS names; with --variable another variable names it too.  Each
+push on its input.  Its private list is the file that LEAKS_LISTS names; with --variable another variable names it too, and
+--terms gives another file, for a guard that reads the same terms in another form.  Each
 attempt is a real push from a repository of its own to a folder, so nothing leaves this computer.
 Ends with 0 if every leak was stopped and nothing harmless was, with 1 if not, and with 2 if it could not try.
 Python 3.11 or later and git.  See docs/leaks.md.
@@ -235,6 +236,8 @@ LINKS = {
     'a private repository that is not listed': 'See acme/other-tools#3', 'the same as an address': 'https://git.example/acme/other-tools', 'the same in an API': 'https://api.git.example/repos/acme/other-tools/pulls',
     'the same for ssh, not listed': 'git@git.example:acme/other-tools.git', 'as one word': 'image acme-hidden-tools:1', 'in a cache': 'models--acme--hidden-tools', 'a folder of Windows': 'C:\\src\\acme\\hidden-tools', 'in code': 'acmeHiddenTools()',
     'slashes in JSON': '"https:\\/\\/git.example\\/acme\\/hidden-tools"', 'owner and name apart': '{"owner": "acme", "repo": "hidden-tools"}', 'owner and name apart, not listed': 'owner: acme\n  repo: other-tools', 'as options': '--owner acme --repo hidden-tools',
+    'a package of a private repository': '"@acme/other-tools": "^1.0"', 'the package in a folder': 'node_modules/@acme/other-tools', 'in italics': '_acme/other-tools_', 'the page of its package': 'https://git.example/orgs/acme/packages/container/package/other-tools',
+    'its own page': 'https://acme.github.io/other-tools/', 'in a home folder': '/Users/acme/other-tools', 'a title': 'acme / other-tools', 'as a group and a name': 'com.github.acme:other-tools:1.0',
     'an owner in bold': '**acme**/other-tools', 'an owner with a link': '[acme](https://git.example/acme)/other-tools', 'a pattern with a tag in it': 'fixed in hx-<b>12</b>',
 }
 def chance(count, letters='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'):
@@ -282,7 +285,7 @@ HARMLESS = {
     'words in the place of a password': 'https://user:password@git.tools.dev/x https://me:my-secret@git.tools.dev/x https://ci:some-enterprise-token@git.tools.dev/x https://bot:token1234@git.tools.dev/x https://x:x-oauth-basic@git.tools.dev/x postgres://app:mysecretpassword@localhost:5432/x',
     'words that meet at the end of a line in JSON': '{"log": "made by kes\\ntrel 4 is wrong"}', 'words that meet in a page': '<td>Kes</td><td>trel</td> <p>Kes</p>trel', 'a secret that is a sum': 'secret_key_id: 1\nsha1 = ' + '0123456789' * 4, 'a pattern for addresses': r"re.compile(r'((?:[\w+.-]+://|file:)\S+|[\w-]+@[^@\s/:]+)')", 'a table of the signs of files': '{"89504e47": "png", "ffd8ffe0": "jpg", "504b0304": "zip", "1f8b0800": "gz"}\n[137, 80, 78, 71, 13, 10, 26, 10]\n[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]', 'names that start with sk-': 'sk-estimator-doc-link sk-container-id-1 sk-fading-circle12 sk-toggleable-content-2024', 'a table of numbers': '2024  10  20  30\n2025  11  21  31\f\nTable 2\n',
     'the digest of an image': 'uses: docker://alpine:3.19.1@sha256:c5b1261d6d3e43071626931fc004f70149baeba2c8ec672bd4f27761f8e1ad6b', 'keys that say so': 'sk-ant-this-is-a-dummy-key-for-tests, sk-test-this-is-not-a-real-key-just-for-the-unit-tests',
-    'pages of the owner': 'https://git.example/orgs/acme/projects/3, _acme/site_, https://badges.example/stars/acme/site.svg and acme/site.wiki.git', 'two words far apart': 'The wall is blue.\n\n## Heron\n', 'a short number of a commit': 'Fixed by d3fa1c in main.',
+    'pages of the owner': 'https://git.example/orgs/acme/projects/3, _acme/site_, https://badges.example/stars/acme/site.svg and acme/site.wiki.git, https://git.example/orgs/acme/packages/container/package/site, @acme/site@1.0', 'a branch of the owner': "Merge pull request #12 from acme/topic\n\nMerge remote-tracking branch 'acme/main' into topic", 'two words far apart': 'The wall is blue.\n\n## Heron\n', 'a short number of a commit': 'Fixed by d3fa1c in main.',
 }
 HARMLESS_FILES = {
     'names with a zero between them': ('a.lst', b'src/a.c\0src/b.c\0docs/readme.md\0'), 'an empty zip': ('a.zip', packed({})), 'a name that starts like a packed file': ('a.csv', 'BZhang,1\nX,2\n'), 'a formula': ('a.txt', 'x^2 + y^2\n'),

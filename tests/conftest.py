@@ -95,7 +95,7 @@ class Box:
     def write(self, path, text):
         full = self.clone / path
         full.parent.mkdir(parents=True, exist_ok=True)
-        full.write_text(text)
+        (full.write_bytes if isinstance(text, bytes) else full.write_text)(text)
 
     def push(self, *refs):
         self.sh('git', 'push', '-q', 'origin', *(refs or ('HEAD',)))
