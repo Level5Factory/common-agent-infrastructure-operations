@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: code-scanning-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   scan:
     runs-on: ubuntu-latest

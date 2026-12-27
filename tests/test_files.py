@@ -104,11 +104,28 @@ def test_the_layer_and_the_guide_to_it_fit_together():
     assert [os.path.basename(path) for path in LAYER] == sorted(re.findall(r'(?m)^   \| `([\w-]+\.yml)` \|', guide))
     for path in CALLED:
         flow = yaml.safe_load(read(path))
-        assert 'workflow_call' in flow[True] and flow['permissions'] == {}
-    (caller,) = [yaml.safe_load(block) for block in re.findall(r'(?m)^```yaml\n(.*?)```', guide, re.S)]
-    called = re.search(r'workflows/([\w-]+\.yml)', caller['jobs']['tidy']['uses']).group(1)
-    layer = yaml.safe_load(read(ROOT + '/examples/organization-layer/' + called))
-    assert layer['jobs']['tidy']['permissions'] == caller['permissions']  # a called workflow cannot have more than its caller
+        assert 'workflow_call' in flow[True] and 'pull_request_target' not in flow[True] and flow['permissions'] == {}
+
+
+@pytest.mark.parametrize('guide, workflow', [('organization-layer', 'branch-cleanup'), ('checks', 'code-scanning')])
+def test_a_caller_in_a_guide_gives_the_called_job_what_it_needs(guide, workflow):
+    callers = [yaml.safe_load(block) for block in re.findall(r'(?m)^```yaml\n(.*?)```', read('%s/docs/%s.md' % (ROOT, guide)), re.S)]
+    (caller,) = [flow for flow in callers if 'your-org/shared/.github/workflows/%s.yml@main' % workflow in [job.get('uses') for job in flow['jobs'].values()]]
+    layer = yaml.safe_load(read('%s/examples/organization-layer/%s.yml' % (ROOT, workflow)))
+    ((name, called),) = layer['jobs'].items()
+    assert list(caller['jobs']) == [name] and caller['permissions'] == called['permissions']  # a called workflow cannot have more than its caller
+
+
+def test_the_scan_runs_when_the_guide_says_and_the_merge_waits_for_it():
+    guide = read(ROOT + '/docs/checks.md').split("## GitHub's own code scanning")[1]
+    caller = yaml.safe_load(re.search(r'(?s)```yaml\n(.*?)```', guide).group(1))
+    (job,) = caller['jobs']
+    assert '`code scanning: %s / scan`' % job in guide
+    ours, layer = (yaml.safe_load(read(ROOT + path)) for path in ('/.github/workflows/code-scanning.yml', '/examples/organization-layer/code-scanning.yml'))
+    assert caller[True] == ours[True] == {when: how for when, how in layer[True].items() if when != 'workflow_call'}
+    assert set(caller[True]) == {'pull_request', 'push', 'schedule'}
+    checks = yaml.safe_load(read(ROOT + '/.github/workflows/review-and-merge.yml'))['env']['CHECKS'].splitlines()
+    assert 'code scanning: %s' % list(ours['jobs'])[0] in checks
 
 
 @pytest.mark.parametrize('files, more, languages', [
