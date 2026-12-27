@@ -49,7 +49,7 @@ GitHub's standard machines run workflows for public repositories free of charge.
 
 ## The tools
 
-This is the whole list, so look here before you build a tool of your own.
+This is the whole list, so look here before you build a tool of your own. If nothing fits, [ask for one](docs/recurring-issues.md).
 
 - **Kind:** an *action* is a step in a GitHub workflow. A *command* is a script that you or an agent runs.
 - **Owner:** all of them belong to this repository. [Its issues](#questions-problems-and-ideas) are the place for faults and wishes.
@@ -60,10 +60,10 @@ This is the whole list, so look here before you build a tool of your own.
 
 | Tool | What it does | Use something else if | Kind |
 | --- | --- | --- | --- |
-| [Checks](docs/checks.md) | For Python: build, types, tests, linter and a search for security holes. For any repository: a search for secrets, and checks of the workflows, the format of a wiki and shared files. For another language, you add jobs of your own | Most of your code is in another language than Python | Action |
+| [Checks](docs/checks.md) | For Python: build, types, tests, linter and a search for security holes. For any repository: a search for secrets, and checks of the workflows, the format of a wiki and shared files. For another language, you add jobs of your own | You only want the build and tests of another language than Python: an ordinary job of your own does that | Action |
 | [Review and merge](docs/review-and-merge.md) ◆ | Has a model review each pull request, and merges it when the review and all checks pass | A person should merge each change: then take the review alone. Where a workflow's minutes cost money, as in a private repository, review from a session | Two actions |
 | [Review and merge from a session](docs/land.md) ◆ | The same from the conversation in which an agent works, without a workflow or a key: a second agent, which knows nothing of the work, reviews the change | No agent's session is there to start it, such as for changes that people write | Command |
-| [Main guard](docs/main-guard.md) | Opens an issue when a push goes around your pull requests or rewrites history | Your plan has rulesets or branch protection, which stop such a push | Action |
+| [Main guard](docs/main-guard.md) | Opens an issue when a push goes around your pull requests or rewrites history | Your plan has rulesets or branch protection: set those up, because they stop such a push | Action |
 | [Release](docs/release.md) | Checks that a pull request leaves every part ready to release, and makes the releases when it merges | Unfinished work may be in your main branch | Action |
 
 **Work that is shared out**
@@ -71,15 +71,15 @@ This is the whole list, so look here before you build a tool of your own.
 | Tool | What it does | Use something else if | Kind |
 | --- | --- | --- | --- |
 | [Coordination](docs/coordination.md) | Lets agents claim issues, hand them over and take a number that nobody else can take, without a server | Only one agent works at a time | Command |
-| [Git mend](docs/git-mend.md) | Says in one call whether work is in the main branch, even after a squash, and who else changes the same files | Your main branch gets merge commits only: `git branch --merged` says it too | Command |
+| [Git mend](docs/git-mend.md) | Says in one call whether work is in the main branch, even after a squash, and who else changes the same files | You only ask whether a branch was merged, and your main branch gets merge commits only: after `git fetch`, `git branch -r --merged origin/main` lists those that were | Command |
 | [Branch clean-up](docs/branch-cleanup.md) | Deletes branches whose pull request was merged, or was closed some time ago (30 days by default), and says why for each one. If you set it, also those of closed issues | Branches should only go when their pull request merges: GitHub has a setting for that | Action |
 
 **What becomes public**
 
 | Tool | What it does | Use something else if | Kind |
 | --- | --- | --- | --- |
-| [Leak guard](docs/leaks.md) | Stops a push that would carry private words, and checks any text for them. [Two more checks](docs/going-public.md) go with it | You only look for passwords and keys: Checks finds those without a list | Command and git hook |
-| [Issue forms](docs/issue-forms.md) | Forms for problems, wishes and questions that any project can reuse, and how to add one of your own | You need an answer every time that these don't ask for: add a form of your own beside them | Files to copy |
+| [Leak guard](docs/leaks.md) | Stops a push that would carry private words, and checks any text for them. [Two more checks](docs/going-public.md) go with it | You look for passwords and keys, and not for words of your own: [gitleaks](https://github.com/gitleaks/gitleaks) knows their usual forms and can run before each commit. Checks runs it too, but only after the push | Command and git hook |
+| [Issue forms](docs/issue-forms.md) | Forms for problems, wishes and questions that any project can reuse, and how to add one of your own | You need an answer every time that these don't ask for: add a form of your own, in the way that the guide shows | Files to copy |
 | [A README for strangers](docs/public-readme.md) | What the first page of a public repository has to answer, with an outline and a way to try it out | Only your own people read the repository | Guide |
 
 **Quality over time**
@@ -95,7 +95,7 @@ This is the whole list, so look here before you build a tool of your own.
 | Tool | What it does | Use something else if | Kind |
 | --- | --- | --- | --- |
 | [Budget](docs/budget.md) | Shows what GitHub Actions and the reviews used in your private repositories, where it went and whether the pace fits | You need a limit that stops the spending: set it at GitHub or at the vendor | Command, or an action in a private repository |
-| [Model choice](docs/models.md) | Says which model and effort a step gets, from how hard it is. Vendors, models and steps are your settings | One model does all the work | Command |
+| [Model choice](docs/models.md) | Says which model and effort a step gets, from how hard it is. Vendors, models and steps are your settings | One model with one effort does all the work | Command |
 | [Offload](docs/offload.md) | Runs a long job on another machine, keeps the outputs that you name and tells an issue when it ends, so that an agent neither waits nor polls | The job takes a minute or two | Action |
 | [Split](docs/split.md) | Cuts a long build or test run into slots of 50 minutes or less, and checks that every slot ran and passed | The run fits into one job | Action |
 
@@ -103,7 +103,7 @@ This is the whole list, so look here before you build a tool of your own.
 
 | Tool | What it does | Use something else if | Kind |
 | --- | --- | --- | --- |
-| [A layer for your organization](docs/organization-layer.md) | Holds your choice of tools and settings in one repository, which all others call | You have one repository: call the actions from it directly | Guide and workflows |
+| [A layer for your organization](docs/organization-layer.md) | Holds your choice of tools and settings in one repository, which all others call | You have one repository: call the actions directly | Guide and workflows |
 | [Shared files](docs/copies.md) | Keeps copies of files equal to their source, and brings them up to date | A link, or a call to a shared workflow, does the job | Command |
 | [Audit](docs/audit.md) | Lists what each repository lacks: files, protection, security settings, passing workflows | You want faults mended: it only reads, and lists them | Command |
 
