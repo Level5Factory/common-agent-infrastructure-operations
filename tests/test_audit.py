@@ -1,6 +1,7 @@
 """Each test plants one fault in a healthy repository and expects the audit to name it, and nothing else."""
 import copy
 import datetime as dt
+import io
 import sys
 
 import pytest
@@ -209,6 +210,8 @@ def test_a_person_has_private_repositories_too(run):
     own = {'user/repos?affiliation=owner,collaborator&per_page=100&page=1': [{'full_name': 'acme/vault', 'private': True}, {'full_name': 'zoe/x', 'private': True}],
            'user/repos?affiliation=owner,collaborator&per_page=100&page=2': []}
     assert run(OWNER + REPOSITORIES, {**owner(WIDGETS, account='users/acme'), **own})[1][0] == 'SEEN acme: 2 repositories, 1 of them private'
+    code, lines, _ = run(OWNER + REPOSITORIES, owner(WIDGETS, account='users/acme'))
+    assert code == 2 and lines[0].startswith('NOT READ user/repos: ')
 
 
 @pytest.mark.parametrize('text, names', [
@@ -221,7 +224,7 @@ def test_a_file_that_has_to_name_each_repository(run, text, names):
 
 
 def test_a_name_with_a_dot_stands_in_a_pattern():
-    assert audit.named('acme/.github', r're:acme/\.github') and not audit.named('acme/.github', 'acme/xgithub')
+    assert audit.named('acme/.github', audit.plain(r're:acme/\.github')) and not audit.named('acme/.github', 'acme/xgithub')
 
 
 @pytest.mark.parametrize('terms, stops', [('acme/vault', True), (r're:acme/v\w+', True), ('private:acme/vault\nother', False), ('# acme/vault\nother', False)])
@@ -274,11 +277,13 @@ def test_a_file_in_another_encoding_is_named(run, tmp_path):
     assert code == 2 and 'NOT READ two.txt: is not in UTF-8' in lines
 
 
-def test_the_repositories_can_be_handed_in(run, tmp_path):
+def test_the_repositories_can_be_handed_in(run, tmp_path, monkeypatch):
     listing = tmp_path / 'all.txt'
     listing.write_text('\ufeffacme/widgets public\n\nacme/vault internal\n', encoding='utf-8')
     assert run(OWNER + REPOSITORIES, {}, '--all', str(listing))[1][:2] == [
         'SEEN acme: 2 repositories, 1 of them private', 'acme/vault unlisted: is not in `repositories`']
+    monkeypatch.setattr(sys, 'stdin', io.StringIO(listing.read_text(encoding='utf-8')))
+    assert run(OWNER + REPOSITORIES, {}, '--all', '-')[1][0] == 'SEEN acme: 2 repositories, 1 of them private'
     for bad in ('acme/widgets', 'widgets public', 'acme/widgets secret'):
         listing.write_text(bad)
         assert run(OWNER + REPOSITORIES, {}, '--all', str(listing))[0] == 2
