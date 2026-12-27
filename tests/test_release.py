@@ -243,7 +243,7 @@ def test_a_line_waits_for_an_older_draft_too(repo, capsys):
 
 def test_a_push_publishes_at_once_only_what_it_raised(repo, capsys, monkeypatch, tmp_path):
     settings = SETTINGS.replace('["*"]', '["ann"]').replace('requires = ["lib 1.0.0"]\n', '')
-    before = repo.commit('by bob', **{'.github/release-lines.toml': settings})  # with a version of the library that nobody has released yet
+    before = repo.commit('by bob', **{'.github/release-lines.toml': settings}, **app('1.0.0'))  # with a version of the library that nobody has released yet
     repo.commit('by ann', **app('2.0.0'))
     repo.push('main')
     for unknown in ('0' * 40, ''):                        # as for the first push of a branch: nobody can say what is new
@@ -252,6 +252,17 @@ def test_a_push_publishes_at_once_only_what_it_raised(repo, capsys, monkeypatch,
     assert repo.publish('--by=ann', '--since=' + before) == 0 and repo.tags() == {'app/v2.0.0'}
     assert (tmp_path / 'output').read_text() == 'released=app/v2.0.0\nwaiting=lib/v1.0.0\n'
     assert [r['tag'] for r in repo.log('releases.jsonl') if r['draft']] == ['lib/v1.0.0']
+
+
+@pytest.mark.parametrize('was, at_once', [
+    (app('1.0.0'), True), (app('3.0.0'), False), ({'app/OLD': '1.0.0\n'}, False), ({'app/VERSION': 'version 1.0.0\n'}, False)])
+def test_a_push_that_does_not_clearly_raise_a_version_leaves_a_draft(repo, was, at_once):
+    settings = SETTINGS.replace('["*"]', '["ann"]').replace('requires = ["lib 1.0.0"]\n', '')
+    before = repo.commit('before', **{'.github/release-lines.toml': settings}, **was)
+    repo.commit('by ann', **app('2.0.0'))
+    repo.push('main')
+    assert repo.publish('--by=ann', '--since=' + before) == 0 and repo.tags() == ({'app/v2.0.0'} if at_once else set())
+    assert {r['tag']: r['draft'] for r in repo.log('releases.jsonl')} == {'lib/v1.0.0': True, 'app/v2.0.0': not at_once}
 
 
 def test_the_order_of_versions():

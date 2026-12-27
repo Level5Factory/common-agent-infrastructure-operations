@@ -29,6 +29,9 @@ def read(path):
 def test_an_action_puts_no_expression_into_a_script(path):
     action = yaml.safe_load(read(path))
     assert action['name'] and action['description'] and all(i['description'] for i in action['inputs'].values())
+    for name, output in action.get('outputs', {}).items():
+        said = re.findall(r'steps\.(\w+)\.outputs\.([\w-]+)', output['value'])
+        assert output['description'] and said and {word for _, word in said} == {name} and {step for step, _ in said} <= {s.get('id') for s in action['runs']['steps']}
     for step in action['runs']['steps']:
         if 'uses' in step:  # somebody else's action, at a fixed commit
             assert re.fullmatch(r'[\w-]+/[\w-]+@[0-9a-f]{40}', step['uses'])
@@ -46,6 +49,7 @@ def test_an_action_puts_no_expression_into_a_script(path):
     ('workflow_dispatch', {'DRY_RUN': 'true'}, ['publish', '--by=ann', '--by=bob', '--dry-run']), ('push', {'GITHUB_REF': 'refs/heads/topic'}, None)])
 def test_the_release_action_says_who_started_it(tmp_path, event, more, asked):
     (step,) = yaml.safe_load(read(ROOT + '/actions/release/action.yml'))['runs']['steps']
+    assert step['env']['BEFORE'] == '${{ github.event.before }}'
     (tmp_path / 'show.py').write_text('import sys; print(sys.argv[1:])')
     done = subprocess.run(['bash', '-e', '-c', step['run']], capture_output=True, text=True, env={
         'PATH': os.environ['PATH'], 'SCRIPT': str(tmp_path / 'show.py'), 'CONFIG': 'my settings', 'DRY_RUN': '', 'BASE_REF': 'main', 'BEFORE': '1234', 'DEFAULT_REF': 'refs/heads/main',

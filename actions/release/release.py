@@ -409,8 +409,14 @@ def trusts(conf, by, since):
         return lambda ln, v: '*' in names
     if since is None:
         return lambda ln, v: True
-    known = git('rev-parse', '-q', '--verify', since + '^{commit}', check=False).returncode == 0
-    return lambda ln, v: known and version(ln, since) != v      # what somebody else raised is not theirs
+
+    def raised(ln, v):                          # what somebody else raised is not theirs
+        try:
+            old = version(ln, since)
+        except (Failed, ValueError):            # today's settings need not fit yesterday's file
+            old = None
+        return old is not None and v > old
+    return raised
 
 
 def publish(conf, dry_run, by=(), since=None):
