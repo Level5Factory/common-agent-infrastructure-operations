@@ -1,11 +1,14 @@
-name: Request for a tool
-description: Something keeps costing time or tokens, goes wrong or is awkward, and a program could help
+# This repository's own form. docs/recurring-issues.md goes with it.
+name: Ask for a tool
+description: The same chore or mistake keeps coming back, and a program could take care of it
 title: "Tool request: "
 body:
   - type: markdown
     attributes:
       value: |
-        This page is public. Describe the problem in general words, and don't name your project or repository: the tool will be for everybody, so who asks doesn't matter. A private example belongs in a private repository, and [three checks](https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/going-public.md) come before anything is sent. Is there a request for the same problem already? Then add your case there. [When a tool is worth it](https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/recurring-issues.md)
+        The tools here are for everybody. So describe the problem in general words, and leave out who has it: no names of projects, customers or people. Everybody can read this issue, so also leave out passwords, keys and anything confidential.
+
+        Has [somebody asked for the same](https://github.com/Level5Factory/common-agent-infrastructure-operations/issues?q=is%3Aissue+in%3Atitle+%22tool+request%22) already? Then add your case there. [What becomes of a request](https://github.com/Level5Factory/common-agent-infrastructure-operations/blob/main/docs/recurring-issues.md)
   - type: textarea
     attributes:
       label: What keeps happening?
@@ -15,13 +18,11 @@ body:
   - type: textarea
     attributes:
       label: How often, and in how many projects?
-      description: Counted if you can, otherwise your best guess
-    validations:
-      required: true
+      description: Your best guess is fine
   - type: textarea
     attributes:
       label: What does it cost, or what goes wrong?
-      description: If you know. Tokens, minutes, review rounds, mistakes. A guess is fine
+      description: Time, tokens, extra steps, mistakes. A guess is fine
   - type: textarea
     attributes:
       label: What could stop it?
