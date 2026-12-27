@@ -19,10 +19,35 @@ private_files = ["README.md", "CODEOWNERS"]
 
 A `*` stands for any text, and ` or ` separates names of which one is enough, as in `"LICENSE* or COPYING*"`. Capital and small letters count as the same. `?` and `[...]` are special too, as in a shell, so write `[[]` for a bracket in a name. Only names are compared: the audit does not open a file, and `LICENSE*` also accepts `license_check.py`.
 
+## Keep your lists complete
+
+Lists of repositories have to follow when one is added, renamed or moved: the audit's own, those of other tools, and the terms of the [leak guard](leaks.md). Name the accounts that own them, and the audit compares:
+
+```toml
+owners = ["acme"]
+leave_out = ["acme/old-*"]          # these need not be in any list
+named_in = ["budgets.toml"]         # files that must name each repository, whatever their format
+guarded_by = ["private-terms.txt"]  # lists of the leak guard that must stop the name of each private one
+```
+
+Without `repositories`, the audit takes all that the owners have, and there is one list less to keep. The files are looked for beside the settings. A file names a repository if `acme/widgets` stands in it, even in a comment or with backslashes, as in a pattern.
+
+It can only see what your account may see. So it prints a line such as `SEEN acme: 12 repositories, 5 of them private`: compare that with what you expect. An account that may not ask GitHub for the list, as in some agents' sandboxes, gets `NOT READ`. Then hand it in, one repository on each line:
+
+```sh
+printf 'acme/widgets public\nacme/vault private\n' | python3 tools/audit.py audit.toml --all -
+```
+
+What it prints names private repositories. With `owners`, it refuses to run in a workflow of a public repository, because anybody can read the log there.
+
 ## What it reports
 
 | Kind | A line means |
 | --- | --- |
+| `unlisted` | An owner has it, and `repositories` lacks it |
+| `unnamed` | A file in `named_in` does not name it |
+| `unguarded` | It is private, and a list in `guarded_by` does not stop its name |
+| `moved` | It has another name or owner now. GitHub still forwards the old one |
 | `description` | The repository has no description |
 | `empty` | It has no commits. Nothing else is checked. |
 | `default-branch` | Its default branch is not `default_branch` |

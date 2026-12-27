@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Compare the repositories of an organization with a short baseline, and print one line for each difference.
 
-    audit.py <settings.toml>
+    audit.py <settings.toml> [--all FILE]
 
-Reads each repository through gh and changes nothing.  Exits with 1 when there are findings, and with 2 when a
-repository or the settings could not be read.  Python 3.11 or later and gh.  See docs/audit.md.
+Reads each repository through gh and changes nothing.  `--all` names a file with every repository of the `owners`, one on
+each line, such as `acme/widgets private`, for an account that may not ask GitHub for them; `-` reads it from the input.
+Exits with 1 when there are findings, and with 2 when a repository or the settings could not be read.  Python 3.11 or
+later and gh.  See docs/audit.md.
 """
 import datetime as dt
 import fnmatch
 import json
+import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -19,6 +23,10 @@ DEFAULTS = {
     'stale_days': 14,
     'public_files': ['README.md', 'LICENSE* or LICENCE* or COPYING* or UNLICENSE*'],
     'private_files': ['README.md'],
+    'owners': [],
+    'leave_out': [],
+    'named_in': [],
+    'guarded_by': [],
 }
 
 
@@ -54,6 +62,81 @@ def has(names, wanted):
     return any(fnmatch.fnmatchcase(name.lower(), one.strip().lower()) for one in wanted.split(' or ') for name in names)
 
 
+def every(path, get):
+    """All items of a list that comes in pages, or None where there is no such list."""
+    found, page = [], 1
+    while got := get('%s%sper_page=100&page=%d' % (path, '&' if '?' in path else '?', page)):
+        found += got
+        page += 1
+    return None if got is None and page == 1 else found
+
+
+def existing(owner, get, given=None):
+    """The repositories of an owner that this account can see, as {name: whether it is private}."""
+    if given is not None:
+        found = given
+    else:
+        found = every('orgs/%s/repos' % owner, get)
+        if found is None:  # not an organization.  GitHub shows a person's private repositories to that person alone.
+            found = (every('users/%s/repos' % owner, get) or []) + (every('user/repos?affiliation=owner', get) or [])
+        found = [(r['full_name'], r['private']) for r in found]
+    own = {name: private for name, private in found if name.lower().startswith(owner.lower() + '/')}
+    if not own:
+        raise Unreadable('%s: no repository of this owner is known here' % owner)
+    return own
+
+
+def given(path):
+    """The repositories in the file for `--all`."""
+    out = []
+    with sys.stdin if path == '-' else open(path, encoding='utf-8') as f:
+        for number, line in enumerate(f, 1):
+            words = line.lower().split()
+            if words and not (len(words) == 2 and re.fullmatch(r'[^/]+/[^/]+', words[0]) and words[1] in ('public', 'private', 'internal')):
+                raise Unreadable('%s, line %d: is not like `acme/widgets private`' % (path, number))
+            if words:
+                out.append((line.split()[0], words[1] != 'public'))
+    return out
+
+
+def named(repository, text):
+    """Whether a file names a repository in full.  It may stand in a pattern, as `acme/widgets\\.js`."""
+    return re.search(r'(?<![\w.-])%s(?![\w-]|\.\w)' % re.escape(repository), re.sub(r'\\b|\\', '', text), re.I)
+
+
+def guarded(repository, path):
+    """Whether the leak guard, with this list, stops a text that names the repository."""
+    guard = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'leaks.py')
+    done = subprocess.run([sys.executable, guard, '--list', path, '-'], input=repository + '\n', capture_output=True, text=True)
+    if done.returncode not in (0, 1):
+        raise Unreadable('%s: the leak guard cannot use it: %s' % (path, (done.stderr.strip().splitlines() or ['no reason'])[-1]))
+    return done.returncode == 1
+
+
+def compare(known, listed, settings, folder):
+    """What the lists lack, as (repository, kind, text).  `known` is {name: whether it is private}."""
+    texts = {}
+    for name in settings['named_in']:
+        with open(os.path.join(folder, name), encoding='utf-8') as f:
+            texts[name] = f.read()
+    for repository, private in sorted(known.items()):
+        if listed and repository.lower() not in {one.lower() for one in listed}:
+            yield repository, 'unlisted', 'is not in `repositories`'
+        for name, text in texts.items():
+            if not named(repository, text):
+                yield repository, 'unnamed', 'is not in %s' % name
+        for name in settings['guarded_by'] if private else []:
+            if not guarded(repository, os.path.join(folder, name)):
+                yield repository, 'unguarded', 'is private, and %s does not stop its name' % name
+
+
+def unseen(get):
+    """The log of a public repository's workflow is public, and the names of private repositories would be in it."""
+    if os.environ.get('GITHUB_ACTIONS') == 'true' and (get('repos/' + os.environ['GITHUB_REPOSITORY']) or {}).get('private') is not True:
+        raise Unreadable('This repository is public, or does not say, and so is all that its workflows print. '
+                         'With `owners`, run this in a private one.')
+
+
 def audit(full_name, settings, get=gh, now=None):
     """The findings for one repository, as (kind, text) pairs."""
     now = now or dt.datetime.now(dt.timezone.utc)
@@ -62,6 +145,8 @@ def audit(full_name, settings, get=gh, now=None):
     if repo is None:
         raise Unreadable('%s: not found, or not open to this account' % full_name)
     out = []
+    if repo.get('full_name', full_name).lower() != full_name.lower():
+        out.append(('moved', 'is now %s' % repo['full_name']))
     if not repo.get('description'):
         out.append(('description', 'has no description'))
 
@@ -120,24 +205,46 @@ def load(path):
     unknown = set(config) - set(DEFAULTS) - {'repositories'}
     if unknown:
         raise Unreadable('%s: unknown keys: %s' % (path, ', '.join(sorted(unknown))))
-    if not config.get('repositories'):
-        raise Unreadable('%s: names no repositories' % path)
+    if not config.get('repositories') and not config.get('owners'):
+        raise Unreadable('%s: names no repositories and no owners' % path)
     for key, value in config.items():
         kind = type(DEFAULTS.get(key, []))
         if type(value) is not kind or kind is list and not all(isinstance(v, str) for v in value):
             raise Unreadable('%s: %s must be %s' % (path, key, {str: 'a text', int: 'a whole number', list: 'a list of texts'}[kind]))
-    return config['repositories'], {**DEFAULTS, **{k: v for k, v in config.items() if k != 'repositories'}}
+    return config.get('repositories', []), {**DEFAULTS, **{k: v for k, v in config.items() if k != 'repositories'}}
 
 
 def main(argv, get=gh):
     try:
-        if len(argv) != 1:
+        if len(argv) not in (1, 3) or argv[1:2] not in ([], ['--all']):
             raise Unreadable(__doc__.strip())
         repositories, settings = load(argv[0])
+        known = given(argv[2]) if argv[1:] else None
+        if not settings['owners'] and (argv[1:] or any(settings[key] for key in ('leave_out', 'named_in', 'guarded_by'))):
+            raise Unreadable('`leave_out`, `named_in`, `guarded_by` and --all say something about the `owners`, and none is named')
+        if settings['owners']:
+            unseen(get)
     except (Unreadable, OSError, ValueError) as e:  # ValueError: no TOML, or no UTF-8
         print(e, file=sys.stderr)
         return 2
     found = unread = 0
+    seen = {}
+    for owner in settings['owners']:
+        try:
+            own = existing(owner, get, known)
+            print('SEEN %s: %d repositories, %d of them private' % (owner, len(own), sum(own.values())))
+            seen.update((name, private) for name, private in own.items() if not any(has([name], one) for one in settings['leave_out']))
+        except Unreadable as e:
+            unread += 1
+            print('NOT READ %s' % e)
+    try:
+        for name, kind, text in compare(seen, repositories, settings, os.path.dirname(argv[0])):
+            found += 1
+            print('%s %s: %s' % (name, kind, text))
+    except (Unreadable, OSError, ValueError) as e:
+        unread += 1
+        print('NOT READ %s' % e)
+    repositories = repositories or sorted(seen)
     for name in repositories:
         try:
             for kind, text in audit(name, settings, get):
