@@ -389,8 +389,8 @@ def test_the_guide_puts_all_that_goes_out_into_one_file_or_none(box, private):
     with open(ROOT + '/docs/going-public.md', encoding='utf-8') as f:
         steps = f.read().split('```sh\n')[1].partition('```')[0].replace('/path/to/leaks.py', ROOT + '/tools/leaks.py').replace('https://github.com/acme/tools', str(box.remote))
 
-    def collect():
-        r = subprocess.run(['sh', '-c', steps], cwd=box.clone, capture_output=True, text=True)
+    def collect(at='.'):
+        r = subprocess.run(['sh', '-c', steps], cwd=box.clone / at, capture_output=True, text=True)
         return [] if r.returncode else [box.clone / name for name in r.stdout.split()]
 
     private('heron')
@@ -411,8 +411,13 @@ def test_the_guide_puts_all_that_goes_out_into_one_file_or_none(box, private):
     assert {f.suffix for f in collect()} == {'.txt', '.read'}
     box.sh('git', 'config', 'diff.up.textconv', 'echo hidden #')
     box.commit('hidden', **{'.gitattributes': '*.lock -diff\n*.bin binary\n*.up diff=up\n', 'c.lock': 'one line\n', 'c.bin': 'two lines\n', 'c.up': 'three lines\n', 'c.png': attempts.png()})
-    text = next(f for f in collect() if f.suffix == '.txt').read_text()
-    assert all('  +%s\n' % line in text for line in ('one line', 'two lines', 'three lines')) and text.count('Binary files') == 1
+    box.write('.gitmodules', '[submodule "x"]\n\tpath = x\n\turl = ../x\n\tignore = all\n')
+    box.sh('git', 'update-index', '--add', '--cacheinfo', '160000,%s,x' % ('1' * 40))
+    box.sh('git', 'commit', '-q', '-m', 'a submodule')
+    box.sh('git', 'config', 'diff.relative', 'true')
+    box.write('part/description.md', 'why\n')
+    text = next(f for f in collect('part') if f.suffix == '.txt').read_text()
+    assert all('  +%s\n' % line in text for line in ('one line', 'two lines', 'three lines', 'Subproject commit ' + '1' * 40)) and text.count('Binary files') == 1
     box.write('../description', 'why not\n')
     assert [f.suffix for f in collect()] == ['.txt']
     box.write('../description', 'a heron\n')
