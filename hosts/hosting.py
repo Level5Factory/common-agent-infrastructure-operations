@@ -34,6 +34,7 @@ CALLS: dict[str, tuple[str, object]] = {  # the call: the fields that the tools 
     R + '/pulls/N/reviews': ('user.login state body commit_id submitted_at html_url : event commit_id body', None),
     R + '/pulls/N/merge': ('sha : sha merge_method commit_title commit_message', None),
     R + '/pulls?state=all': ('number state title body merged_at closed_at user.login head.ref head.sha head.repo.full_name base.ref', None),
+    R + '/pulls?state=all&sort=updated&direction=desc': ('number updated_at', None),
     R + '/issues/N': ('number title body state html_url pull_request : body state', None),
     R + '/issues/N/comments': ('author_association body', []),
     R + '/issues': ('number html_url : title body labels', None),

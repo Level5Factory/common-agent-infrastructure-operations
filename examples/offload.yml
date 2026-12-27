@@ -1,0 +1,46 @@
+# Runs a long command away from an agent's sandbox (docs/offload.md): on a GitHub-hosted machine, or on a self-hosted
+# runner with the label `offload`, picked by one input. It is started by hand or by an agent (`workflow_dispatch`);
+# nothing starts it by itself. Copy it into .github/workflows/ of a private repository, and put the commit of this
+# repository that you use in place of COMMIT.
+name: Offload
+
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: What to run, from the repository's root
+        required: true
+      machine:
+        description: Where it runs
+        type: choice
+        options: [hosted, self-hosted]
+        default: hosted
+      tell:
+        description: The issue or pull request that hears the result (a number), or empty
+        default: ''
+      keep:
+        description: The paths to keep as the artifact, one per line, or empty for none (offload-out/output.log is the raw output, with nothing hidden)
+        default: ''
+      show:
+        description: How many of the last lines of output the comment shows (0 to 50)
+        default: '0'
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  run:
+    runs-on: ${{ inputs.machine == 'self-hosted' && fromJSON('["self-hosted", "linux", "offload"]') || 'ubuntu-latest' }}
+    timeout-minutes: 355          # a hosted job ends at 6 hours; raise this for a self-hosted runner, which allows days
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Level5Factory/common-agent-infrastructure-operations/actions/offload@COMMIT
+        with:
+          command: ${{ inputs.command }}
+          tell: ${{ inputs.tell }}
+          keep: ${{ inputs.keep }}
+          show: ${{ inputs.show }}

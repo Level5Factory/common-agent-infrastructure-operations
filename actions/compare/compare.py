@@ -31,8 +31,9 @@ from review import quiet  # noqa: E402
 def cases(path, only):
     """The changes in the file with the numbers in a text, or all of them if it is empty, each with its `pull`, `commit` and `faults`."""
     only = {one.removeprefix('#') for one in re.split(r'[\s,]+', only) if one}
-    if not all(re.fullmatch('[0-9]+', one) for one in only):
-        raise ValueError('`only` takes the numbers of pull requests, not: %s' % ', '.join(sorted(only)))
+    wrong = sorted(one for one in only if not re.fullmatch('[0-9]+', one))
+    if wrong:
+        raise ValueError('`only` takes the numbers of pull requests, not: %s' % ', '.join(wrong))
     with open(path, 'rb') as f:
         found = tomllib.load(f).get('case')
     if not found:

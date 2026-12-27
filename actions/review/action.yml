@@ -37,6 +37,9 @@ inputs:
   max-tokens:
     description: How many tokens a review may read and write in all, with a key. An answer can take 32,000 of them, or a quarter of a larger limit up to 64,000, and nobody is asked unless that many are left. A change that is too large for that is not reviewed and costs nothing, and a person looks at it.
     default: "100000"
+  daily:
+    description: "How many reviews the repository gets in 24 hours, so that a credit lasts. After that, nobody is asked, and the job fails and says how to have the change reviewed in a session. Those that were posted with GitHub's own token count. Empty or `0` for any number."
+    default: ""
   show-usage:
     description: "Where to show the tokens and the cost of a review: `private` shows them in private repositories only, because everybody can read the reviews and logs of a public one. `always` and `never` do what they say."
     default: private
@@ -60,7 +63,7 @@ inputs:
     default: ${{ github.token }}
 outputs:
   verdict:
-    description: "`approve`, `changes`, or `none` when no key was given and so nothing was reviewed."
+    description: "`approve`, `changes`, or `none` when nothing was reviewed, because no key was given or the repository has had its `daily` reviews."
     value: ${{ steps.publish.outputs.verdict || steps.prepare.outputs.verdict }}
   usage:
     description: The model, the tokens and the cost of the review, as JSON. Empty when nothing was asked. A step that gets it through `env` shows it in the log.
@@ -83,6 +86,7 @@ runs:
         LIGHT: ${{ inputs.light }}
         LIGHT_MODEL: ${{ inputs.light-model }}
         LIGHT_EFFORT: ${{ inputs.light-effort }}
+        DAILY: ${{ inputs.daily }}
         HAS_KEY: ${{ inputs.claude-code-oauth-token != '' || inputs.api-key != '' || inputs.anthropic-api-key != '' }}
         VENDOR: ${{ inputs.vendor || inputs.api-key == '' && 'claude' || '' }}
         SCRIPT: ${{ github.action_path }}/review.py
