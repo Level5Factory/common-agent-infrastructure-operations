@@ -121,7 +121,8 @@ def test_the_scan_runs_when_the_guide_says_and_the_merge_waits_for_it():
     guide = read(ROOT + '/docs/checks.md').split("## GitHub's own code scanning")[1]
     caller = yaml.safe_load(re.search(r'(?s)```yaml\n(.*?)```', guide).group(1))
     (job,) = caller['jobs']
-    assert '`code scanning: %s / scan`' % job in guide
+    examples, merge = re.findall('`(code scanning: [^`]+)`', guide), load('actions/merge/merge.py')
+    assert merge.required([kind + ': all' for kind in merge.KINDS] + examples) == {'all', job + ' / scan', 'Analyze (python)'}
     ours, layer = (yaml.safe_load(read(ROOT + path)) for path in ('/.github/workflows/code-scanning.yml', '/examples/organization-layer/code-scanning.yml'))
     assert caller[True] == ours[True] == {when: how for when, how in layer[True].items() if when != 'workflow_call'}
     assert set(caller[True]) == {'pull_request', 'push', 'schedule'}
@@ -138,6 +139,7 @@ def test_the_code_scanning_of_a_layer_finds_the_languages(tmp_path, files, more,
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / name).write_text('')
     subprocess.run('git init -q . && git add .', shell=True, cwd=tmp_path, check=True)
+    assert [step['uses'].split('@')[0] for step in job['steps'][-2:]] == ['github/codeql-action/init', 'github/codeql-action/analyze']
     (script,) = [step['run'] for step in job['steps'] if 'run' in step]
     assert '${{' not in script
     subprocess.run(['bash', '-e', '-c', script], cwd=tmp_path, check=True, env={**os.environ, 'MORE': more, 'GITHUB_OUTPUT': str(tmp_path / 'out')})
@@ -154,6 +156,7 @@ def test_other_peoples_actions_are_at_one_version_everywhere_and_dependabot_rais
     assert not {action: found for action, found in versions.items() if len(found) > 1}
     assert all(re.fullmatch(r'[0-9a-f]{40} # v[\d.]+', *found) for found in versions.values())
     (settings,) = yaml.safe_load(read(ROOT + '/.github/dependabot.yml'))['updates']
+    assert settings['ignore'] == [{'dependency-name': 'Level5Factory/*'}] and [group['patterns'] for group in settings['groups'].values()] == [['*']]
     looked_at = {'.github/workflows' if one == '/' else one.strip('/') for one in settings['directories']}
     assert not {folder for folder in folders if not any(fnmatch.fnmatch(folder, one) for one in looked_at)}
 
