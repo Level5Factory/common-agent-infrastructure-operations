@@ -1,6 +1,9 @@
+import datetime
+
 import pytest
 from conftest import load
 
+claims = load('coordination/agent_claims.py')
 bc = load('actions/branch-cleanup/branch_cleanup.py')
 
 
@@ -25,8 +28,8 @@ def repo(box):
         return sha
 
     def run(*args, expect=0):
-        box.answer('repos/{owner}/{repo}/pulls?state=all&per_page=100', box.pulls)
-        box.answer('repos/{owner}/{repo}/branches?protected=true&per_page=100', [{'name': b} for b in box.protected])
+        box.answer('repos/{owner}/{repo}/pulls?state=all&per_page=100&page=1', box.pulls)
+        box.answer('repos/{owner}/{repo}/branches?protected=true&per_page=100&page=1', [{'name': b} for b in box.protected])
         assert bc.main(list(args)) == expect
         return box.remote_branches()
 
@@ -69,7 +72,7 @@ def test_closed_without_merging_waits(repo):
 CLAIMS = 'issue_branches = ["held/issue-{number}"]\nexpire_only = ["used/*"]\n'
 
 
-def test_claims_follow_their_issue(repo):
+def test_claims_follow_their_issue(repo, capsys):
     for n, state in ((1, 'closed'), (2, 'open')):
         repo.branch('held/issue-%d' % n, days_ago=60)
         repo.answer('repos/{owner}/{repo}/issues/%d' % n, {'state': state})
@@ -77,6 +80,7 @@ def test_claims_follow_their_issue(repo):
     assert repo.run() == {'main', 'held/issue-1', 'held/issue-2', 'held/issue-3'}      # no name is special by itself
     repo.write('.github/branch-cleanup.toml', CLAIMS)
     assert repo.run() == {'main', 'held/issue-2', 'held/issue-3'}
+    assert 'issue #3 is unknown: GitHub did not answer, or refused: gh: Not Found (HTTP 404)' in capsys.readouterr().out
 
 
 def test_reservations_only_expire(repo):
@@ -87,6 +91,19 @@ def test_reservations_only_expire(repo):
     assert repo.run() == {'main', 'used/migration/1', 'used/migration/2', 'used/migration/3'}
     repo.write('.github/branch-cleanup.toml', CLAIMS)
     assert repo.run() == {'main', 'used/migration/3'}
+
+
+def test_a_reservation_by_agent_claims_expires(repo, monkeypatch):
+    now = claims.now()
+    for number, days in ('1', 40), ('2', 2):
+        monkeypatch.setattr(claims, 'now', lambda: now - datetime.timedelta(days=days))
+        assert claims.main(['--as', 'ann', 'reserve', 'migration', number]) == 0
+    repo.sh('git', 'checkout', '-q', '--orphan', 'used/migration/3')
+    repo.commit('work', days_ago=40, work='x')
+    repo.push('used/migration/3')
+    repo.sh('git', 'checkout', '-q', 'main')
+    repo.write('.github/branch-cleanup.toml', CLAIMS)
+    assert repo.run() == {'main', 'used/migration/2', 'used/migration/3'}
 
 
 def test_a_reservation_that_holds_work_does_not_expire(repo, capsys):
@@ -155,6 +172,38 @@ def test_work_without_a_pull_request_is_safe_by_default(repo):
     assert repo.run() == {'main', 'idea'}
     repo.write('.github/branch-cleanup.toml', 'delete_unmerged = true')
     assert repo.run() == {'main'}
+
+
+def test_a_branch_that_moves_a_submodule_changes_something(repo):
+    repo.move('lib', 'a')
+    repo.push('main')
+    repo.branch('nothing', empty=True)
+    repo.sh('git', 'checkout', '-q', '-b', 'newer')
+    repo.move('lib', 'b')
+    repo.push('newer')
+    repo.sh('git', 'checkout', '-q', 'main')
+    repo.write('.github/branch-cleanup.toml', 'delete_empty = true')
+    assert repo.run() == {'main', 'newer'}
+
+
+def test_work_in_a_submodule_does_not_expire(repo):
+    first = repo.move('lib', 'a')
+    repo.push('main')
+    for name, files in ('used/lib/1', {}), ('used/lib/2', {'more': 'x'}):
+        repo.sh('git', 'checkout', '-q', '-b', name, first)
+        for path, text in files.items():
+            repo.write(path, text)
+            repo.sh('git', 'add', path)
+        repo.move('lib', 'b', days_ago=40)
+        repo.push(name)
+    repo.sh('git', 'checkout', '-q', 'main')
+    repo.write('more', 'x')
+    repo.sh('git', 'add', 'more')
+    repo.move('lib', 'a')  # main gets the file, and then the submodule at yet another commit
+    repo.move('lib', 'c')
+    repo.push('main')
+    repo.write('.github/branch-cleanup.toml', CLAIMS)
+    assert repo.run() == {'main', 'used/lib/1', 'used/lib/2'}
 
 
 def test_an_organizations_settings_apply_until_the_repository_changes_them(repo, capsys):

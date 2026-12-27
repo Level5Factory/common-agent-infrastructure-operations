@@ -7,7 +7,7 @@ python3 tools/land.py start 12                      # once the checks have passe
 python3 tools/land.py finish 12 /tmp/…/answer.json  # once the reviewer has answered
 ```
 
-Run it in a clone of the repository that the pull request belongs to. It needs Python 3.11 or later, git and gh.
+Run it in a clone of the repository that the pull request belongs to. It needs Python 3.11 or later, git 2.41 or later, and gh. The address of `origin` tells which code host it is on. If it does not, as behind a proxy, set the environment variable `CODE_HOST` to `github`, the only one so far.
 
 ## The steps
 
@@ -25,7 +25,7 @@ Where a repository has the workflow of [Review and merge](review-and-merge.md), 
 | The workflow, for this commit | What `start` does |
 | --- | --- |
 | still runs | It says so. Come back only if it ends without a review |
-| has approved | It says so. The workflow merges too. If GitHub did not let the workflow do it, as with a change to a file in `.github/workflows/`, then `finish` without an answer merges it. If the workflow left it open for a reason of its own, such as its `max-lines`, `finish` names that reason beside its own ones and needs a person's yes. If the reason is gone, run that job again instead. The workflow must have read what is there now: this commit with its description, going into this branch, by these `rules` and this `spec`. So give both the same `rules` and `spec`; otherwise, or with an older version of the action, it asks for a review of its own |
+| has approved | It says so. The workflow merges too. If GitHub did not let the workflow do it, which can happen with a change to a file in `.github/workflows/`, then `finish` without an answer merges it. If the workflow left it open for a reason of its own, such as its `max-lines`, `finish` names that reason beside its own ones and needs a person's yes. If the reason is gone, run that job again instead. The workflow must have read what is there now: this commit with its description, going into this branch, by these `rules` and this `spec`. So give both the same `rules` and `spec`; otherwise, or with an older version of the action, it asks for a review of its own |
 | has refused this change, also under an earlier commit | It names that review. Only another change or another description gets a new one |
 | ended without a review, for example because the API credit is used up, or because the repository is private | It goes on, and does not count the workflow as a failed check |
 | did not run | It goes on |
@@ -39,7 +39,7 @@ So every commit is reviewed once, and nothing has to be switched when a credit e
 | A check failed or still runs, or none has passed | Mend it. Nothing overrides this |
 | There is no review of this very commit, its answer cannot be used, or it has a blocking finding | A new review after the mend. Nothing overrides this |
 | It is a draft, conflicts, comes from a fork, has the hold label, or a person asked for changes | What the message says |
-| It is larger than `max_lines`, changes a file under `person`, or follows too many reverts | A person's yes to all the reasons that it gives, and then `--agreed` with the code that it shows. If a reason changes, it asks again: for one more file, or for another number of lines, but not for a later version of the same files. `start` says so before the review costs anything |
+| It is larger than `max_lines`, changes a file under `person`, or follows too many reverts | A person's yes to all the reasons that it gives, and then `--agreed` with the code that it shows. `finish` also needs `--where`, which says whose yes that is and where it can be found, such as `--where "the owner, in the session"`, and posts it on the pull request. Name no person there if everybody can read it. If a reason changes, it asks again: for one more file, or for another number of lines, but not for a later version of the same files. `start` says so before the review costs anything |
 
 ## Settings
 
@@ -59,10 +59,11 @@ Every setting has a default that fits any repository. An organization keeps its 
 | `trusted` | none | Other repositories, as `owner/name`, whose default branch counts as reviewed |
 | `generated` | none | Patterns of files that a tool writes. The reviewer gets a length and the start of a checksum in place of the encoded data in them, as [Review and merge](review-and-merge.md#what-a-review-costs) says. Do not name files that run. A refusal still stands when this setting changes, until the change or its description is another one |
 | `light` | none | Patterns of files that are easy to review, such as `*.md`. For a change to only these, `start` says that a small and cheap model is enough. For a change that needs care, it asks for the strongest one |
-| `hold_label` | `hold` | A label that keeps a pull request open |
+| `hold_label` | `["hold"]` | The labels that keep a pull request open. For work that is not finished, mark it as a draft instead |
 
 ## Good to know
 
 - **It shows what was done, and does not prove it.** The review is a comment, and whoever can write to the repository can write one. Comments by others do not count, so gh must be signed in as an account that may write to the repository. What an agent merges without this tool, nobody checks. A ruleset for the main branch can at least ask for the pull request and the checks.
 - **A review can miss things.** Keep real tests beside it, and list under `person` what must never merge unseen.
-- **Nothing private leaves by itself, but the review is public where the repository is.** The reviewer only gets what belongs to the pull request.
+- **Nothing private leaves by itself, but the review is public where the repository is.** The reviewer only gets what belongs to the pull request. In a public repository the [leak guard](leaks.md) searches the review, your `--message` and your `--where` before they go there, with the lists that `leaks.list` or `LEAKS_LISTS` name. If it finds something, only the verdict is posted, and you see the rest and the reason. With such a commit message or `--where` nothing merges.
+- **A review of the workflow can come without its reasons**, because the guard [held them back](review-and-merge.md#what-a-review-may-say-in-public). Then `start` lets you review the same commit again, so that you learn what to mend.

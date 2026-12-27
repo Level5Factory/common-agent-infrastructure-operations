@@ -37,12 +37,15 @@ What cannot be called, such as a security policy or a part of the instructions f
    | --- | --- |
    | `checks.yml` | [Checks](checks.md). A private repository calls it with `one-job: true`, and pays for one job |
    | `branch-cleanup.yml` | [Branch clean-up](branch-cleanup.md) |
+   | `code-scanning.yml` | Nothing here: GitHub's CodeQL. See [code scanning](checks.md#githubs-own-code-scanning) |
    | `main-guard.yml` | [Main guard](main-guard.md) |
    | `pins.yml` | Nothing. It checks the layer itself |
 
    For another tool, turn its workflow in [`examples/`](../examples) into one like these: `on: workflow_call`, and the permissions in the job. If your repositories can name files of their own for `by-hand` of [review and merge](review-and-merge.md), put `default` on a line above theirs, because what a repository names would take its place.
 
 3. Run `python3 common/tools/pins.py set common main`. It writes the commit in place of `COMMIT`, in every workflow.
+
+4. Copy [`.github/dependabot.yml`](../.github/dependabot.yml) too, with only `/` under `directories`. The workflows name other people's actions by commit, so they stay at one version until somebody raises it. Dependabot does that in one pull request each month. The workflows on its pull requests [get none of your secrets for Actions](https://docs.github.com/en/code-security/reference/supply-chain-security/troubleshoot-dependabot/dependabot-on-actions), so have these [reviewed in a session](land.md).
 
 The submodule alone is not enough. GitHub Actions downloads a repository without its submodules, so a workflow cannot reach an action through `common/`. The tool keeps both at the same commit.
 

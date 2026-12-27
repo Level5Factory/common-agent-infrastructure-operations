@@ -120,6 +120,14 @@ def test_what_a_check_refuses(repo, capsys, files, why):
     assert repo.check() == 1 and why in capsys.readouterr().out
 
 
+def test_a_submodule_that_moved_counts_as_a_change(repo, capsys):
+    repo.move('lib/parser', 'a')
+    repo.push('main')
+    repo.sh('git', 'checkout', '-q', '-b', 'topic')
+    repo.move('lib/parser', 'b')
+    assert repo.check() == 1 and 'raise it' in capsys.readouterr().out
+
+
 def test_a_deleted_file_counts_as_a_change(repo, capsys):
     repo.sh('git', 'checkout', '-q', '-B', 'topic')
     repo.sh('git', 'rm', '-q', 'lib/pyproject.toml')
@@ -167,7 +175,7 @@ def test_a_tag_without_its_release(repo, capsys):
     repo.commit('later')
     repo.push('main')
     repo.answer('repos/{owner}/{repo}/releases/tags/lib%2Fv1.0.0', 'down')
-    assert repo.publish() == 1 and 'could not say' in capsys.readouterr().out
+    assert repo.publish() == 1 and 'Nothing says whether' in capsys.readouterr().out
 
 
 def test_an_old_tag_is_never_moved(repo, capsys):

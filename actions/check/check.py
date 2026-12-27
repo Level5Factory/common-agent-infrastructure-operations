@@ -134,13 +134,13 @@ def gitleaks(folder):
 
 
 def secrets(files):
-    """In every commit that led here, and in the files as they are."""
+    """In every commit that led here, and in the files as they are.  Not in other branches, or one of them holds up all the others."""
     if subprocess.run(['git', 'rev-parse', '--is-shallow-repository'], capture_output=True, text=True).stdout.strip() != 'false':
         sys.exit('Older commits are missing here, and they may hold secrets. Give actions/checkout `fetch-depth: 0`.')
     folder = tempfile.mkdtemp()
     gitleaks(folder)
     tool = os.path.join(folder, 'gitleaks')
-    return [[tool, 'git', '--no-banner', '--redact', '.'], [tool, 'dir', '--no-banner', '--redact', '.']]
+    return [[tool, 'git', '--log-opts=HEAD', '--no-banner', '--redact', '.'], [tool, 'dir', '--no-banner', '--redact', '.']]
 
 
 def own_branches():

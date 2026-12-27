@@ -403,6 +403,15 @@ def test_what_others_and_you_did_since(work, capsys):
     assert status == 1 and 'HEAD~1: in main, as %s' % by in said and 'HEAD: 1 commit not in main; the work up to' in said
 
 
+def test_a_submodule_that_moved_is_work(box, capsys):
+    box.move('lib', 'a')
+    box.push('main')
+    box.sh('git', 'checkout', '-qb', 'newer')
+    box.move('lib', 'b')
+    box.push('newer')
+    assert trace(capsys, 'newer')[1].startswith('newer: 1 commit not in main')
+
+
 def test_work_that_was_given_up_is_not_in_main(work, capsys):
     on_main(work, a='uno\n2\n3\n')
     work.sh('git', 'merge', '-q', '--no-edit', '-X', 'theirs', 'origin/main')  # it takes only what main has

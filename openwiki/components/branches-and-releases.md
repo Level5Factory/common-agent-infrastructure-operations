@@ -6,7 +6,7 @@ description: How clean-up, main guard and release decide, and what they never do
 tags: [branches, releases]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T13:36:27.888Z
+    at: 2026-12-22T17:37:41.904Z
 sources:
   - id: openwiki-source-95ffca8c5d6d0249a5c00ee5
     resource: repo://actions/branch-cleanup/branch_cleanup.py
@@ -14,10 +14,16 @@ sources:
     resource: repo://actions/main-guard/main_guard.py
   - id: openwiki-source-6e0f641ea4ab19f219adc3d9
     resource: repo://actions/release/release.py
+  - id: openwiki-source-d2c28a67b611b47b31675392
+    resource: repo://tools/git_mend.py
 generated: { by: "coding-agent/openwiki-0.11.0", at: "2026-12-22T13:36:27.888Z" }
 ---
 
 # Branches and releases
+
+## Is this work in the main branch?
+
+After a squash merge or a rebase git itself cannot say so, because the commits have new names. `tools/git_mend.py trace` answers for a commit, a branch or a pull request, and names the commit that brought the work. Without a name it lists the branches that change the same files as the checkout, and the files in which they conflict with it. It exits with 1 if there is something to read, also if that is only a branch with a file in common.
 
 These three actions run on their own and share no code. They share a rule: when in doubt, leave things as they are and say so.
 

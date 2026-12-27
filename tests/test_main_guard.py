@@ -51,7 +51,7 @@ def test_another_pull_request_does_not_account_for_it(guard, pull):
 def test_a_replaced_history_is_reported_whatever_github_says(guard, capsys):
     (issue,) = guard(push(forced=True), 'down')
     assert issue['title'] == 'Unexpected push to main: history replaced'
-    assert 'did not say' in capsys.readouterr().out
+    assert 'is not known' in capsys.readouterr().out
 
 
 def test_both_at_once(guard):
@@ -83,6 +83,6 @@ def test_another_default_branch(guard):
                                                                     (99, 3, None, [3]), (99, 0, None, [])])
 def test_github_gets_time_to_connect_a_commit(monkeypatch, answers_after, patience, found, pauses):
     asked, waits = [], []
-    monkeypatch.setattr(mg, 'github', lambda path: asked.append(path) or ([MERGED] if len(asked) > answers_after else []))
+    monkeypatch.setattr(mg.hosting, 'ask', lambda path: asked.append(path) or ([MERGED] if len(asked) > answers_after else []))
     assert mg.pull_request_for('example/project', 'main', NEW, patience, waits.append) == found
     assert waits == pauses

@@ -110,7 +110,7 @@ def test_secrets_are_looked_for_in_the_whole_history_or_not_at_all(box, monkeypa
     box.push()
     folders = []
     monkeypatch.setattr(ck, 'gitleaks', folders.append)
-    assert [c[:2] for c in ck.secrets([])] == [[folders[0] + '/gitleaks', 'git'], [folders[0] + '/gitleaks', 'dir']]
+    assert [c[:3] for c in ck.secrets([])] == [[folders[0] + '/gitleaks', 'git', '--log-opts=HEAD'], [folders[0] + '/gitleaks', 'dir', '--no-banner']]
     box.sh('git', 'clone', '-q', '--depth', '1', 'file://%s' % box.remote, str(box.tmp / 'shallow'))
     monkeypatch.chdir(box.tmp / 'shallow')
     with pytest.raises(SystemExit, match='fetch-depth: 0'):

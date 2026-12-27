@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:9398443e4e9b33a8b07ba1eceb821657f89563c73fb9c2c17f3a95a9c4665b36",
+  "pageVersion": "sha256:d6598ff956e6f62cd850a48780cbed1b76d1ce9132b226460bb3b33fde7c4d88",
   "claims": [
     {
       "id": "claim_d771621be9324f9ebfdd2c4d236d41e7",
       "statement": "A test fails when an action puts a GitHub expression into a run script, and when its script or an input that it names does not exist.",
       "evidence": [
         {
-          "resource": "repo://tests/test_files.py#L21-L35",
+          "resource": "repo://tests/test_files.py#L24-L38",
           "version": "repo-lines-v1:sha256:db15e911461c1cfcf8509c72906661817444043dc98f3ad8b7b7a05e35aab5c0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVlMDA0NWMzYTRhNzI1NDhjYmYxNDBhOWFmNmU1ODgwZDViODc4MWZkNTVkYjIxNWU3YjVjMDhhNDY3ZWFlMGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEyMzg0YmZkZGY0ODg3OGU0Mzc1YTM1YzE2OTBmM2NlNWZmMmIwZDJiNzQyNzc1YTYwMmU2NTgwYjQyY2I0OWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkzNjJmNGQ3ZWViMTJlYzVlZTdkMzhlYjlkZGJlMzcwMzQ3YWNlZTE4NWE3MzgxMjM5YjQ2OTFmYzA4YzUwMjYifQ"
         }
       ]
@@ -17,8 +17,8 @@
       "statement": "The merge script treats HTTP 404, 410 and 422 as \"there is no such thing\", and every other failure as a reason to leave the pull request open.",
       "evidence": [
         {
-          "resource": "repo://actions/merge/merge.py#L48-L61",
-          "version": "repo-lines-v1:sha256:e809b19e8ffc28858bb91ea2559f3a3764f87ac02429e3bb34be3ce9841fc71f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3N2RjZmZiZmE4ZmMyMGZhNDUzMTk4NDFmZTg4MGQ2ZTBhMDI4NTRiNTA5YzRhZDFmMjM1MDllZTFhNjBkNjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMGI4NzBkMjc5YjM2Yjg2OTYwNTA0ZjU5MjlhOGI5ZTg3MzVmMzE1MzIwZmY5NDBlYzUwYjU5MDZkYzFiNGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU2YzkzNGNjZDAzYWJjNGVmNDdjMmViYTcwMDhlYjExZTU1NDBhOWIwMzQ3M2NhOTIwNjllODlhY2Q1ODlhNDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM3ZmFjNDU1ZGY4NDMwZjdlMzJiNTk1ODRjZTIwMTRjZTcxZjc0N2JhZjcxNTljYzNjYTQzODkzYmViZWMzZjYifQ"
+          "resource": "repo://actions/merge/merge.py#L54-L75",
+          "version": "repo-lines-v1:sha256:c99dea8d2b9d1c35bac71be3261c3ff57234bba0b39b808979e20d90f15e205d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3N2RjZmZiZmE4ZmMyMGZhNDUzMTk4NDFmZTg4MGQ2ZTBhMDI4NTRiNTA5YzRhZDFmMjM1MDllZTFhNjBkNjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMGI4NzBkMjc5YjM2Yjg2OTYwNTA0ZjU5MjlhOGI5ZTg3MzVmMzE1MzIwZmY5NDBlYzUwYjU5MDZkYzFiNGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU2YzkzNGNjZDAzYWJjNGVmNDdjMmViYTcwMDhlYjExZTU1NDBhOWIwMzQ3M2NhOTIwNjllODlhY2Q1ODlhNDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM3ZmFjNDU1ZGY4NDMwZjdlMzJiNTk1ODRjZTIwMTRjZTcxZjc0N2JhZjcxNTljYzNjYTQzODkzYmViZWMzZjYifQ"
         }
       ]
     },
@@ -47,14 +47,24 @@
       "statement": "The guides are tested for links that lead nowhere, and those of release, review, merge, check and budget for settings that they do not name.",
       "evidence": [
         {
-          "resource": "repo://tests/test_files.py#L55-L73",
+          "resource": "repo://tests/test_files.py#L82-L100",
           "version": "repo-lines-v1:sha256:3376f182b9eacd3ec03210063ecd5a7da4994993b51bfe9e9da9cc4b3a74a9f7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzODdhMzg4YmQ0M2EyMGQxY2IxODhkODc0ZDBiNDkyOTg5MzE3Y2E5ZTIyYzc1ZTQ4MWM2OTc2NDQxODI4NmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE0MGMyYmE3MmVhMDQ5YTc1OTdjYmJhY2ZhODIyOTg3ZTIyYmQ4Zjk3ZjMxNWU3YWI1YWM2NmY1YjMyYjBmYmUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_63a6a6188ecf4e659c365be0e9af97c3",
+      "statement": "The audit refuses unknown settings and values of the wrong kind.",
+      "evidence": [
+        {
+          "resource": "repo://tools/audit.py#L117-L129",
+          "version": "repo-lines-v1:sha256:cf2e041536488707c462d69eb97d06061326f1c9770c96a76be601675a46430f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU0NDZhNmE5M2M3ZjUxOWQ4YTQ2ZDk4YTQ4MjVlNmIxY2RmMTg4NmQ4YjE0YjVkMjc5ZDBmYjIwY2U2MWNkZWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmMzgwODI0M2M2MjAzN2MzNzQzZDM5NTI0ZmUwMjc4YWQwMDNmZDQ0YzU3NzRjZjJhNWE5YzI2NWZmODhjMWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiNDY4YWQwYWJkNWRmODYyMGJiOTRiZGZmZTg1ZjQyMTEwZWNkYThhZjc2NGE0ZDVjM2JhMDZiYWE1Zjc3M2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc1YzNiMjYzMjhiNDg5YWMzMTY0MWUyOTFjNmUyMjY3NWQ5ZGRlNWMxNjI3ZjUxNTY1NmIzM2YzY2ZmYjJmNGYifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T13:07:37.912Z"
+    "at": "2026-12-22T17:37:41.904Z"
   }
 }

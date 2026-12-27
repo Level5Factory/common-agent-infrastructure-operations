@@ -19,6 +19,16 @@ import unicodedata
 
 WORDS = ('re', 'zone', 'author', 'private')  # a line that starts with one of these and a colon is not a plain term
 GIT = ['git', '--no-replace-objects']
+KEYS = r'''
+re:-----BEGIN [A-Z ]*PRIVATE KEY
+re:\b(gh[oprsu]_[a-z0-9]{36}|github_pat_\w{50}|glpat-[\w-]{20})
+re:\bsk-[\w-]{20}
+re:\b(AKIA|ASIA)[0-9A-Z]{16}\b
+re:\bAIza[\w-]{35}
+re:\bxox[abeoprs]-[\w-]{10}
+re:\beyJ[\w-]{10,}\.eyJ[\w-]{10}
+re:://[^/\s:@]+:[^/\s:@]{6,}@
+'''  # what keys, tokens and addresses with a password look like, for a text that others can read at once
 
 
 def latin_1(error):
@@ -73,10 +83,10 @@ def content(path):
 class List:
     """One organization's private terms, and what else it asks of a commit."""
 
-    def __init__(self, number, path):
+    def __init__(self, number, path, data=None):
         self.name, self.terms, self.zones, self.authors, self.homes = 'list %d' % number, [], [], [], []
         try:
-            lines = re.split('\r\n|\r|\n', content(path).decode('utf-8-sig'))
+            lines = re.split('\r\n|\r|\n', (content(path) if data is None else data).decode('utf-8-sig'))
         except ValueError as e:
             raise Unchecked('%s is not in UTF-8' % self.name) from e
         for n, line in enumerate(lines, 1):
@@ -124,14 +134,26 @@ def address(url):
     return [p for p in re.split(r'[/:]+', re.sub(r'^(\w+://)?([^/@]*@)?|(\.git)?/*$', '', url.strip().lower())) if p]
 
 
-def lists(given):
+def lists(given, needed=True):
     paths = given or [p for p in os.environ.get('LEAKS_LISTS', '').split(os.pathsep) if p]
     if not paths:
         r = subprocess.run(['git', 'config', '--type=path', '--get-all', 'leaks.list'], capture_output=True, text=True)
+        if r.returncode not in (0, 1):  # 1 says that nothing is set
+            raise Unchecked('git config: %s' % r.stderr.strip())
         paths = r.stdout.splitlines()
-    if not paths:
+    if not paths and needed:
         raise Unchecked('there is no list of private terms: give --list, LEAKS_LISTS or `git config leaks.list`')
     return [List(n, p) for n, p in enumerate(paths, 1)]
+
+
+def unfit(text, known):
+    """Where a text that is about to be published holds a term of these lists, or what looks like a key.  Other tools call this."""
+    general = List(0, None, KEYS.encode())
+    general.name = 'keys and tokens'
+    search = Search([general, *known])
+    # signs that nobody sees could stand in the middle of a term
+    search.text(''.join(c for c in text if unicodedata.category(c) != 'Cf'), 'the text')
+    return list(search.found)
 
 
 # ---- what is found ----------------------------------------------------------------------------------------------------

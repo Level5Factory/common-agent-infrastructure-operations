@@ -24,7 +24,6 @@ for an organization that sets them in one place: the file then changes only what
 """
 import argparse
 import fnmatch
-import json
 import os
 import re
 import subprocess
@@ -32,6 +31,10 @@ import sys
 import time
 import tomllib
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', 'hosts'))
+import hosting  # noqa: E402
+
+EMPTY = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'  # git's empty tree, which the first commit of a history starts from
 DEFAULTS = {
     'stale_days': 30,
     'keep': [],
@@ -41,9 +44,7 @@ DEFAULTS = {
     'delete_unmerged': False,
 }
 
-
-class Failed(Exception):
-    pass
+Failed = hosting.Failed
 
 
 def run(*cmd, check=True):
@@ -96,31 +97,18 @@ def matches(branch, patterns):
     return any(fnmatch.fnmatchcase(branch, p) for p in patterns)
 
 
-# ---- what git and GitHub say ------------------------------------------------------------------------------------------
-def api(path):
-    r = run('gh', 'api', path, check=False)
-    return json.loads(r.stdout) if r.returncode == 0 else None
-
-
-def api_list(path):
-    """Every page of a list, one JSON object a line."""
-    r = run('gh', 'api', '--paginate', path, '--jq', '.[] | @json')
-    return [json.loads(s) for s in r.stdout.splitlines() if s.strip()]
-
-
+# ---- what git and the host say -----------------------------------------------------------------------------------------
 class Repo:
     """What the rules ask about the repository."""
 
     def __init__(self):
         if run('git', 'rev-parse', '--is-shallow-repository').stdout.strip() == 'true':
             raise Failed('this clone holds a shallow history: check out with fetch-depth: 0')
-        about = api('repos/{owner}/{repo}')
-        if about is None:
-            raise Failed('GitHub could not be asked about this repository')
+        about = hosting.ask('repos/{owner}/{repo}')
         self.default = about['default_branch']
         self.full_name = about['full_name']
-        self.pulls = api_list('repos/{owner}/{repo}/pulls?state=all&per_page=100')
-        self.protected = {b['name'] for b in api_list('repos/{owner}/{repo}/branches?protected=true&per_page=100')}
+        self.pulls = hosting.every('repos/{owner}/{repo}/pulls?state=all')
+        self.protected = {b['name'] for b in hosting.every('repos/{owner}/{repo}/branches?protected=true')}
         self._issues = {}
         self._trees = None
 
@@ -136,7 +124,7 @@ class Repo:
 
     def adds_nothing(self, b):
         """No change between the branch and the commit where it left the default branch."""
-        return run('git', 'diff', '--quiet', 'refs/remotes/origin/%s...refs/remotes/origin/%s' % (self.default, b),
+        return run('git', 'diff', '--quiet', '--ignore-submodules=none', 'refs/remotes/origin/%s...refs/remotes/origin/%s' % (self.default, b),
                    check=False).returncode == 0
 
     def unmerged(self, b):
@@ -147,19 +135,24 @@ class Repo:
         if self._trees is None:
             self._trees = set(run('git', 'log', '--format=%T', main).stdout.split())
         out = run('git', 'rev-list', '--min-parents=2', '%s..%s' % (main, tip)).stdout.split()
-        for line in run('git', 'cherry', main, tip).stdout.splitlines():
+        # as if there were no work tree: its .gitmodules may let git leave out a submodule that moved, and `cherry` has no option about that
+        own = '--git-dir=' + run('git', 'rev-parse', '--absolute-git-dir').stdout.strip()
+        for line in run('git', own, '--bare', 'cherry', main, tip).stdout.splitlines():
             sign, c = line.split()
             if sign == '+':
                 tree = run('git', 'rev-parse', c + '^{tree}').stdout.strip()
-                before = run('git', 'rev-parse', '-q', '--verify', c + '^^{tree}', check=False).stdout.strip()
+                before = run('git', 'rev-parse', '-q', '--verify', c + '^^{tree}', check=False).stdout.strip() or EMPTY
                 if tree != before and tree not in self._trees:
                     out.append(c)
         return out
 
     def issue_state(self, n):
-        """'open', 'closed', or None when GitHub did not say."""
+        """'open', 'closed', or why the host did not say."""
         if n not in self._issues:
-            self._issues[n] = (api('repos/{owner}/{repo}/issues/%d' % n) or {}).get('state')
+            try:
+                self._issues[n] = hosting.ask('repos/{owner}/{repo}/issues/%d' % n)['state']
+            except Failed as e:
+                self._issues[n] = 'unknown: %s' % e
         return self._issues[n]
 
     def delete(self, b, sha):
@@ -184,7 +177,7 @@ def decide(b, repo, conf):
     n = issue_of(b, conf['issue_branches'])
     if n is not None:
         state = repo.issue_state(n)
-        return state == 'closed', 'issue #%d is %s' % (n, state or 'unknown'), False
+        return state == 'closed', 'issue #%d is %s' % (n, state), False
     age = repo.age_days(b)
     old, by_hand = age > conf['stale_days'], not conf['delete_unmerged']
     if matches(b, conf['expire_only']):

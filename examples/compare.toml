@@ -1,0 +1,9 @@
+# Versions of finished changes whose faults are known: docs/compare.md
+
+[[case]]
+pull = 12
+commit = "0123456789abcdef0123456789abcdef01234567" # the version with the faults, not the one that was merged
+faults = [
+  "`src/copy.py:40`: an empty file is reported as an error",
+  "`src/copy.py:71`: no test for a name with a space",
+]

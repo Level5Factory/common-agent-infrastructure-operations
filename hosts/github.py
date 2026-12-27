@@ -1,0 +1,49 @@
+"""Reach GitHub through its command gh, which finds the token itself.  See hosting.py for what a host's file does."""
+import json
+import os
+import re
+import subprocess
+import time
+
+from hosting import Failed, Missing
+
+NAME = 'GitHub'
+LINK = r'github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/(\d+)\b'
+
+
+def here(address):
+    known = {'github.com', 'ssh.github.com', os.environ.get('GH_HOST', 'github.com').lower()}
+    found = re.match(r'(?:\w+://)?(?:[^@/]*@)?([\w.-]+)', address)
+    return os.environ.get('GITHUB_ACTIONS') == 'true' or bool(found) and found[1].lower() in known
+
+
+def gh(*command):
+    try:
+        done = subprocess.run(['gh', *command], capture_output=True, text=True)
+    except OSError as e:
+        raise Failed('gh does not start: %s' % e)
+    if done.returncode:
+        raise (Missing if re.search('HTTP (404|410)|No commit found for SHA', done.stderr) else Failed)('GitHub did not answer, or refused: %s' % (' '.join(done.stderr.split()) or 'gh gave no reason'))
+    return done.stdout
+
+
+PAUSES = 2, 8  # seconds before a question is asked again
+PASSES = re.compile(r'HTTP 5\d\d|error connecting|connection re(?:set|fused)|time(?:d )?out|\bEOF\b', re.I)  # a fault that a moment can mend
+
+
+def ask(path, method, fields):
+    given = [text for name, value in fields.items() for one in (value if isinstance(value, list) else [value])
+             for text in ('-f', '%s%s=%s' % (name, '[]' * isinstance(value, list), one))]
+    # what writes is done once: a fault does not say whether GitHub did it
+    for pause in PAUSES if not method and not given else ():
+        try:
+            return json.loads(gh('api', path))
+        except Failed as e:
+            if not PASSES.search(str(e)):
+                raise
+        time.sleep(pause)
+    return json.loads(gh('api', *(['-X', method] if method else []), *given, path))
+
+
+def release(tag, commit, title, notes, files):
+    gh('release', 'create', tag, '--target', commit, '--title', title, '--notes-file', notes, '--latest=false', *files)

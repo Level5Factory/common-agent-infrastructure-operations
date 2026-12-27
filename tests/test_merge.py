@@ -48,7 +48,7 @@ def ready(box):
 
     def attempt(patience=0, pause=lambda s: None):
         try:
-            mg.merge(REPO, 5, SHA, 'main', RUN, 'squash', ALL, 300, ['default', 'policy/*'], 'hold', 2, 90, patience, pause)
+            mg.merge(REPO, 5, SHA, 'main', RUN, 'squash', ALL, 300, ['default', 'policy/*'], ['hold', 'needs: owner'], 2, 90, patience, pause)
         except mg.Leave as e:
             assert not merges()
             return str(e)
@@ -74,6 +74,7 @@ def test_it_merges_the_commit_that_was_reviewed(ready):
     ({'head': {'sha': SHA, 'repo': {'full_name': 'stranger/project'}}}, 'fork'),
     ({'head': {'sha': SHA, 'repo': None}}, 'fork'),
     ({'labels': [{'name': 'hold'}]}, 'label "hold"'),
+    ({'labels': [{'name': 'bug'}, {'name': 'needs: owner'}]}, 'label "needs: owner"'),
     ({'mergeable': False}, 'conflicts with main'),
     ({'mergeable': None}, 'work out if it can merge'),
     ({'additions': 201}, '301 lines'),
@@ -87,7 +88,7 @@ def test_a_pull_request_that_is_not_ready_is_left(ready, change, reason):
 @pytest.mark.parametrize('file', [
     '.github/workflows/test.yml', {'filename': 'x.yml', 'previous_filename': '.github/workflows/x.yml'}, 'app/package-lock.json', 'uv.lock',
     'go.sum', 'requirements-dev.txt', 'AGENTS.md', 'lib/agents.md', '.claude/settings.json', 'app/.claude/skills/a/run.py', '.gitleaks.toml', '.github/land.toml', 'app/pytest.ini', 'policy/a.toml',
-    'prompteng.toml', 'prompts/guide/branches.md', 'cognition.toml'])
+    'prompteng.toml', 'prompts/guide/branches.md', 'cognition.toml', 'agent-policy.toml', 'app/memory.toml'])
 def test_a_change_to_workflows_lockfiles_or_agent_policy_is_for_a_person(ready, file):
     ready.set_up(files=['a.py', file])
     assert 'a person merges it' in ready()
@@ -96,7 +97,7 @@ def test_a_change_to_workflows_lockfiles_or_agent_policy_is_for_a_person(ready, 
 def test_more_files_than_github_lists_are_for_a_person(ready, monkeypatch):
     every = mg.every
     monkeypatch.setattr(mg, 'every', lambda path, key=None: [{'filename': 'a.py'}] * 3000 if path.endswith('/files') else every(path, key))
-    assert 'does not list them all' in ready()
+    assert 'not all are listed' in ready()
 
 
 def review(state, who='sam'):
@@ -275,6 +276,11 @@ def test_it_says_that_it_merged(main):
     assert main() == 'Merged.\n'
 
 
+def test_each_line_names_a_label_that_holds_it(ready, main):
+    ready.set_up(pull={**PULL, 'labels': [{'name': 'needs: owner'}]})
+    assert 'label "needs: owner"' in main(MERGE_HOLD_LABEL='hold\n  needs: owner\n')
+
+
 @pytest.mark.parametrize('state, said, status', [
     ({}, 'Every check has passed.', 0),
     ({'files': ['AGENTS.md'], 'pull': {**PULL, 'additions': 999}}, 'Every check has passed.', 0),  # a person merges it, and reads the review
@@ -321,6 +327,25 @@ def test_the_files_for_a_person_are_the_usual_ones_unless_others_are_named(ready
 def test_it_says_so_when_other_files_take_the_place_of_the_usual_ones(ready, main, setting, said):
     main(MERGE_BY_HAND=setting)
     assert ('::notice title=by-hand::' in main.log) == said
+
+
+@pytest.mark.parametrize('setting, files, said', [
+    ('policy/*', ['a.py', 'web/uv.lock', 'AGENTS.md'], 'changes `AGENTS.md`, `web/uv.lock`. The'), ('policy/*', ['a.py'], None), ('none', ['AGENTS.md'], None),
+    ('policy/*', [{'filename': 'old/ci.yml', 'previous_filename': '.github/workflows/ci.yml'}], 'changes `.github/workflows/ci.yml`. The'),
+    ('policy/*', ['.claude/`%d\n@x' % n for n in range(5)], "`.claude/'0 @x`, `.claude/'1 @x`, `.claude/'2 @x` and 2 more. The")])
+def test_a_change_to_a_usual_file_that_no_longer_waits_says_so(ready, main, setting, files, said):
+    ready.set_up(files=files)
+    ready.box.answer(AT + 'issues/5/comments', {'id': 1})
+    assert main(MERGE_BY_HAND=setting) == 'Merged.\n'
+    calls = ready.box.log('calls.jsonl')
+    comments = [n for n, call in enumerate(calls) if AT + 'issues/5/comments' in call]
+    assert len(comments) == bool(said) and all(said in ' '.join(calls[n]) for n in comments)
+    assert all(AT + 'pulls/5/merge' in ' '.join(calls[:n][-2]) for n in comments)  # not before it is true
+
+
+def test_a_note_that_cannot_be_posted_undoes_no_merge(ready, main):
+    ready.set_up(files=['AGENTS.md'])
+    assert main(MERGE_BY_HAND='policy/*') == 'Merged.\n' and main.status == 0 and 'could not be posted' in main.log
 
 
 def test_it_names_every_reason_for_a_person_that_it_finds_in_the_change(ready):
