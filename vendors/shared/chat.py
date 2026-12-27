@@ -7,7 +7,7 @@ import hmac
 import re
 import secrets
 
-from asking import HUSHED, NoAnswer
+from asking import NoAnswer, hushed
 
 from shared import web
 
@@ -49,8 +49,8 @@ def answer(name, api, key, prices, asked, limit, used, begun):
         with web.sent(name, api + '/chat/completions', key, {'authorization': 'Bearer %s' % key} if key else {}, body) as sent:
             for event in web.events(sent):
                 if event.get('error'):
-                    raise NoAnswer('%s broke off: %s' % (name, event['error'].get('message') if isinstance(event['error'], dict) else event['error']), 20,
-                                   public=HUSHED % name)
+                    fault = event['error'] if isinstance(event['error'], dict) else {'message': event['error']}
+                    raise NoAnswer('%s broke off: %s' % (name, fault.get('message')), 20, public=hushed(name, bool(re.fullmatch('5..', str(fault.get('code'))))))
                 if not took['output_tokens']:
                     begun()
                     took = {'input_tokens': size, 'output_tokens': asked['most']}  # only the end says how many there are

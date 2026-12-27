@@ -38,7 +38,7 @@ def read(box, monkeypatch, capsys):
             begun()
             used.update(input_tokens=1000, output_tokens=100, cost_usd=0.006)
             if why:
-                raise rd.asking.NoAnswer(why, spent='credit' in why, public=None if 'heron' in why else rd.asking.HUSHED % 'the Claude API')
+                raise rd.asking.NoAnswer(why, spent='credit' in why, public=None if 'heron' in why else rd.asking.hushed('the Claude API'))
             return {'summary': 'So so.', 'findings': list(findings)}
         run.asked, run.all, run.order = None, [], []
         monkeypatch.setattr(rd.asking, 'answered', answered)

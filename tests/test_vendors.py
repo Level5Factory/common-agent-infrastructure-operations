@@ -115,7 +115,7 @@ def test_a_vendor_without_a_lower_effort_gets_the_lowest_that_it_knows(web, monk
     ((429, {'x-should-retry': 'false'}, '{"error": {"message": "Used up"}}'), 'Used up (429)', []),
     ((400, {}, '[{"error": {"message": "Bad"}}]'), 'Bad (400)', []), ((401, {}, '{"errors": [{"message": "Who?"}]}'), 'Who? (401)', []),
     ((502, {}, '<html>'), 'Bad Gateway (502)', [20, 20]), ((200, {}, 'data: {"error": {"message": "Busy"}}\n\n'), 'the Kilo gateway broke off: Busy', [20, 20]),
-    ((200, {}, 'data: {"error": "Gone"}\n\n'), 'the Kilo gateway broke off: Gone', [20, 20]), ((200, {}, 'data: {"choices": [\n\n'), 'The answer broke off in the middle of a line.', [20, 20]),
+    ((200, {}, 'data: {"error": "Gone"}\n\n'), 'the Kilo gateway broke off: Gone', [20, 20]), ((200, {}, 'data: {"error": {"message": "Gone", "code": 502}}\n\n'), 'the Kilo gateway broke off: Gone', [20, 20]), ((200, {}, 'data: {"choices": [\n\n'), 'The answer broke off in the middle of a line.', [20, 20]),
     (said('{', stop='length'), 'The answer did not fit in 32,000 tokens', []), (said('{', stop='content_filter'), 'the Kilo gateway stopped early: content_filter.', []),
     ((200, {}, 'data: {"choices": []}\n\n'), 'the Kilo gateway stopped early: the answer broke off.', [20, 20])])
 def test_why_there_is_no_answer(web, answer, why, waits):
@@ -123,8 +123,8 @@ def test_why_there_is_no_answer(web, answer, why, waits):
     with pytest.raises(asking.NoAnswer) as stopped:
         web.ask('kilo', limit=300000)
     assert str(stopped.value).startswith(why) and web.waits == waits and len(web.requests) == len(waits) + 1
-    words = [word for word in ('Too many', 'Used up', 'Bad (', 'Who?', 'Busy', 'Gone') if word in why]  # the vendor's own, except about its server
-    assert stopped.value.public == (asking.HUSHED % 'the Kilo gateway' if words else str(stopped.value))
+    words = [word for word in ('Too many', 'Used up', 'Bad', 'Who?', 'Busy', 'Gone') if word in why]  # the vendor's own
+    assert stopped.value.public == (asking.hushed('the Kilo gateway', '502' in str(answer)) if words else str(stopped.value))
 
 
 def test_what_breaks_off_counts_with_all_that_it_could_have_taken(web):

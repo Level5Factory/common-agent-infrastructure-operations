@@ -712,15 +712,16 @@ def test_otherwise_it_gives_the_reason_and_no_review(api, pull, answers, reason)
     assert ended.value.code == 1 and not api.answers and why(pull) == reason
 
 
-@pytest.mark.parametrize('answers, told', [
-    ([failure(400, 'Your account is closed')], False), ([failure(429, 'Your account is closed')] * 3, False),
-    ([(200, {}, 'data: %s\n\n' % json.dumps({'type': 'error', 'error': {'message': 'Your account is closed'}}))] * 3, False),
-    ([failure(529, 'Overloaded')] * 3, 'Overloaded (529)')])
-def test_in_public_nobody_learns_what_a_vendor_says_about_the_account(api, pull, capsys, answers, told):
-    api.answers += answers
+@pytest.mark.parametrize('kind, code, theirs', [
+    ('some_error', 400, False), ('rate_limit_error', 429, False), ('api_error', 500, True), ('overloaded_error', 529, True),
+    ('rate_limit_error', 200, False), ('api_error', 200, True), ('overloaded_error', 200, True), ('timeout_error', 200, True)])  # 200: in the middle of an answer
+def test_in_public_nobody_learns_what_a_vendor_says_about_the_account(api, pull, capsys, kind, code, theirs):
+    said = json.dumps({'type': 'error', 'error': {'type': kind, 'message': 'Your account is closed'}})
+    api.answers += [(code, {}, 'data: %s\n\n' % said if code == 200 else said)] * 3
     with pytest.raises(SystemExit):
         rv.ask()
-    assert why(pull) == (told or asking.HUSHED % 'the Claude API') and 'account is closed' not in ''.join(capsys.readouterr())
+    assert why(pull) == asking.hushed('the Claude API', theirs) and ('servers' in why(pull)) == theirs and 'Your account' not in why(pull)
+    assert ''.join(capsys.readouterr()) == ''  # not even that it was asked again
 
 
 def test_an_api_that_cannot_be_reached_is_a_reason_too(api, pull, monkeypatch):
@@ -803,13 +804,9 @@ def test_the_reason_of_the_api_is_given_too(pull, monkeypatch):
     assert out == 'verdict=changes\n' and 'The reason: invalid x-api-key (401)' in ended and posts == []
 
 
-def test_a_reason_that_is_not_fit_for_the_public_is_nowhere_in_the_log(api, pull, monkeypatch, capsys):
+def test_a_reason_that_is_not_fit_for_the_public_is_nowhere_in_the_log(pull, monkeypatch, capsys):
     monkeypatch.setenv('PRIVATE_TERMS', 'Blue Heron')
-    api.answers += [failure(529, '%s Blue Heron is overloaded' % ('x' * 494))] * 3  # the log would show no more than `Blue`
-    with pytest.raises(SystemExit) as ended:
-        rv.ask()
-    assert ended.value.code == 1 and 'Heron' in why(pull)
-    _, said, posts = publish(pull, monkeypatch, {'failed': why(pull)})
+    _, said, posts = publish(pull, monkeypatch, {'failed': '%s Blue Heron is overloaded' % ('x' * 494)})  # the log would show no more than `Blue`
     assert 'not cleared for the public' in said and 'Heron' not in said + str(posts) + ''.join(capsys.readouterr())
 
 
@@ -879,14 +876,11 @@ def test_in_a_private_repository_nothing_is_left_out(pull, monkeypatch, capsys):
     assert 'blue-heron' in post['body'] and post['body'].endswith('approve d1 -->') and 'Leak guard' not in capsys.readouterr().out
 
 
-def test_what_claude_code_answered_comes_from_its_log(pull, monkeypatch, capsys):
+def test_what_claude_code_answered_comes_from_its_log(pull, monkeypatch):
     monkeypatch.setenv('LOG', str(pull.tmp / 'log.json'))
-    monkeypatch.setenv('PRIVATE_TERMS', 'Blue Heron')
     (pull.tmp / 'log.json').write_text(json.dumps([{'type': 'result', 'is_error': False, 'structured_output': FINE}]))
     out, _, (post,) = publish(pull, monkeypatch, '')
     assert out == 'verdict=approve\n' and 'It adds a greeting.' in post['body']
-    (pull.tmp / 'log.json').write_text(json.dumps([{'type': 'result', 'is_error': True, 'result': 'No blue heron.'}]))
-    assert 'heron' not in publish(pull, monkeypatch, '')[1] + ''.join(capsys.readouterr())
 
 
 def test_a_review_that_cannot_be_posted_still_counts(pull, monkeypatch, capsys):
