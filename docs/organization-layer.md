@@ -49,6 +49,16 @@ What cannot be called, such as a security policy or a part of the instructions f
 
 The submodule alone is not enough. GitHub Actions downloads a repository without its submodules, so a workflow cannot reach an action through `common/`. The tool keeps both at the same commit.
 
+## See whether it is up to date
+
+```sh
+python3 common/tools/pins.py behind common
+```
+
+It says how many commits this repository has that your layer lacks, such as `common is at COMMIT, 12 commits behind the default branch.` It changes nothing. Name a branch at the end to compare with that one. To catch up, run `set` as in step 3, in a pull request.
+
+It works for any other submodule too, also in a repository that has no workflow.
+
 ## Use it in a repository
 
 A repository says when a workflow runs and what it may do:

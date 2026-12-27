@@ -56,6 +56,61 @@ def test_everything_moves_together(layer):
     assert (layer.clone / 'actions/b/action.yml').read_text() == USE % ('one', layer.first)
 
 
+def test_how_far_behind(layer, capsys):
+    def said(*branch):
+        assert pins.main(['behind', 'common/', *branch]) == 0
+        return capsys.readouterr().out.replace(layer.first, 'FIRST').strip()
+
+    assert said() == 'common is at FIRST, level with the default branch.'
+    layer.release('two')
+    assert said() == 'common is at FIRST, 1 commit behind the default branch.'
+    layer.release('three')
+    assert said() == 'common is at FIRST, 2 commits behind the default branch.'
+    layer.sh('git', 'branch', 'calm', 'HEAD~1', cwd=layer.tmp / 'example/tools')
+    assert said('calm') == 'common is at FIRST, 1 commit behind calm.'
+    assert pins.commit_of('common') == layer.first == layer.sh('git', '-C', 'common', 'rev-parse', 'HEAD').strip()
+    assert layer.sh('git', 'status', '--porcelain') == ''
+
+
+def test_a_commit_that_the_branch_lacks(layer, capsys):
+    second, tools = layer.release('two'), layer.tmp / 'example/tools'
+    assert pins.main(['set', 'common', second]) == 0
+    layer.sh('git', 'reset', '-q', '--hard', layer.first, cwd=tools)
+    capsys.readouterr()
+    assert pins.main(['behind', 'common']) == 0
+    assert capsys.readouterr().out == 'common is at %s, level with the default branch. That branch lacks 1 commit of it.\n' % second
+
+
+def test_a_submodule_without_its_older_commits(layer, capsys):
+    """A branch that began before the commit of the submodule and was merged after it: only two commits are missing."""
+    tools = layer.tmp / 'example/tools'
+    second = layer.release('two')
+    layer.sh('git', 'checkout', '-q', '-b', 'side', layer.first, cwd=tools)
+    layer.release('three')
+    layer.sh('git', 'checkout', '-q', 'main', cwd=tools)
+    layer.sh('git', 'merge', '-q', '--no-edit', 'side', cwd=tools)
+    layer.sh('git', 'submodule', 'deinit', '-q', '-f', 'common')
+    for command in (['init', '-q'], ['remote', 'add', 'origin', str(tools)], ['fetch', '-q', '--depth', '1', 'origin', second], ['checkout', '-q', second]):
+        layer.sh('git', *command, cwd=layer.clone / 'common')
+    layer.sh('git', 'add', 'common')
+    assert pins.main(['behind', 'common', 'main']) == 0
+    assert ', 2 commits behind main.' in capsys.readouterr().out
+
+
+def test_a_folder_that_is_empty_or_old(layer, capsys):
+    second = layer.release('two')
+    layer.sh('git', 'update-index', '--cacheinfo', '160000,%s,common' % ('c' * 40))
+    assert pins.main(['behind', 'common']) == 1
+    assert 'Run git submodule update' in capsys.readouterr().err
+    layer.sh('git', 'reset', '-q')
+    layer.sh('git', 'submodule', 'deinit', '-q', '-f', 'common')
+    before = layer.sh('git', 'rev-parse', '--abbrev-ref', 'HEAD')
+    for command in (['behind', 'common'], ['set', 'common', second]):
+        assert pins.main(command) == 1
+        assert 'common is empty' in capsys.readouterr().err
+    assert layer.sh('git', 'rev-parse', '--abbrev-ref', 'HEAD') == before
+
+
 def test_what_is_not_a_submodule(layer, capsys):
     assert pins.main(['check', 'actions']) == 1
     assert 'is not a submodule' in capsys.readouterr().err
