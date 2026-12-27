@@ -50,8 +50,8 @@ FOLDER = '.review'
 RULES = ('AGENTS.md', 'CLAUDE.md', 'REVIEW.md')
 COMMIT = re.compile('[0-9a-f]{40}')
 EACH = '--ignore-submodules=none'  # a submodule that moved counts, whatever .gitmodules says
-# The whole change as it is, and the same text on every machine: this command heeds few settings, and these undo the rest.  The attributes are
-# those of git's empty tree, so none
+# The whole change as it is, and the same text on every machine: this command heeds few settings, and these undo the rest.  The attributes in
+# the repository give way to those of git's empty tree, which has none
 DIFF = ('--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904', '-c', 'core.attributesFile=' + os.devnull, '-c', 'core.quotePath=true',
         '-c', 'diff.suppressBlankEmpty=false', 'diff-tree', '-p', EACH, '--no-ext-diff', '--no-textconv', '--full-index',
         '--src-prefix=a/', '--dst-prefix=b/', '--find-renames', '--diff-algorithm=myers', '--indent-heuristic', '--unified=20')
@@ -219,7 +219,7 @@ def elsewhere(diff, old='HEAD^1', new='HEAD'):
                    for key in ('url', 'path'))
     here = '/%s/' % os.environ['GITHUB_REPOSITORY']  # an address like ../tools.git starts from this repository
     urls = {name: posixpath.normpath(here + url) if url.startswith('.') else url for name, url in urls.items()}
-    moved = re.findall(r'^:160000 160000 (\w+) (\w+) M\t(.*)$', git('-c', 'core.quotePath=false', 'diff', '--raw', EACH, '--no-abbrev', old, new) or '', re.M)
+    moved = re.findall(r'^:160000 160000 (\w+) (\w+) M\t(.*)$', git('-c', 'core.quotePath=false', 'diff-tree', '-r', EACH, '--raw', '--no-abbrev', old, new) or '', re.M)
     for repo in os.environ['TRUSTED'].split():
         uses = {'-': collections.defaultdict(set), '+': collections.defaultdict(set)}  # by what is used, so that each is compared with itself only
         for line in diff.splitlines():

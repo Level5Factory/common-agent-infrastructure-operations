@@ -170,6 +170,26 @@ def test_a_branch_that_moves_a_submodule_changes_something(repo):
     assert repo.run() == {'main', 'newer'}
 
 
+def test_work_in_a_submodule_does_not_expire(repo):
+    first = repo.move('lib', 'a')
+    repo.push('main')
+    for name, files in ('used/lib/1', {}), ('used/lib/2', {'more': 'x'}):
+        repo.sh('git', 'checkout', '-q', '-b', name, first)
+        for path, text in files.items():
+            repo.write(path, text)
+            repo.sh('git', 'add', path)
+        repo.move('lib', 'b', days_ago=40)
+        repo.push(name)
+    repo.sh('git', 'checkout', '-q', 'main')
+    repo.write('more', 'x')
+    repo.sh('git', 'add', 'more')
+    repo.move('lib', 'a')  # main gets the file, and then the submodule at yet another commit
+    repo.move('lib', 'c')
+    repo.push('main')
+    repo.write('.github/branch-cleanup.toml', CLAIMS)
+    assert repo.run() == {'main', 'used/lib/1', 'used/lib/2'}
+
+
 def test_an_organizations_settings_apply_until_the_repository_changes_them(repo, capsys):
     repo.branch('used/migration/1', days_ago=40, files=False)
     repo.branch('empty', empty=True)

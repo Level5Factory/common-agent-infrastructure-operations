@@ -134,7 +134,9 @@ class Repo:
         if self._trees is None:
             self._trees = set(run('git', 'log', '--format=%T', main).stdout.split())
         out = run('git', 'rev-list', '--min-parents=2', '%s..%s' % (main, tip)).stdout.split()
-        for line in run('git', 'cherry', main, tip).stdout.splitlines():
+        # as if there were no work tree: its .gitmodules may let git leave out a submodule that moved, and `cherry` has no option about that
+        own = '--git-dir=' + run('git', 'rev-parse', '--absolute-git-dir').stdout.strip()
+        for line in run('git', own, '--bare', 'cherry', main, tip).stdout.splitlines():
             sign, c = line.split()
             if sign == '+':
                 tree = run('git', 'rev-parse', c + '^{tree}').stdout.strip()
