@@ -1,0 +1,55 @@
+# Many repositories hold an equal copy of this form, so it has no names and no links. If copies.toml here lists it, change it at the source named there.
+name: Report a problem
+description: Something does not work, or its documentation is wrong or unclear
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. You don't have to know this project well: write what you saw, in your own words.
+
+        In a public repository everybody can read this issue. Leave out passwords, keys, personal data and anything confidential.
+
+        **Is it a security problem?** Then don't describe it here. The repository's security policy says how to report it in private.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Copy an error message word for word. If the documentation is at fault, name the page and the sentence.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can somebody else see it?
+      description: The fewest steps, or the smallest example, that show it, with invented data. If it happened only once, or the documentation is at fault, say so.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Which version do you use?
+      description: A version number, a commit, or the day you got it. Write "unknown" if you can't tell.
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: What do you run it on?
+      description: Your operating system and the versions of the tools involved. If an AI agent took part, also its name and model.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log or output
+      description: Paste it as text, without passwords, keys and personal data. It is shown as code.
+      render: text

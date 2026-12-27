@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import time
 
 from hosting import Failed, Missing
 
@@ -26,9 +27,21 @@ def gh(*command):
     return done.stdout
 
 
+PAUSES = 2, 8  # seconds before a question is asked again
+PASSES = re.compile(r'HTTP 5\d\d|error connecting|connection re(?:set|fused)|time(?:d )?out|\bEOF\b', re.I)  # a fault that a moment can mend
+
+
 def ask(path, method, fields):
     given = [text for name, value in fields.items() for one in (value if isinstance(value, list) else [value])
              for text in ('-f', '%s%s=%s' % (name, '[]' * isinstance(value, list), one))]
+    # what writes is done once: a fault does not say whether GitHub did it
+    for pause in PAUSES if not method and not given else ():
+        try:
+            return json.loads(gh('api', path))
+        except Failed as e:
+            if not PASSES.search(str(e)):
+                raise
+        time.sleep(pause)
     return json.loads(gh('api', *(['-X', method] if method else []), *given, path))
 
 

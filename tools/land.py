@@ -50,7 +50,7 @@ DEFAULTS = {
     'trusted': [],              # repositories, as owner/name, whose default branch counts as reviewed
     'generated': [],            # patterns of files that a tool writes.  The reviewer gets them without what only a program can read
     'light': [],                # patterns of files that are easy to review: for a change to only these a small model is enough
-    'hold_label': 'hold',       # a label that keeps a pull request open
+    'hold_label': ['hold'],     # labels that keep a pull request open
 }
 # At the end of a review: the verdict, a name for all that was read, and one for the change alone, after this tool also the commit
 OURS = 'land'  # the mark of the reviews from this tool, as review.MARK is that of the action in actions/review
@@ -80,6 +80,9 @@ def read_settings(path, about, base):
             found, own = tomllib.loads(f.read()), tomllib.loads(own or '')
     except (OSError, ValueError) as e:
         raise Leave('The settings cannot be read: %s' % e)
+    for part in found, own:
+        if isinstance(part.get('hold_label'), str):  # a single one needs no brackets
+            part['hold_label'] = [part['hold_label']]
     wrong = [k for part in (found, own) for k, v in part.items() if type(v) is not type(DEFAULTS.get(k))]
     if wrong:
         raise Leave('These settings are unknown or of the wrong kind: %s.' % ', '.join(wrong))

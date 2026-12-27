@@ -144,12 +144,12 @@ class Repo:
         return out
 
     def issue_state(self, n):
-        """'open', 'closed', or None when the host did not say."""
+        """'open', 'closed', or why the host did not say."""
         if n not in self._issues:
             try:
                 self._issues[n] = hosting.ask('repos/{owner}/{repo}/issues/%d' % n)['state']
-            except Failed:
-                self._issues[n] = None
+            except Failed as e:
+                self._issues[n] = 'unknown: %s' % e
         return self._issues[n]
 
     def delete(self, b, sha):
@@ -174,7 +174,7 @@ def decide(b, repo, conf):
     n = issue_of(b, conf['issue_branches'])
     if n is not None:
         state = repo.issue_state(n)
-        return state == 'closed', 'issue #%d is %s' % (n, state or 'unknown'), False
+        return state == 'closed', 'issue #%d is %s' % (n, state), False
     age = repo.age_days(b)
     old, by_hand = age > conf['stale_days'], not conf['delete_unmerged']
     if matches(b, conf['expire_only']):

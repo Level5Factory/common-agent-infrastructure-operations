@@ -1,0 +1,28 @@
+# Many repositories hold an equal copy of this form, so it has no names and no links. If copies.toml here lists it, change it at the source named there.
+name: Ask a question
+description: How to do something, or whether this project fits what you need
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        No question is too simple. If the answer is missing from the documentation, your question helps us to mend that.
+
+        In a public repository everybody can read this issue. Leave out passwords, keys, personal data and anything confidential.
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know?
+      description: Say what you want to reach in the end, not only the step where you are stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you read or tried?
+      description: So that nobody sends you there again
+  - type: input
+    id: version
+    attributes:
+      label: Which version do you use?
+      description: If you use it already

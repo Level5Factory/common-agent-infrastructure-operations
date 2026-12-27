@@ -25,7 +25,7 @@ Where a repository has the workflow of [Review and merge](review-and-merge.md), 
 | The workflow, for this commit | What `start` does |
 | --- | --- |
 | still runs | It says so. Come back only if it ends without a review |
-| has approved | It says so. The workflow merges too. If GitHub did not let the workflow do it, as with a change to a file in `.github/workflows/`, then `finish` without an answer merges it. If the workflow left it open for a reason of its own, such as its `max-lines`, `finish` names that reason beside its own ones and needs a person's yes. If the reason is gone, run that job again instead. The workflow must have read what is there now: this commit with its description, going into this branch, by these `rules` and this `spec`. So give both the same `rules` and `spec`; otherwise, or with an older version of the action, it asks for a review of its own |
+| has approved | It says so. The workflow merges too. If GitHub did not let the workflow do it, which can happen with a change to a file in `.github/workflows/`, then `finish` without an answer merges it. If the workflow left it open for a reason of its own, such as its `max-lines`, `finish` names that reason beside its own ones and needs a person's yes. If the reason is gone, run that job again instead. The workflow must have read what is there now: this commit with its description, going into this branch, by these `rules` and this `spec`. So give both the same `rules` and `spec`; otherwise, or with an older version of the action, it asks for a review of its own |
 | has refused this change, also under an earlier commit | It names that review. Only another change or another description gets a new one |
 | ended without a review, for example because the API credit is used up, or because the repository is private | It goes on, and does not count the workflow as a failed check |
 | did not run | It goes on |
@@ -59,7 +59,7 @@ Every setting has a default that fits any repository. An organization keeps its 
 | `trusted` | none | Other repositories, as `owner/name`, whose default branch counts as reviewed |
 | `generated` | none | Patterns of files that a tool writes. The reviewer gets a length and the start of a checksum in place of the encoded data in them, as [Review and merge](review-and-merge.md#what-a-review-costs) says. Do not name files that run. A refusal still stands when this setting changes, until the change or its description is another one |
 | `light` | none | Patterns of files that are easy to review, such as `*.md`. For a change to only these, `start` says that a small and cheap model is enough. For a change that needs care, it asks for the strongest one |
-| `hold_label` | `hold` | A label that keeps a pull request open |
+| `hold_label` | `["hold"]` | The labels that keep a pull request open. For work that is not finished, mark it as a draft instead |
 
 ## Good to know
 
