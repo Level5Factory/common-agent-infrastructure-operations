@@ -115,7 +115,10 @@ def listed(text, place):
         for key in keys.split('.'):
             value = value.get(key) if isinstance(value, dict) else None
     else:
-        value = in_yaml(text, keys.split('.'))
+        try:
+            value = in_yaml(text, keys.split('.'))
+        except Failed as e:
+            raise Failed('%s: %s' % (name, e))
     if value is not None and not (isinstance(value, list) and all(isinstance(s, str) and s for s in value)):
         raise Failed('%s: the list cannot be read. Write one name or pattern on each line, like `- "release/*"`, or [] for none' % place)
     return value
@@ -126,17 +129,17 @@ WORD = r"""(?:"([^"\\]+)"|'([^']+)'|([\w./+][^\s,:#"'\[\]{}]*))"""  # what begin
 
 
 def in_yaml(text, keys):
-    """The same for YAML, which Python cannot read without a package.  This knows only its plainest form, and answers False to any other, because
-    a name that it overlooks costs a branch."""
+    """The same for YAML, which Python cannot read without a package.  This knows only its plainest form, and answers False to any other list, because
+    a name that it overlooks costs a branch.  A line on which it cannot tell what belongs to the list stops it."""
     rows, free = [], None
-    for row in text.splitlines():
+    for number, row in enumerate(text.splitlines(), 1):
         row = re.sub(r'(%s)|(^|\s)#.*' % QUOTED, lambda m: m.group(1) or '', row).rstrip()
         depth = len(row) - len(row.lstrip(' '))
         if not row or not rows and row == '---' or free is not None and depth > free:
             continue  # the last one is a line of free text, which begins below a `|` or a `>`
         row = row.lstrip(' ')
         if row[0] == '\t' or row in ('---', '...') or re.match(r'\?(\s|$)', row) or goes_on(row):
-            return False
+            raise Failed('line %d is of a form that this cannot read. A text in quotes or a list in brackets has to end on its line, also outside the list' % number)
         rows.append((depth, row))
         free = depth if re.search(r'(^|[-:] )\s*[|>][-+\d]*$', row) else None
     depth, rest = -1, ''
@@ -238,26 +241,35 @@ class Repo:
         return out
 
     def has(self, commit, where=None):
-        """Whether this commit is in the history of another one, or else of the default branch."""
+        """Whether this commit is in the history of another one, or without that in the history of the default branch."""
         return bool(commit) and run('git', 'merge-base', '--is-ancestor', commit, where or 'refs/remotes/origin/' + self.default, check=False).returncode == 0
 
-    def tag_on(self, b, merged):
-        """A tag on a commit that came from the branch, or None.  `merged` are its merged pull requests: what a branch brought in long ago is
-        in the default branch by now, like what others did, and only the commit before that merge tells the two apart."""
-        main, tip = 'refs/remotes/origin/' + self.default, 'refs/remotes/origin/' + b
+    def released(self, pulls):
+        """Why a release may come from a branch, or None: a tag is on a commit that came from it, or that cannot be found out.  `pulls` are all
+        pull requests from a branch with this name.  What they brought in is in the default branch by now, like what others did, and only
+        the commit before the merge tells the two apart."""
+        main = 'refs/remotes/origin/' + self.default
         if self._tags is None:
             self._tags = dict(line.split('\t') for line in run('git', 'ls-remote', '--tags', 'origin').stdout.splitlines())
-            self._line = set(run('git', 'rev-list', '--first-parent', main).stdout.split())
-        own = set(run('git', 'rev-list', '--first-parent', tip).stdout.split()) - self._line
-        for p in merged:
-            head, merge = p['head']['sha'], p['merge_commit_sha']
-            if self.has(head, tip):  # else it was another branch with the same name
-                before = run('git', 'rev-parse', '-q', '--verify', '%s^1' % merge, check=False).stdout.strip()
-                if not before or self.has(merge, head) or self.has(head, before):  # such as a fast-forward, after which nothing tells them apart
-                    own = self._tags.keys() & run('git', 'rev-list', tip).stdout.split()
-                    break
-                own |= set(run('git', 'rev-list', tip, '^' + before).stdout.split()) - self._line
-        return next((name.removeprefix('refs/tags/').removesuffix('^{}') for c, name in self._tags.items() if c in own), None)
+            self._line = set(self.commits('--first-parent', main))
+        if not self._tags:
+            return None
+        gone = {p['head']['sha'] for p in pulls if run('git', 'cat-file', '-e', p['head']['sha'] + '^{commit}', check=False).returncode}
+        if gone and run('git', 'fetch', '-q', '--no-tags', 'origin', *sorted(gone), check=False).returncode:  # squashed, and then the branch began anew
+            return 'there are tags, and the commits of its earlier pull requests cannot be fetched to look for them there'
+        own = set()
+        for p in pulls:
+            head, merge = p['head']['sha'], p['merge_commit_sha'] if p.get('merged_at') else None  # else GitHub names a trial there
+            before = run('git', 'rev-parse', '-q', '--verify', merge + '^1' if merge else main, check=False).stdout.strip()
+            if not before or self.has(merge, head) or self.has(head, before):  # such as a fast-forward, after which nothing tells them apart
+                own |= set(self.commits(head))
+            else:
+                own |= {*self.commits(head, '^' + before), *self.commits('--first-parent', head)} - self._line  # the second for what came in without a pull request
+        tag = next((name.removeprefix('refs/tags/').removesuffix('^{}') for c, name in self._tags.items() if c in own), None)
+        return tag and 'the tag %s is on it' % tag
+
+    def commits(self, *which):
+        return run('git', 'rev-list', *which).stdout.split()
 
     def running(self, b, sha):
         """What has not ended yet on this branch, or None.  The run that this is a part of does not count."""
@@ -314,8 +326,8 @@ def decide(b, repo, conf):
         if not done:
             return False, 'no pull request merged its last commit into %s, last commit %d days ago' % (repo.default, age), True
         p = min(done, key=lambda p: p['merged_at'])
-        tag = repo.tag_on(b, merged)
-        return not tag, 'pull request #%d is merged' % p['number'] + (', but a release may come from here, because the tag %s is on it' % tag if tag else ''), False
+        why = repo.released(own)
+        return not why, 'pull request #%d is merged' % p['number'] + (', but a release may come from here, because %s' % why if why else ''), False
     if merged:
         p = max(merged, key=lambda p: p['merged_at'])
         if p['head']['sha'] == repo.tip(b):
@@ -338,6 +350,8 @@ def filled(conf, repo):
     if not conf['keep_list']:
         return conf
     shown = run('git', 'show', 'refs/remotes/origin/%s:%s' % (repo.default, conf['keep_list'].partition('#')[0]), check=False)
+    if '\ufffd' in shown.stdout:
+        raise Failed('%s: the file is not in UTF-8' % conf['keep_list'])
     more = listed(shown.stdout, conf['keep_list']) if shown.returncode == 0 else None
     return None if more is None else {**conf, 'keep': conf['keep'] + more}
 

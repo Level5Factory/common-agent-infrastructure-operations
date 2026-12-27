@@ -332,7 +332,10 @@ def rounds(strict):
         if way == 'the other way round':
             strict.sh('git', 'merge', '-q', '--no-ff', '-m', 'main into v1', 'main')
         strict.sh('git', 'checkout', '-q', 'main')
-        strict.sh('git', 'merge', '-q', '-m', 'v1 (#%d)' % n, {'merge': '--no-ff', 'squash': '--squash'}.get(way, '--ff-only'), 'v1')
+        if way == 'rebase':
+            strict.sh('git', 'cherry-pick', 'v1')
+        else:
+            strict.sh('git', 'merge', '-q', '-m', 'v1 (#%d)' % n, {'merge': '--no-ff', 'squash': '--squash'}.get(way, '--ff-only'), 'v1')
         if way == 'squash':
             strict.sh('git', 'commit', '-q', '-m', 'v1 (#%d)' % n)
         strict.push('main', '+v1')
@@ -396,7 +399,50 @@ def test_a_release_of_main_that_the_branch_took_in_does_not_count(rounds):
     assert rounds.run() == {'main'}
 
 
-def test_an_earlier_branch_of_the_same_name_does_not_count(rounds):
+@pytest.mark.parametrize('way', ['squash', 'rebase'])
+def test_a_tag_counts_if_the_branch_began_anew_after_the_merge(rounds, capsys, way):
+    rounds.commit('meanwhile', other='x')
+    first = rounds.merge(way)
+    rounds.tag(first)
+    rounds.sh('git', 'branch', '-q', '-f', 'v1', 'main')
+    rounds.merge('squash')
+    assert rounds.run() == {'main', 'v1'}
+    assert 'because the tag v1.0.0 is on it' in capsys.readouterr().out
+    rounds.sh('git', 'push', '-q', 'origin', ':v1.0.0')
+    rounds.sh('git', 'tag', 'other', 'main')
+    rounds.push('other')
+    assert rounds.run() == {'main'}
+
+
+@pytest.mark.parametrize('there, tagged, left', [(True, True, {'main'}), (False, True, {'main', 'v1'}), (False, False, {'main'})])
+def test_commits_that_are_only_with_the_host_are_fetched(rounds, monkeypatch, capsys, there, tagged, left):
+    first = rounds.merge('squash')
+    rounds.sh('git', 'branch', '-q', '-f', 'v1', 'main')
+    rounds.merge('merge')
+    if tagged:
+        rounds.tag('main')
+    rounds.sh('git', 'clone', '-q', 'file://%s' % rounds.remote, str(rounds.tmp / 'fresh'), cwd=rounds.tmp)
+    monkeypatch.chdir(rounds.tmp / 'fresh')
+    if not there:
+        rounds.pulls[0]['head']['sha'] = 'f' * 40
+    assert bc.subprocess.run(['git', 'cat-file', '-e', first], capture_output=True).returncode  # the clone does not have it
+    assert rounds.run() == left
+    assert ('cannot be fetched' in capsys.readouterr().out) == ('v1' in left)
+
+
+@pytest.mark.parametrize('tagged, left', [('v1', {'main', 'v1'}), ('main', {'main'})])
+def test_a_tag_from_a_pull_request_that_was_closed_counts_too(rounds, tagged, left):
+    rounds.merge('squash')
+    rounds.sh('git', 'reset', '-q', '--hard', 'main~1')
+    rounds.push('+main')
+    rounds.pulls[0].update(merged_at=None, merge_commit_sha='f' * 40)  # GitHub's trial, which no branch has
+    rounds.tag(tagged)
+    rounds.sh('git', 'branch', '-q', '-f', 'v1', 'main')
+    rounds.merge('merge')
+    assert rounds.run() == left
+
+
+def test_a_tag_of_another_branch_that_came_in_between_does_not_count(rounds):
     rounds.merge('squash')
     rounds.tag(rounds.branch('v0'))
     rounds.sh('git', 'merge', '-q', '--no-ff', '-m', 'v0', 'v0')
@@ -505,6 +551,25 @@ def test_nothing_goes_before_the_project_has_said_what_to_keep(repo, capsys, fil
     assert (left != {'main', 'done'}) == ('delete   pull request #1 is merged' in out)  # it still says what would go
 
 
+def test_the_names_in_both_lists_stay(repo):
+    repo.pulls = [pull(n, name, repo.branch(name), merged='2026-01-02T00:00:00Z') for n, name in enumerate(['done', 'demo', 'release/1'], 1)]
+    repo.commit('list', **{'about.yaml': 'keep: [demo]'})
+    repo.push('main')
+    repo.write('.github/branch-cleanup.toml', 'keep = ["release/*"]\nkeep_list = "about.yaml#keep"')
+    assert repo.run() == {'main', 'demo', 'release/1'}
+
+
+@pytest.mark.parametrize('given, why', [(b'keep: [caf\xe9]\n', 'the file is not in UTF-8'), (b'keep: [done]\nabout: "It goes\n  on"\n', 'about.yaml: line 2 is of a form')])
+def test_a_file_that_cannot_be_read_stops_everything_and_says_where(repo, capsys, given, why):
+    repo.pulls = [pull(1, 'done', repo.branch('done'), merged='2026-01-02T00:00:00Z')]
+    (repo.clone / 'about.yaml').write_bytes(given)
+    repo.commit('list')
+    repo.push('main')
+    repo.write('.github/branch-cleanup.toml', 'keep_list = "about.yaml#keep"')
+    assert repo.run(expect=1) == {'main', 'done'}
+    assert why in capsys.readouterr().err
+
+
 @pytest.mark.parametrize('file, text', [('about.yaml', 'project:\n  keep: main\n'), ('about.toml', 'project = '), ('about.json', '{"project": {"keep": [1]}}')])
 def test_a_list_that_cannot_be_read_stops_everything(repo, capsys, file, text):
     repo.pulls = [pull(1, 'done', repo.branch('done'), merged='2026-01-02T00:00:00Z')]
@@ -526,7 +591,11 @@ def test_a_list_that_cannot_be_read_stops_everything(repo, capsys, file, text):
     ('c: "x # y"\nd: "[" # "z\ne: it\'s\na:\n  b: [x]\n', True), ('c: >-  # why\n  "say\n\n  - [\na:\n  b: [x]\n', True),
     ('a:\n  b:\n    -\tx\n', False), ('a:\n  b: []\n...\n---\na:\n  b: [x]\n', False)])
 def test_yaml_is_read_as_everybody_reads_it_or_not_at_all(text, understood):
-    assert bc.in_yaml(text, ['a', 'b']) == (((yaml.safe_load(text) or {}).get('a') or {}).get('b') if understood else False)
+    try:
+        got = bc.in_yaml(text, ['a', 'b'])
+    except bc.Failed:
+        got = False
+    assert got == (((yaml.safe_load(text) or {}).get('a') or {}).get('b') if understood else False)
 
 
 @pytest.mark.parametrize('text', ['only_merged = true\ndelete_unmerged = true', 'only_merged = true\ndelete_empty = true', 'keep_list = "about.yaml"',

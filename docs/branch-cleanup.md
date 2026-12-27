@@ -35,7 +35,7 @@ A branch is deleted only if it still points at the commit that was examined, so 
 With `only_merged = true`, the branch of a pull request goes only if all of this holds:
 
 - The pull request was merged when the branch was at its present last commit, and the history of the default branch still has that merge. How it was merged does not matter: merge commit, squash or rebase.
-- No tag is on a commit that came from the branch, because a release may be built from such a branch. Commits of its earlier pull requests count too. A tag on the default branch's own line of commits does not, even if the branch took that commit in. If git cannot tell the two apart, for example after a fast-forward, any tag in the branch's history keeps it. A branch that releases will come from later has no tag yet, so name it in `keep`.
+- No tag is on a commit that came from the branch, because a release may be built from such a branch. Commits of all earlier pull requests from a branch with this name count too, merged or not, and also if the branch began anew in between. A tag on the default branch's own line of commits does not, even if the branch took that commit in. If git cannot tell the two apart, for example after a fast-forward, any tag in the branch's history keeps it. Only a tag on a commit that a rebase took out of a pull request before it was merged is not seen. A branch that releases will come from later has no tag yet, so name it in `keep`.
 - No open pull request uses it.
 - No workflow run, check or status on it is still going. The branch then stays until the next run of the clean-up. A build that does not report to the code host is not seen.
 
@@ -60,7 +60,7 @@ cleanup:
     - demo
 ```
 
-These names and patterns count together with those in `keep`. The file is read from the default branch, and can be TOML, JSON or YAML. YAML is read without a package, so write the list in the plain form above, or as `["release/*", demo]`.
+These names and patterns count together with those in `keep`. The file is read from the default branch, and can be TOML, JSON or YAML. YAML is read without a package, so write the list in the plain form above, or as `["release/*", demo]`. Elsewhere in the file, a text in quotes or a list in brackets must end on the line on which it begins. If not, the run stops and names the line.
 
 **Until the list is filled in, nothing is deleted.** The run still shows what would go. Write `[]` if there is no branch to keep. A list that cannot be read stops the run.
 
