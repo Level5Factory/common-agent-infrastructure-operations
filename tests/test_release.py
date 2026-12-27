@@ -123,6 +123,14 @@ def test_what_a_check_refuses(repo, capsys, files, why):
     assert repo.check() == 1 and why in capsys.readouterr().out
 
 
+def test_a_submodule_that_moved_counts_as_a_change(repo, capsys):
+    repo.move('lib/parser', 'a')
+    repo.push('main')
+    repo.sh('git', 'checkout', '-q', '-b', 'topic')
+    repo.move('lib/parser', 'b')
+    assert repo.check() == 1 and 'raise it' in capsys.readouterr().out
+
+
 def test_a_deleted_file_counts_as_a_change(repo, capsys):
     repo.sh('git', 'checkout', '-q', '-B', 'topic')
     repo.sh('git', 'rm', '-q', 'lib/pyproject.toml')

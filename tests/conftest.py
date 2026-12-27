@@ -107,6 +107,15 @@ class Box:
         self.sh('git', 'commit', '-q', '--allow-empty', '-m', message, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when)
         return self.sh('git', 'rev-parse', 'HEAD')
 
+    def move(self, path, letter, days_ago=0):
+        """A commit in which the submodule at the path is at a commit named by this letter, and .gitmodules lets git leave it out."""
+        self.write('.gitmodules', '[submodule "s"]\n\tpath = %s\n\turl = https://example.com/example/s.git\n\tignore = all\n' % path)
+        self.sh('git', 'add', '.gitmodules')
+        self.sh('git', 'update-index', '--add', '--cacheinfo', '160000,%s,%s' % (letter * 40, path))
+        when = '@%d +0000' % (int(self.sh('date', '+%s')) - days_ago * 86400)
+        self.sh('git', 'commit', '-q', '-m', 'the submodule at ' + letter, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when)
+        return self.sh('git', 'rev-parse', 'HEAD')
+
     def write(self, path, text):
         full = self.clone / path
         full.parent.mkdir(parents=True, exist_ok=True)
