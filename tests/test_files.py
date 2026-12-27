@@ -12,7 +12,8 @@ from conftest import ROOT, load
 
 ACTIONS = sorted(glob.glob(ROOT + '/actions/*/action.yml'))
 LAYER = sorted(glob.glob(ROOT + '/examples/organization-layer/*.yml'))
-WORKFLOWS = sorted(glob.glob(ROOT + '/examples/*.yml')) + [path for path in LAYER if not path.endswith('pins.yml')]
+CALLED = [path for path in LAYER if not path.endswith('pins.yml')]
+WORKFLOWS = sorted(glob.glob(ROOT + '/examples/*.yml')) + [path for path in CALLED if not path.endswith('code-scanning.yml')]
 
 
 def read(path):
@@ -49,7 +50,7 @@ def test_an_example_calls_an_action_that_is_here(path):
         assert ref == 'COMMIT' and set(step.get('with', {})) <= set(inputs)
 
 
-@pytest.mark.parametrize('path', WORKFLOWS + LAYER)
+@pytest.mark.parametrize('path', sorted({*WORKFLOWS, *LAYER}))
 def test_an_example_passes_the_scan_that_the_check_action_runs(path):
     for step in re.split(r'(?m)^      - ', read(path))[1:]:
         assert not step.startswith('uses: actions/checkout') or 'persist-credentials: false' in step or 'zizmor: ignore[artipacked]' in step
@@ -101,13 +102,30 @@ def test_the_guide_names_every_setting_of_these_actions(action, guide):
 def test_the_layer_and_the_guide_to_it_fit_together():
     guide = read(ROOT + '/docs/organization-layer.md')
     assert [os.path.basename(path) for path in LAYER] == sorted(re.findall(r'(?m)^   \| `([\w-]+\.yml)` \|', guide))
-    for path in WORKFLOWS[-3:]:
+    for path in CALLED:
         flow = yaml.safe_load(read(path))
         assert 'workflow_call' in flow[True] and flow['permissions'] == {}
     (caller,) = [yaml.safe_load(block) for block in re.findall(r'(?m)^```yaml\n(.*?)```', guide, re.S)]
     called = re.search(r'workflows/([\w-]+\.yml)', caller['jobs']['tidy']['uses']).group(1)
     layer = yaml.safe_load(read(ROOT + '/examples/organization-layer/' + called))
     assert layer['jobs']['tidy']['permissions'] == caller['permissions']  # a called workflow cannot have more than its caller
+
+
+@pytest.mark.parametrize('files, more, languages', [
+    (['a.md'], '', 'actions'), (['a.md', 'src/b.py'], '', 'actions,python'), (['b.py'], 'ruby', 'actions,python,ruby')])
+def test_the_code_scanning_of_a_layer_finds_the_languages(tmp_path, files, more, languages):
+    job = yaml.safe_load(read(ROOT + '/examples/organization-layer/code-scanning.yml'))['jobs']['scan']
+    assert job['permissions'] == {'contents': 'read', 'security-events': 'write'} and 'private' in job['if']
+    for name in files:
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text('')
+    subprocess.run('git init -q . && git add .', shell=True, cwd=tmp_path, check=True)
+    (script,) = [step['run'] for step in job['steps'] if 'run' in step]
+    assert '${{' not in script
+    subprocess.run(['bash', '-e', '-c', script], cwd=tmp_path, check=True, env={**os.environ, 'MORE': more, 'GITHUB_OUTPUT': str(tmp_path / 'out')})
+    assert read(tmp_path / 'out') == 'languages=%s\n' % languages
+    used = {step['uses'].split('@')[1] for step in job['steps'] if step.get('uses', '').startswith('github/codeql-action/')}
+    assert len(used) == 1 and re.fullmatch('[0-9a-f]{40}', *used)  # the parts of CodeQL work together only at one version
 
 
 def test_the_form_for_a_tool_and_the_guide_to_it_fit_together():
