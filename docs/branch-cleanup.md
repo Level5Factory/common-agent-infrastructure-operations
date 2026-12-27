@@ -35,11 +35,11 @@ A branch is deleted only if it still points at the commit that was examined, so 
 With `only_merged = true`, the branch of a pull request goes only if all of this holds:
 
 - The pull request was merged when the branch was at its present last commit, and the history of the default branch still has that merge. How it was merged does not matter: merge commit, squash or rebase.
-- No tag is on a commit that came from the branch, because a release may be built from such a branch. A branch that releases will come from later has no tag yet, so name it in `keep`.
+- No tag is on a commit that came from the branch, because a release may be built from such a branch. Commits of its earlier pull requests count too. A tag on the default branch's own line of commits does not, even if the branch took that commit in. If git cannot tell the two apart, for example after a fast-forward, any tag in the branch's history keeps it. A branch that releases will come from later has no tag yet, so name it in `keep`.
 - No open pull request uses it.
 - No workflow run, check or status on it is still going. The branch then stays until the next run of the clean-up. A build that does not report to the code host is not seen.
 
-All of this is looked at again before the first branch goes. If something cannot be found out, the branch stays and the run fails with the reason. Branches of pull requests closed without merging stay too, however old. They are named at the end like other unmerged work.
+All of this is looked at again before the first branch goes. A dry run also says which branches would stay because something is still going on them. If something cannot be found out, the branch stays and the run fails with the reason. Branches of pull requests closed without merging stay too, however old. They are named at the end like other unmerged work.
 
 `issue_branches` and `expire_only` still work as in the table above. `delete_empty` and `delete_unmerged` cannot be combined with `only_merged`.
 

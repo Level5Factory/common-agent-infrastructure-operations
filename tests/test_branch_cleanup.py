@@ -269,8 +269,20 @@ def strict(repo):
         repo.answer('repos/{owner}/{repo}/commits/%s/status?%s' % (sha, page), {'statuses': list(statuses)})
 
     plain = repo.run
-    repo.merged, repo.quiet, repo.run = merged, quiet, lambda more='', **expect: plain('--settings', 'only_merged = true\n' + more, **expect)
+    repo.merged, repo.quiet, repo.run = merged, quiet, lambda more='', args=(), **expect: plain(*args, '--settings', 'only_merged = true\n' + more, **expect)
     return repo
+
+
+def test_the_title_of_a_commit_gives_the_log_no_command(repo, capsys):
+    repo.sh('git', 'checkout', '-q', '-b', 'odd', 'main')
+    repo.write('work', 'x')
+    repo.sh('git', 'add', 'work')
+    (repo.tmp / 'message').write_bytes(b'caf\xe9\r::error::no\x1b[31m ##[group]\n')
+    repo.sh('git', '-c', 'i18n.commitEncoding=unheard-of', 'commit', '-q', '-F', str(repo.tmp / 'message'))
+    repo.push('odd')
+    repo.sh('git', 'checkout', '-q', 'main')
+    assert repo.run() == {'main', 'odd'}
+    assert 'the last one: caf\ufffd : :error: :no?[31m # # [group]\n' in capsys.readouterr().out
 
 
 def test_only_what_main_has_at_its_newest_commit_goes(strict, capsys):
@@ -306,6 +318,93 @@ def test_a_branch_with_a_tag_may_be_one_for_releases(strict, capsys, way):
     assert 'keep     pull request #2 is merged, but a release may come from here, because the tag v1.0.0 is on it' in capsys.readouterr().out
 
 
+@pytest.fixture
+def rounds(strict):
+    """Merges a new commit of the branch v1 into main as `way` says, once for each call."""
+    strict.sh('git', 'branch', '-q', 'v1', 'main')
+
+    def merge(way, known=True, back=False):
+        n = len(strict.pulls) + 1
+        strict.sh('git', 'checkout', '-q', 'v1')
+        if back:
+            strict.sh('git', 'merge', '-q', '-m', 'v1 with what is new', 'main')
+        sha = strict.commit('v1, %s %d' % (way, n), **{'v1-%s-%d' % (way, n): 'x'})
+        if way == 'the other way round':
+            strict.sh('git', 'merge', '-q', '--no-ff', '-m', 'main into v1', 'main')
+        strict.sh('git', 'checkout', '-q', 'main')
+        strict.sh('git', 'merge', '-q', '-m', 'v1 (#%d)' % n, {'merge': '--no-ff', 'squash': '--squash'}.get(way, '--ff-only'), 'v1')
+        if way == 'squash':
+            strict.sh('git', 'commit', '-q', '-m', 'v1 (#%d)' % n)
+        strict.push('main', '+v1')
+        strict.quiet('v1', sha)
+        if known:
+            strict.pulls.append({**pull(n, 'v1', sha, merged='2026-01-0%dT00:00:00Z' % n), 'merge_commit_sha': strict.sh('git', 'rev-parse', 'main')})
+        return sha
+
+    def tag(at):
+        strict.sh('git', 'tag', 'v1.0.0', at)
+        strict.push('v1.0.0')
+    strict.merge, strict.tag = merge, tag
+    return strict
+
+
+@pytest.mark.parametrize('first, second', [('merge', 'merge'), ('squash', 'merge'), ('fast-forward', 'fast-forward'), ('fast-forward', 'merge')])
+def test_a_tag_from_an_earlier_merge_of_the_branch_counts(rounds, first, second):
+    rounds.tag(rounds.merge(first))
+    rounds.merge(second)
+    assert rounds.run() == {'main', 'v1'}
+
+
+def test_a_tag_counts_too_if_the_branch_was_merged_without_a_pull_request(rounds):
+    rounds.tag(rounds.merge('merge', known=False))
+    rounds.merge('merge')
+    assert rounds.run() == {'main', 'v1'}
+
+
+@pytest.mark.parametrize('last', ['v1', 'v1~1'])
+def test_a_tag_counts_if_the_branch_took_in_main_and_became_it(rounds, last):
+    rounds.commit('meanwhile', other='x')
+    rounds.tag(rounds.merge('the other way round'))
+    rounds.sh('git', 'branch', '-q', '-f', 'v1', last)
+    rounds.push('+v1')
+    rounds.pulls[0]['head']['sha'] = rounds.sh('git', 'rev-parse', 'v1')
+    rounds.quiet('v1', rounds.pulls[0]['head']['sha'])
+    assert rounds.run() == {'main', 'v1'}
+
+
+@pytest.mark.parametrize('way', ['merge', 'squash', 'fast-forward'])
+def test_a_branch_merged_twice_goes_if_no_tag_came_from_it(rounds, way):
+    rounds.merge(way)
+    rounds.merge(way, back=way == 'merge')
+    assert rounds.run() == {'main'}
+
+
+@pytest.mark.parametrize('tagged, left', [(False, {'main'}), (True, {'main', 'v1'})])
+def test_every_tag_counts_if_an_earlier_merge_is_not_there_any_more(rounds, tagged, left):
+    first = rounds.merge('merge')
+    rounds.merge('merge')
+    rounds.pulls[0]['merge_commit_sha'] = '0' * 40
+    if tagged:
+        rounds.tag(first + '~1')
+    assert rounds.run() == left
+
+
+def test_a_release_of_main_that_the_branch_took_in_does_not_count(rounds):
+    rounds.merge('merge')
+    rounds.tag(rounds.commit('release', other='x'))
+    rounds.merge('merge', back=True)
+    assert rounds.run() == {'main'}
+
+
+def test_an_earlier_branch_of_the_same_name_does_not_count(rounds):
+    rounds.merge('squash')
+    rounds.tag(rounds.branch('v0'))
+    rounds.sh('git', 'merge', '-q', '--no-ff', '-m', 'v0', 'v0')
+    rounds.sh('git', 'branch', '-q', '-f', 'v1', 'main')
+    rounds.merge('merge')
+    assert rounds.run() == {'main', 'v0'}
+
+
 HERE = 'https://github.com/example/project/actions/runs/7'
 RUN = {'id': 7, 'status': 'in_progress', 'html_url': HERE}
 CHECK = {'id': 1, 'name': 'build', 'conclusion': None, 'details_url': HERE + '/job/1'}
@@ -321,6 +420,22 @@ def test_what_something_still_runs_on_stays_for_now(strict, capsys, running, wha
     assert 'x/done stays for now: %s has not ended yet\n0 deleted' % what in capsys.readouterr().out
     strict.quiet('x/done', sha)
     assert strict.run() == {'main'}
+
+
+def test_a_dry_run_says_what_would_stay(strict, capsys):
+    strict.pulls = [strict.merged(1, 'done'), strict.merged(2, 'going'), strict.merged(3, 'unknown')]
+    strict.quiet('going', strict.pulls[1]['head']['sha'], checks=[{**CHECK, 'name': 'build\r::error::x'}])
+    strict.answer('repos/{owner}/{repo}/commits/%s/status?per_page=100&page=1' % strict.pulls[2]['head']['sha'], 'down')
+    assert strict.run('', args=['--dry-run'], expect=1) == {'main', 'done', 'going', 'unknown'}
+    out = capsys.readouterr().out
+    assert 'going stays for now: build : :error: :x has not ended yet\nunknown was not deleted: it is not known' in out
+    assert out.endswith('0 deleted, 1 could not be deleted (dry run)\n')
+
+
+def test_an_empty_list_still_shows_what_would_go(strict, capsys):
+    strict.pulls = [strict.merged(1, 'done')]
+    assert strict.run('keep_list = "about.yaml#keep"') == {'main', 'done'}
+    assert 'stays for now' not in capsys.readouterr().out
 
 
 def test_the_run_of_the_clean_up_itself_does_not_count(strict, monkeypatch):
@@ -407,6 +522,8 @@ def test_a_list_that_cannot_be_read_stops_everything(repo, capsys, file, text):
     ('a:\n  b: [x,\n    y]\n', False), ('a:\n  b:\n    - x\n      y\n', False), ('a:\n  b:\n    - [x]\n', False), ('a:\n  b:\n    - x: y\n', False),
     ('a: {b: [x]}\n', False), ('a: &c\n  b: [x]\n', False), ('c: &c [x]\na:\n  b: *c\n', False), ('a:\n  b:\n    - "x\\u002a"\n', False),
     ('a:\n  b: []\n  b: [x]\n', False), ('a:\n  b:\n    -\n    - x\n', False), ('a:\n  b: [x, [y]]\n', False), ('a:\n  b: ["x,y"]\n', False),
+    ('d: "see\na:\n  b: []\nend"\n', False), ("a:\n  d: !x 'see\n  b: []\n  end'\n", False), ('a:\n  b: [x]\n  ? b\n', False), ('c: ["x\\"]", y]\na:\n  b: [x]\n', True),
+    ('c: "x # y"\nd: "[" # "z\ne: it\'s\na:\n  b: [x]\n', True), ('c: >-  # why\n  "say\n\n  - [\na:\n  b: [x]\n', True),
     ('a:\n  b:\n    -\tx\n', False), ('a:\n  b: []\n...\n---\na:\n  b: [x]\n', False)])
 def test_yaml_is_read_as_everybody_reads_it_or_not_at_all(text, understood):
     assert bc.in_yaml(text, ['a', 'b']) == (((yaml.safe_load(text) or {}).get('a') or {}).get('b') if understood else False)

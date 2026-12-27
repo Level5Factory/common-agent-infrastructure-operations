@@ -16,7 +16,7 @@ What happens to a branch, the first rule that fits:
     kept      everything else, unless `delete_empty` or `delete_unmerged` is set
 
 With `only_merged`, the last three are stricter.  The branch of a pull request goes only if its last commit is the merged one, and the
-default branch still has that merge.  It stays if there is a tag on a commit of its own, because a release may be built from it.
+default branch still has that merge.  It stays if there is a tag on a commit that came from it, because a release may be built from it.
 Before anything is deleted, all of this is looked at again, and a branch that something still runs on stays for now.
 
 `keep_list` names one more list of branches to keep, in a file of the project.  Until somebody has filled that in, nothing is deleted.
@@ -58,10 +58,16 @@ Failed = hosting.Failed
 
 
 def run(*cmd, check=True):
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, encoding='utf-8', errors='replace')
     if check and r.returncode != 0:
         raise Failed('%s: %s' % (' '.join(cmd[:3]), r.stderr.strip()))
     return r
+
+
+def quiet(text):
+    """What somebody else wrote, on one line of the log that gives the runner no command, such as `::name::` or `##[name]`."""
+    text = ''.join(c if c.isprintable() else '?' for c in ' '.join(text.split()))
+    return re.sub(r'(?<=[:#])(?=[:#\[])', ' ', text)
 
 
 # ---- settings ---------------------------------------------------------------------------------------------------------
@@ -115,19 +121,24 @@ def listed(text, place):
     return value
 
 
+QUOTED = r"""(?:(?<![^\s\[{,:-])(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'))"""  # from its beginning to its end on one line
 WORD = r"""(?:"([^"\\]+)"|'([^']+)'|([\w./+][^\s,:#"'\[\]{}]*))"""  # what begins with a `*` needs quotes in YAML
 
 
 def in_yaml(text, keys):
     """The same for YAML, which Python cannot read without a package.  This knows only its plainest form, and answers False to any other, because
     a name that it overlooks costs a branch."""
-    rows = []
+    rows, free = [], None
     for row in text.splitlines():
-        row = re.sub(r'(^|\s)#.*', '', row).rstrip()  # also between quotes, but the name of a branch has no space in it
-        if row and (rows or row != '---'):
-            rows.append((len(row) - len(row.lstrip(' ')), row.lstrip(' ')))
-    if any(row[0] == '\t' or row in ('---', '...') for _, row in rows):
-        return False
+        row = re.sub(r'(%s)|(^|\s)#.*' % QUOTED, lambda m: m.group(1) or '', row).rstrip()
+        depth = len(row) - len(row.lstrip(' '))
+        if not row or not rows and row == '---' or free is not None and depth > free:
+            continue  # the last one is a line of free text, which begins below a `|` or a `>`
+        row = row.lstrip(' ')
+        if row[0] == '\t' or row in ('---', '...') or re.match(r'\?(\s|$)', row) or goes_on(row):
+            return False
+        rows.append((depth, row))
+        free = depth if re.search(r'(^|[-:] )\s*[|>][-+\d]*$', row) else None
     depth, rest = -1, ''
     for key in keys:
         if rest:
@@ -154,6 +165,13 @@ def in_yaml(text, keys):
     if not all(found) or rest and not re.fullmatch(r'\[.*\]', rest):
         return False
     return [m.group(1) or m.group(2) or m.group(3) for m in found if m]
+
+
+def goes_on(row):
+    """Whether a text in quotes or a list in brackets begins on this line of YAML and does not end on it."""
+    begun = re.search(r"""(?:^|[-:] )\s*(?:[!&]\S*\s+)*(["'[{].*)""", re.sub(QUOTED, '', row))
+    signs = begun.group(1) if begun else ''
+    return '"' in signs or "'" in signs or len(re.findall(r'[\[{]', signs)) != len(re.findall(r'[\]}]', signs))
 
 
 def issue_of(branch, patterns):
@@ -183,7 +201,7 @@ class Repo:
         self.pulls = hosting.every('repos/{owner}/{repo}/pulls?state=all')
         self.protected = {b['name'] for b in hosting.every('repos/{owner}/{repo}/branches?protected=true')}
         self._issues = {}
-        self._trees = self._tags = None
+        self._trees = self._tags = self._line = None
 
     def branches(self):
         out = run('git', 'for-each-ref', '--format=%(refname:strip=3)', 'refs/remotes/origin').stdout.split()
@@ -219,16 +237,27 @@ class Repo:
                     out.append(c)
         return out
 
-    def has(self, commit):
-        """Whether the default branch has it in its history."""
-        return bool(commit) and run('git', 'merge-base', '--is-ancestor', commit, 'refs/remotes/origin/' + self.default, check=False).returncode == 0
+    def has(self, commit, where=None):
+        """Whether this commit is in the history of another one, or else of the default branch."""
+        return bool(commit) and run('git', 'merge-base', '--is-ancestor', commit, where or 'refs/remotes/origin/' + self.default, check=False).returncode == 0
 
-    def tag_on(self, b, merge):
-        """A tag on one of the commits that this merge brought in from the branch, or None."""
+    def tag_on(self, b, merged):
+        """A tag on a commit that came from the branch, or None.  `merged` are its merged pull requests: what a branch brought in long ago is
+        in the default branch by now, like what others did, and only the commit before that merge tells the two apart."""
+        main, tip = 'refs/remotes/origin/' + self.default, 'refs/remotes/origin/' + b
         if self._tags is None:
             self._tags = dict(line.split('\t') for line in run('git', 'ls-remote', '--tags', 'origin').stdout.splitlines())
-        own = run('git', 'rev-list', '%s^1..refs/remotes/origin/%s' % (merge, b)).stdout.split()
-        return next((self._tags[c].removeprefix('refs/tags/').removesuffix('^{}') for c in own if c in self._tags), None)
+            self._line = set(run('git', 'rev-list', '--first-parent', main).stdout.split())
+        own = set(run('git', 'rev-list', '--first-parent', tip).stdout.split()) - self._line
+        for p in merged:
+            head, merge = p['head']['sha'], p['merge_commit_sha']
+            if self.has(head, tip):  # else it was another branch with the same name
+                before = run('git', 'rev-parse', '-q', '--verify', '%s^1' % merge, check=False).stdout.strip()
+                if not before or self.has(merge, head) or self.has(head, before):  # such as a fast-forward, after which nothing tells them apart
+                    own = self._tags.keys() & run('git', 'rev-list', tip).stdout.split()
+                    break
+                own |= set(run('git', 'rev-list', tip, '^' + before).stdout.split()) - self._line
+        return next((name.removeprefix('refs/tags/').removesuffix('^{}') for c, name in self._tags.items() if c in own), None)
 
     def running(self, b, sha):
         """What has not ended yet on this branch, or None.  The run that this is a part of does not count."""
@@ -238,8 +267,8 @@ class Repo:
                 return one['html_url']
         for one in hosting.every(commit + 'check-runs', 'check_runs'):
             if one['conclusion'] is None and '/runs/%s/' % me not in (one['details_url'] or ''):
-                return one['name']
-        return next((one['context'] for one in hosting.every(commit + 'status', 'statuses') if one['state'] == 'pending'), None)
+                return quiet(one['name'])
+        return next((quiet(one['context']) for one in hosting.every(commit + 'status', 'statuses') if one['state'] == 'pending'), None)
 
     def issue_state(self, n):
         """'open', 'closed', or why the host did not say."""
@@ -285,7 +314,7 @@ def decide(b, repo, conf):
         if not done:
             return False, 'no pull request merged its last commit into %s, last commit %d days ago' % (repo.default, age), True
         p = min(done, key=lambda p: p['merged_at'])
-        tag = repo.tag_on(b, p['merge_commit_sha'])
+        tag = repo.tag_on(b, merged)
         return not tag, 'pull request #%d is merged' % p['number'] + (', but a release may come from here, because the tag %s is on it' % tag if tag else ''), False
     if merged:
         p = max(merged, key=lambda p: p['merged_at'])
@@ -336,10 +365,8 @@ def main(argv=None):
             elif by_hand:
                 n = len(repo.unmerged(b))
                 if n:
-                    work.append('%-50s %d commit%s, the last one: %s' % (b, n, '' if n == 1 else 's', run('git', 'log', '-1', '--format=%s', sha).stdout.strip()))
-        if a.dry_run:
-            doomed = []
-        if doomed and conf['only_merged']:
+                    work.append('%-50s %d commit%s, the last one: %s' % (b, n, '' if n == 1 else 's', quiet(run('git', 'log', '-1', '--format=%s', sha).stdout)))
+        if doomed and conf['only_merged'] and not a.dry_run:
             run('git', 'fetch', '-q', 'origin')
             repo = Repo()
             conf = filled(given, repo) or {**given, 'keep': ['*']}
@@ -355,6 +382,8 @@ def main(argv=None):
                     if still or not delete:
                         print('%s stays for now: %s' % (b, '%s has not ended yet' % still if still else why))
                         continue
+            if a.dry_run and not error:
+                continue
             error = error or repo.delete(b, sha)
             if error:
                 failed += 1
