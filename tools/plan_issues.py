@@ -204,10 +204,7 @@ def check(name, *texts):
     if private():
         return
     try:
-        known = leaks.lists([], needed=False)
-        if not known:
-            hosting.say('No list of private terms is set up here, so the texts are only searched for keys and tokens. See docs/leaks.md.')
-        bad = leaks.unfit('\n'.join(texts), known)
+        bad = leaks.unfit('\n'.join(texts), leaks.lists([]))
     except Exception as e:  # whatever it is, nothing goes out unchecked
         raise Wrong('%s: its text could not be checked: %s' % (name, e)) from e
     if bad:
@@ -287,7 +284,7 @@ def run(path, write=False, texts=False):
 def shown(wrong):
     """What is wrong, unless a private term is in it, such as the id of a package: a public repository's workflows have public logs."""
     try:
-        bad = leaks.unfit(wrong, leaks.lists([], needed=False))
+        bad = leaks.unfit(wrong, leaks.lists([]))
         return 'What is wrong holds a private term, so it is not shown: %s' % '; '.join(bad) if bad and not private() else wrong
     except Exception as e:  # whatever it is
         return 'What is wrong is not shown, because it could not be searched for private terms: %s' % e

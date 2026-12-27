@@ -42,6 +42,7 @@ def pull(box, monkeypatch):
     monkeypatch.setenv('LIGHT', '')
     monkeypatch.setenv('DIGEST', 'd1')
     monkeypatch.setenv('SHOW_USAGE', 'private')
+    monkeypatch.setenv('PRIVATE_TERMS', 'none')
     monkeypatch.setenv('GITHUB_STEP_SUMMARY', str(box.tmp / 'summary'))
     box.answer('repos/example/project/pulls/5/reviews', {'id': 1})
     box.answer(REVIEWS, [])
@@ -827,6 +828,14 @@ def test_a_reason_that_is_not_fit_for_the_public_is_nowhere_in_the_log(pull, mon
     assert 'not cleared for the public' in said and 'Heron' not in said + str(posts) + ''.join(capsys.readouterr())
 
 
+@pytest.mark.parametrize('terms', ['', 're:('])
+def test_a_reason_in_our_own_words_needs_no_list(pull, monkeypatch, terms):
+    monkeypatch.setenv('PRIVATE_TERMS', terms)
+    assert 'The reason: The answer is not JSON.' in publish(pull, monkeypatch, {'failed': 'The answer is not JSON.'})[1]
+    assert 'sk-ant' not in publish(pull, monkeypatch, {'failed': 'No sk-ant-%s.' % ('a1' * 20)})[1]
+    assert rv.cleared('GitHub did not answer', True).startswith('it is not shown')  # the host wrote that
+
+
 def test_an_answer_that_the_change_brings_itself_does_not_count(pull, monkeypatch):
     change(pull, **{rv.REVIEW: json.dumps(FINE), rv.USAGE: '{}'})
     rv.prepare()
@@ -874,7 +883,8 @@ NAMES = {**FINE, 'findings': [{**MINOR, 'text': 'It names the blue-heron.'}]}
 
 
 @pytest.mark.parametrize('answer, terms', [
-    (NAMES, '# private\nBlue Heron\n'), ({**NAMES, 'verdict': 'changes'}, 'Blue Heron'), (FINE, 're:('), ({**FINE, 'summary': 'It holds sk-ant-%s.' % ('a1' * 20)}, '')])
+    (NAMES, '# private\nBlue Heron\n'), ({**NAMES, 'verdict': 'changes'}, 'Blue Heron'), (FINE, 're:('), (FINE, ''), (FINE, '# only a remark\n'),
+    ({**FINE, 'summary': 'It holds sk-ant-%s.' % ('a1' * 20)}, 'None')])
 def test_a_review_that_is_not_fit_for_the_public_is_posted_without_its_reasons(pull, monkeypatch, capsys, answer, terms):
     monkeypatch.setenv('PRIVATE_TERMS', terms)
     rv.terms.cache_clear()
@@ -882,8 +892,16 @@ def test_a_review_that_is_not_fit_for_the_public_is_posted_without_its_reasons(p
     shown = post['body'] + str(ended) + out + ''.join(capsys.readouterr())
     assert out == 'verdict=%s\n' % answer['verdict'] and 'not cleared for the public' in post['body'] and post['body'].endswith('\n<!-- review: %s d1 hidden -->' % answer['verdict'])
     assert not any(word in shown for word in ('heron', 'Heron', 'greeting', 'sk-ant', 'list 1')) and ('in a session of an agent: https://' in post['body']) == bool(ended)
-    assert shown.count('is no list of private terms here') == (not terms) and shown.count('list of private terms cannot be used') == (terms == 're:(')
-    assert not rv.fit('sk-ant-%s' % ('a1' * 20)) and 'list of' not in capsys.readouterr().out  # that is said only once
+    assert shown.count('What a model writes is not shown here.') == (answer is FINE) and 'list' not in shown  # nobody learns what is the matter with it
+    assert not rv.fit('sk-ant-%s' % ('a1' * 20)) and not capsys.readouterr().out  # that is said only once
+
+
+def test_a_review_without_its_reasons_still_says_where_to_look(pull, monkeypatch):
+    monkeypatch.setenv('PRIVATE_TERMS', '')
+    worse = {**MINOR, 'severity': 'blocking', 'path': 'REVIEW.md', 'line': 0}
+    _, _, (post,) = publish(pull, monkeypatch, {**FINE, 'findings': [MINOR, MINOR, {**MINOR, 'path': 'it names blue-heron'}, worse, {**worse, 'area': 'heron'}]})
+    assert '\n\nTo fix before this can merge: `REVIEW.md` (quality), 1 elsewhere\n\nWorth a look, but not in the way: `a.txt:3` (quality), 1 elsewhere\n' in post['body']
+    assert 'heron' not in post['body'] and 'sam' not in post['body']
 
 
 def test_in_a_private_repository_nothing_is_left_out(pull, monkeypatch, capsys):

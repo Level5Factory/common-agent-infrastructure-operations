@@ -134,16 +134,16 @@ def address(url):
     return [p for p in re.split(r'[/:]+', re.sub(r'^(\w+://)?([^/@]*@)?|(\.git)?/*$', '', url.strip().lower())) if p]
 
 
-def lists(given, needed=True):
+def lists(given):
     paths = given or [p for p in os.environ.get('LEAKS_LISTS', '').split(os.pathsep) if p]
     if not paths:
         r = subprocess.run(['git', 'config', '--type=path', '--get-all', 'leaks.list'], capture_output=True, text=True)
         if r.returncode not in (0, 1):  # 1 says that nothing is set
             raise Unchecked('git config: %s' % r.stderr.strip())
         paths = r.stdout.splitlines()
-    if not paths and needed:
-        raise Unchecked('there is no list of private terms: give --list, LEAKS_LISTS or `git config leaks.list`')
-    return [List(n, p) for n, p in enumerate(paths, 1)]
+    if not paths:
+        raise Unchecked('there is no list of private terms: give --list, LEAKS_LISTS or `git config leaks.list`, and `none` as its name if you have no such terms')
+    return [List(n, p) for n, p in enumerate([p for p in paths if p != 'none'], 1)]
 
 
 def unfit(text, known):

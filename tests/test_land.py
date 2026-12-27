@@ -108,12 +108,19 @@ def test_a_review_that_is_not_fit_for_the_public_stays_in_the_session(repo, priv
     assert 'It names blue-heron.' in repo.posts()[1]
 
 
-def test_without_a_list_it_looks_for_keys_and_says_so(repo, monkeypatch):
-    monkeypatch.setattr(land.leaks, 'lists', lambda given, needed: [])
-    path = repo.review({**FINE, 'verdict': 'changes', 'summary': 'It holds ghp_%s.' % ('a1' * 18)})
-    land.say.cache_clear()
-    said = repo('finish', path, '--where', 'here', fails=True)  # two texts to look through
-    assert said.count('No list of private terms is set up here') == 1 and 'ghp_' not in repo.posts()[0]
+def test_who_has_no_private_terms_still_posts_no_key(repo):
+    repo('finish', repo.review({**FINE, 'verdict': 'changes', 'summary': 'It holds ghp_%s.' % ('a1' * 18)}), fails=True)
+    assert 'not cleared for the public' in repo.posts()[0]
+
+
+def test_without_a_list_only_the_verdict_leaves(repo):
+    repo.box.sh('git', 'config', '--global', '--unset', 'leaks.list')
+    path = repo.review(FINE)
+    (repo.box.tmp / 'message').write_text('Greet')
+    said = repo('finish', path, '--message', str(repo.box.tmp / 'message'), fails=True)
+    assert 'The commit message would become public, and may not: it could not be checked: there is no list of private terms' in said and not repo.posts()
+    said = repo('finish', path)
+    assert 'Merged' in said and 'LEAKS_LISTS' in said and 'not cleared for the public' in repo.posts()[0]
 
 
 def test_what_the_agent_gives_is_searched_too(repo, private):

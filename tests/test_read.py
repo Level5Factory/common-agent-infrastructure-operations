@@ -21,7 +21,7 @@ def read(box, monkeypatch, capsys):
     box.sh('git', 'add', '-A')
     box.sh('git', 'commit', '-q', '-m', 'picture')
     for name, value in dict(GITHUB_REPOSITORY='example/project', GITHUB_OUTPUT=box.tmp / 'output', TASK='bugs', SKIP='dist/*', MODEL='', EFFORT='high',
-                            MAX_TOKENS='300000', SHOW_USAGE='private', VENDOR='claude').items():
+                            MAX_TOKENS='300000', SHOW_USAGE='private', VENDOR='claude', PRIVATE_TERMS='none').items():
         monkeypatch.setenv(name, str(value))
     box.answer(ISSUES, [])
     box.answer(R, {'private': False})
@@ -81,6 +81,12 @@ def test_what_is_not_fit_for_the_public_is_not_shown(read, monkeypatch):
     read.box.answer(R, {'private': True})
     read({**FAULT, 'text': 'It greets the blue heron.'})
     assert 'blue heron' in read.wrote(R + '/issues/9')[-1]['body']
+
+
+def test_without_a_list_it_says_only_how_much_it_found_and_why_it_found_nothing(read, monkeypatch):
+    monkeypatch.setenv('PRIVATE_TERMS', '')
+    assert 'greets' not in read(FAULT) + read.wrote(R + '/issues/9')[0]['body'] and read.wrote(R + '/issues/9')[0]['body'].startswith('It found 1 things in ')
+    assert 'Not read::Faults in the code: %s' % rd.asking.hushed('the Claude API') in read(why='No (500)', status=1)
 
 
 def test_a_clean_repository_is_not_read_twice_either(read):
