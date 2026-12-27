@@ -1,7 +1,14 @@
-# The repositories to audit. Every other key is optional; the values here are the defaults.
+# The repositories to audit. Leave them out if you name `owners`: then it audits all of theirs but those in `leave_out`.
+# Every other key is optional; the values here are the defaults.
 repositories = ["acme/widgets", "acme/handbook"]
 
 default_branch = "main"
 stale_days = 14
 public_files = ["README.md", "LICENSE* or LICENCE* or COPYING* or UNLICENSE*"]
 private_files = ["README.md"]
+
+# Accounts whose repositories all have to be in the lists, such as ["acme"], but for the patterns in `leave_out`
+owners = []
+leave_out = []
+named_in = []    # files that must name each of them, such as ["budgets.toml"]
+guarded_by = []  # lists of the leak guard that must stop the name of each private one, such as ["private-terms.txt"]

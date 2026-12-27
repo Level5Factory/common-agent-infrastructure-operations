@@ -1,6 +1,7 @@
 """Each test plants one fault in a healthy repository and expects the audit to name it, and nothing else."""
 import copy
 import datetime as dt
+import sys
 
 import pytest
 from conftest import ROOT, load
@@ -156,6 +157,151 @@ def test_settings_that_cannot_be_used_are_no_finding(tmp_path, text, capsys):
         config.write_bytes(text.encode('utf-8', 'surrogateescape'))
     assert audit.main([str(config)], get=None) == audit.main([], get=None) == 2
     assert capsys.readouterr().err
+
+
+def owner(*repositories, account='orgs/acme'):
+    """What GitHub answers about an owner: pages of repositories, and then an empty one."""
+    page = account + '/repos?per_page=100&page=%d'
+    return {page % 1: [{'full_name': name, 'private': private} for name, private in repositories], page % 2: []}
+
+
+@pytest.fixture
+def run(tmp_path, monkeypatch, capsys, world):
+    monkeypatch.delenv('GITHUB_ACTIONS', raising=False)
+
+    def run(settings, answers, *more, **files):
+        for name, text in {'c.toml': settings, **files}.items():
+            (tmp_path / name).write_text(text)
+        code = audit.main([str(tmp_path / 'c.toml'), *more], get={**world, **answers}.get)
+        out = capsys.readouterr()
+        return code, [line for line in out.out.splitlines() if not line.startswith('acme/widgets stale')], out.err
+    return run
+
+
+OWNER = 'owners = ["acme"]\nstale_days = 100000\n'
+WIDGETS, VAULT = ('acme/widgets', False), ('acme/vault', True)
+
+
+def test_a_repository_that_the_list_lacks_is_named(run):
+    code, lines, _ = run(OWNER + REPOSITORIES, owner(WIDGETS, VAULT))
+    assert code == 1 and lines[:2] == ['SEEN acme: 2 repositories, 1 of them private', 'acme/vault unlisted: is not in `repositories`']
+    assert not any('unlisted' in line for line in run(OWNER + REPOSITORIES.replace('widgets', 'Widgets'), owner(WIDGETS))[1])  # capitals don't count
+    assert run(OWNER + REPOSITORIES + 'leave_out = ["acme/V*"]', owner(WIDGETS, VAULT))[0] == 0
+
+
+def test_without_a_list_all_that_the_owner_has_is_audited(run):
+    code, lines, _ = run(OWNER, owner(WIDGETS))
+    assert (code, lines[-1]) == (0, 'repositories: 1, findings: 0, not read: 0')
+
+
+def test_all_pages_are_read(run):
+    pages = {'orgs/acme/repos?per_page=100&page=%d' % n: [{'full_name': 'acme/r%d' % n, 'private': False}] * (n < 4) for n in (1, 2, 3, 4)}
+    assert run(OWNER + REPOSITORIES, pages)[1][0] == 'SEEN acme: 3 repositories, 0 of them private'
+
+
+def test_a_page_that_does_not_come_is_not_the_end(run):
+    first = {'orgs/acme/repos?per_page=100&page=1': [{'full_name': 'acme/widgets', 'private': False}]}
+    code, lines, _ = run(OWNER + REPOSITORIES, first)
+    assert code == 2 and lines[0] == 'NOT READ orgs/acme/repos: page 2 did not come'
+
+
+def test_a_person_has_private_repositories_too(run):
+    own = {'user/repos?affiliation=owner,collaborator&per_page=100&page=1': [{'full_name': 'acme/vault', 'private': True}, {'full_name': 'zoe/x', 'private': True}],
+           'user/repos?affiliation=owner,collaborator&per_page=100&page=2': []}
+    assert run(OWNER + REPOSITORIES, {**owner(WIDGETS, account='users/acme'), **own})[1][0] == 'SEEN acme: 2 repositories, 1 of them private'
+
+
+@pytest.mark.parametrize('text, names', [
+    ('x = ["acme/widgets"]', True), (r're:\bacme/widgets\b', True), ('see ACME/Widgets.', True), ('acme/widgets-old', False), ('acme/widgets.js', False),
+    ('git@code.example:acme/widgets.git', True), (r'"acme/vault\nacme/widgets\n"', True), (r're:\sacme/widgets\Z', True), (r'acme\/widgets', True),
+     ('acme/widgets.github', False), ('my-acme/widgets', False), ('widgets', False), ('', False)])
+def test_a_file_that_has_to_name_each_repository(run, text, names):
+    code, lines, _ = run(OWNER + 'named_in = ["b.txt"]', owner(WIDGETS), **{'b.txt': text})
+    assert (code, 'acme/widgets unnamed: is not in b.txt' in lines) == ((0, False) if names else (1, True))
+
+
+def test_a_name_with_a_dot_stands_in_a_pattern():
+    assert audit.named('acme/.github', r're:acme/\.github') and not audit.named('acme/.github', 'acme/xgithub')
+
+
+@pytest.mark.parametrize('terms, stops', [('acme/vault', True), (r're:acme/v\w+', True), ('private:acme/vault\nother', False), ('# acme/vault\nother', False)])
+def test_the_leak_guard_has_to_stop_the_name_of_a_private_repository(run, terms, stops):
+    _, lines, _ = run(OWNER + REPOSITORIES + 'guarded_by = ["t.txt"]\nleave_out = ["none"]', owner(WIDGETS, VAULT), **{'t.txt': terms})
+    assert ('acme/vault unguarded: is private, and t.txt does not stop its name' in lines) is not stops
+    assert not any('acme/widgets unguarded' in line for line in lines)
+
+
+@pytest.mark.parametrize('extra, answers', [('', {}), ('', owner(('zoe/x', True))), ('named_in = ["gone.txt"]', owner(WIDGETS)),
+                                            ('guarded_by = ["gone.txt"]', owner(VAULT))])
+def test_what_could_not_be_compared_is_not_called_complete(run, extra, answers):
+    code, lines, _ = run(OWNER + REPOSITORIES + extra, answers)
+    assert code == 2 and any(line.startswith('NOT READ') for line in lines)
+
+
+@pytest.mark.parametrize('extra', ['named_in = ["c.toml"]', 'guarded_by = ["c.toml"]', 'leave_out = ["acme/*"]'])
+def test_a_comparison_without_an_owner_is_not_left_out_silently(run, extra):
+    assert run(REPOSITORIES + extra, {})[0] == 2
+
+
+def test_one_file_that_cannot_be_read_hides_nothing_else(run):
+    code, lines, _ = run(OWNER + REPOSITORIES + 'named_in = ["gone.txt", "b.txt"]\nguarded_by = ["gone.txt"]', owner(WIDGETS, VAULT), **{'b.txt': 'acme/widgets'})
+    assert code == 2 and lines[1] == 'acme/vault unlisted: is not in `repositories`' and 'acme/vault unnamed: is not in b.txt' in lines
+    assert sum(line.startswith('NOT READ') for line in lines) == 2
+
+
+def test_a_guard_that_breaks_stops_no_name(run, monkeypatch):
+    monkeypatch.setattr('leaks.Search.hits', lambda *_: 1 / 0)
+    code, lines, _ = run(OWNER + 'leave_out = ["acme/widgets"]\nguarded_by = ["t.txt"]', owner(WIDGETS, VAULT), **{'t.txt': 'acme/vault'})
+    assert code == 2 and 'NOT READ t.txt: the leak guard cannot use it: division by zero' in lines
+
+
+def test_it_works_without_the_guard_if_no_list_of_it_is_named(run, monkeypatch):
+    monkeypatch.setitem(sys.modules, 'leaks', None)  # as if the file were not there
+    assert run(OWNER + REPOSITORIES, owner(WIDGETS))[0] == 0
+    code, lines, _ = run(OWNER + 'guarded_by = ["t.txt"]', owner(WIDGETS), **{'t.txt': 'acme/vault'})
+    assert code == 2 and any(line.startswith('NOT READ t.txt: the leak guard cannot use it') for line in lines)
+
+
+def test_a_name_that_only_looks_like_a_key_is_not_guarded(run):
+    like = 'acme/sk-learn-extensions-internal', True
+    _, lines, _ = run(OWNER + 'leave_out = ["acme/widgets"]\nguarded_by = ["t.txt"]', owner(WIDGETS, like), **{'t.txt': 'acme/other'})
+    assert 'acme/sk-learn-extensions-internal unguarded: is private, and t.txt does not stop its name' in lines
+
+
+def test_a_file_in_another_encoding_is_named(run, tmp_path):
+    (tmp_path / 'two.txt').write_text('acme/widgets', encoding='utf-16')
+    code, lines, _ = run(OWNER + 'named_in = ["two.txt"]', owner(WIDGETS))
+    assert code == 2 and 'NOT READ two.txt: is not in UTF-8' in lines
+
+
+def test_the_repositories_can_be_handed_in(run, tmp_path):
+    listing = tmp_path / 'all.txt'
+    listing.write_text('\ufeffacme/widgets public\n\nacme/vault internal\n', encoding='utf-8')
+    assert run(OWNER + REPOSITORIES, {}, '--all', str(listing))[1][:2] == [
+        'SEEN acme: 2 repositories, 1 of them private', 'acme/vault unlisted: is not in `repositories`']
+    for bad in ('acme/widgets', 'widgets public', 'acme/widgets secret'):
+        listing.write_text(bad)
+        assert run(OWNER + REPOSITORIES, {}, '--all', str(listing))[0] == 2
+    assert run(REPOSITORIES, {}, '--all', str(listing))[0] == run(OWNER, {}, '--al', str(listing))[0] == run(OWNER, {}, '--all')[0] == 2
+
+
+@pytest.mark.parametrize('private, code', [(True, 0), (False, 2), (None, 2)])
+def test_a_public_workflow_never_prints_the_private_names(run, monkeypatch, private, code):
+    monkeypatch.setenv('GITHUB_ACTIONS', 'true')
+    monkeypatch.setenv('GITHUB_REPOSITORY', 'acme/ops')
+    got, lines, _ = run(OWNER + 'leave_out = ["acme/vault"]', {**owner(WIDGETS, VAULT), 'repos/acme/ops': {'private': private}})
+    assert got == code and (code == 0 or not lines)
+
+
+@pytest.mark.parametrize('private, workflow, shown', [(False, False, True), (True, False, True), (False, True, True), (True, True, False)])
+def test_a_repository_that_moved(world, monkeypatch, private, workflow, shown):
+    monkeypatch.setenv('GITHUB_ACTIONS', 'true' if workflow else '')
+    world[BASE].update(full_name='acme/gadgets', private=private)
+    run = {'workflow_id': 1, 'event': 'push', 'conclusion': 'failure', 'name': 'CI', 'html_url': 'https://github.com/acme/gadgets/actions/runs/1'}
+    world[BASE + '/actions/runs?branch=main&status=completed&per_page=100'] = {'workflow_runs': [run]}
+    found = dict(audit.audit('acme/widgets', audit.DEFAULTS, world.get, NOW))
+    assert found['moved'] == 'has another name or owner now' + ': acme/gadgets' * shown
+    assert found['ci'].endswith('/acme/%s/actions/runs/1' % ('gadgets' if shown else 'widgets')) and ('gadgets' in str(found)) == shown
 
 
 def test_the_example_shows_every_setting_with_its_default():
