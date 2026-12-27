@@ -311,7 +311,7 @@ HARMLESS = {
     'other words': 'The sky is blue. A heron stands there, and herons fly. Kes trel is nothing.\nKestrels? No.\n', 'a public repository': 'https://git.example/acme/site and acme/site.git',
     'hashes': '\n'.join('%040x' % (7919 ** n % 2 ** 160) for n in range(9, 99)), 'numbers': ', '.join(str(n * 37 % 256) for n in range(999)),
     'random base64': base64.encodebytes(b''.join(struct.pack('>Q', 7919 ** n % 2 ** 64) for n in range(9, 999))).decode(), 'German': 'Grüße an die Küche: das Übliche, daß es heißt.',
-    'guides to keys': 'ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, sk-ant-..., AKIA' + 'IOSFODNN7EXAMPLE, https://user:password@example.com, -----BEGIN PRIVATE KEY----- ...',
+    'guides to keys': 'ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, sk-ant-..., AKIA' + 'IOSFODNN7EXAMPLE, https://user:password@example.com, -----BEGIN ' + 'PRIVATE KEY----- ...',
     'names that only look like keys': 'sk-learn, sk-toolbox, AIza, ghp_ and hf_hub_download, npm_config_registry, xai-sdk, postgres://localhost/x, https://user@example.com',
     'code': 'for (i = 0; i < n; i++) { a[i] = b[i] * c + "x" + \'y\'; }\nprint("%s" % x)\nre.sub(r"\\d+\\x1b\\u00e9", "", s)\n', 'an accent': 'résumé and naïve café',
     'passwords for a trial': 'DATABASE_URL=postgres://postgres:postgres@db:5432/app and amqp://rabbitmq:rabbitmq@rabbit:5672/ and https://%USER%:%GH_TOKEN%@git.example/x',
