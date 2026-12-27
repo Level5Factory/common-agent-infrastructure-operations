@@ -13,7 +13,7 @@
                                                           0: never
     MERGE_BY_HAND                                         files that only a person merges, one pattern on each line.  `default` stands
                                                           for BY_HAND, and `none` for no file
-    MERGE_HOLD_LABEL                                      a label that keeps a pull request open
+    MERGE_HOLD_LABEL                                      labels that keep a pull request open, one on each line
     MERGE_PATIENCE                                        how many seconds to wait for the other checks
     MERGE_ONLY_WAIT                                       `true` to merge nothing, and to fail unless every check has passed and
                                                           nothing else is in the way of a review
@@ -40,8 +40,9 @@ GOOD = ('success', 'neutral', 'skipped')
 METHODS = ('squash', 'merge', 'rebase')
 KINDS = ('build', 'types', 'tests', 'lint', 'secrets', 'security')
 # Usually for a person, at any depth: what runs the checks, what pins the dependencies, what tells agents how to work,
-# and the settings of tests, linters and scanners.  prompteng.toml sets up prompts for agents, and cognition.toml names the
-# commands that prove an agent's work
+# and the settings of tests, linters and scanners.  prompteng.toml sets up prompts for agents, cognition.toml names the
+# commands that prove an agent's work, memory.toml those that prove what it remembers, and agent-policy.toml says which vendors
+# may read what
 BY_HAND = """
     .github/workflows/* .github/actions/* .github/dependabot.y*ml CODEOWNERS .gitlab-ci.yml .circleci/* .buildkite/*
     .travis.yml azure-pipelines*.yml Jenkinsfile
@@ -49,7 +50,7 @@ BY_HAND = """
     Package.resolved *requirements*.txt
     AGENTS.md AGENTS.override.md CLAUDE.md CLAUDE.local.md GEMINI.md REVIEW.md SKILL.md .mcp.json .cursorrules
     .claude/* .agents/* .codex/* .cursor/* .gemini/* .github/copilot-instructions.md .github/instructions/*
-    .github/agents/* .github/prompts/* .github/land.toml prompteng.toml prompts/*.md
+    .github/agents/* .github/prompts/* .github/land.toml prompteng.toml prompts/*.md agent-policy.toml memory.toml
     pytest.ini .pytest.ini pytest.toml .pytest.toml tox.ini setup.cfg cognition.toml
     ruff.toml .ruff.toml mypy.ini .mypy.ini .bandit .gitleaks.toml .gitleaksignore zizmor.y*ml .github/actionlint.y*ml
 """.split()
@@ -90,8 +91,9 @@ def in_the_way(repo, number, commit, base, hold):
         raise Leave('It was reviewed for %s and now goes into %s. Push a commit to it, so that everything runs again.' % (base, pull['base']['ref']))
     if (pull['head']['repo'] or {}).get('full_name') != repo:
         raise Leave('It comes from a fork, so a person merges it.')
-    if hold in [label['name'] for label in pull['labels']]:
-        raise Leave('It has the label "%s".' % hold)
+    holding = [label['name'] for label in pull['labels'] if label['name'] in hold]
+    if holding:
+        raise Leave('It has the label "%s".' % '" and "'.join(holding))
     if pull['mergeable'] is False:
         raise Leave('It conflicts with %s.' % base)
     last = {}
@@ -276,7 +278,7 @@ def main():
     with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as f:
         pull = json.load(f)['pull_request']
     repo, number, commit, base = os.environ['GITHUB_REPOSITORY'], pull['number'], pull['head']['sha'], pull['base']['ref']
-    run, checks, hold = os.environ['GITHUB_RUN_ID'], lines('MERGE_CHECKS'), os.environ['MERGE_HOLD_LABEL']
+    run, checks, hold = os.environ['GITHUB_RUN_ID'], lines('MERGE_CHECKS'), lines('MERGE_HOLD_LABEL')
     patience, only_wait = float(os.environ['MERGE_PATIENCE']), os.environ['MERGE_ONLY_WAIT'] == 'true'
     by_hand, done = lines('MERGE_BY_HAND') or ['default'], True
     unclear = not {'default', 'none'} & {one.lower() for one in by_hand}
