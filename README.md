@@ -100,7 +100,7 @@ An *action* is a step in a GitHub workflow. A *command* is a script that you or 
 | --- | --- | --- |
 | [A layer for your organization](docs/organization-layer.md) | Holds your choice of tools and settings in one repository, which all others call | Guide and workflows |
 | [Shared files](docs/copies.md) | Keeps copies of files equal to their source, and brings them up to date | Command |
-| [Audit](docs/audit.md) | Lists what each repository lacks: files, protection, security settings, passing workflows | Command |
+| [Audit](docs/audit.md) | Lists what each repository lacks: files, protection, security settings, passing workflows. Also says which repositories your lists of them have forgotten | Command |
 
 ## Use an action
 
