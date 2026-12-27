@@ -372,9 +372,9 @@ class Box:
         with open(hook, 'w', encoding='utf-8') as f:
             f.write('#!/bin/sh\n%sexec %s --push "$@"\n' % (self.first, shlex.join(command)))
         os.chmod(hook, 0o700)
-        before = self.git('ls-remote', self.away)
+        before = self.git('for-each-ref', at=self.away)
         r = subprocess.run(['git', 'push', '-q', *self.options, 'origin', *self.refs], cwd=self.folder, capture_output=True, env=self.env)
-        return self.git('ls-remote', self.away) != before, (r.stdout + r.stderr).decode(errors='replace')
+        return self.git('for-each-ref', at=self.away) != before, (r.stdout + r.stderr).decode(errors='replace')
 
 
 def came_and_went(box):
@@ -443,6 +443,17 @@ def read_before(box):
     box.first = 'cat > /dev/null\n'
 
 
+def pushed_elsewhere(box):
+    """The settings send what is read to a mirror and what is pushed to the real place, and only the mirror has the term already."""
+    box.commit({'a.txt': SAYS})
+    mirror, address = os.path.dirname(box.folder) + '/mirror.git', 'https://git.example/x/'
+    box.git('clone', '-q', '--bare', box.folder, mirror)
+    for place, setting in (('mirror', 'insteadOf'), ('away', 'pushInsteadOf')):
+        box.git('config', 'url.%s/%s.%s' % (os.path.dirname(box.folder), place, setting), address + 'a')
+    box.git('config', '--add', 'url.%s.insteadOf' % mirror, box.away)
+    box.git('remote', 'set-url', 'origin', address + 'a.git')
+
+
 def refused(box, goal='old'):
     """Git refuses a branch that isn't ahead, and tells the hook nothing of it, but may send its commits with those of another one."""
     box.git('checkout', '-q', '-b', 'old')
@@ -474,7 +485,7 @@ def in_an_older_code(box, code=b'\nencoding cp1251', message=b'More'):
 
 PLACES = {
     'an option of the push': lambda b: with_option(b, '-o', 'merge_request.title=Start Kestrel'), 'an option of the push, in one word': lambda b: with_option(b, '--push-option=title=Kestrel'),
-    'a hook that another program shares': read_before, 'a branch that git refuses': refused, 'a branch that git refuses, with another name there': lambda b: refused(b, 'shared'), 'who signed': signed, 'an author in an older code': in_an_older_code,
+    'a hook that another program shares': read_before, 'a branch that git refuses': refused, 'a push past a mirror': pushed_elsewhere, 'a branch that git refuses, with another name there': lambda b: refused(b, 'shared'), 'who signed': signed, 'an author in an older code': in_an_older_code,
     'the name of a file': lambda b: b.commit({'kestrel.txt': 'x'}), 'the name of a folder': lambda b: b.commit({'x/blue-heron/a.txt': 'x'}), 'a file that came and went': came_and_went,
     'a renamed file': renamed, 'the target of a link': linked, 'only in a merge': merged, 'the message': lambda b: b.commit({}, 'Start Kestrel'), 'the message, further down': lambda b: b.commit({}, 'More\n\nFor: Blue Heron'),
     'an option by its first letters': lambda b: with_option(b, '--push=title=Kestrel'), 'a locked zip in an option': lambda b: with_option(b, '-o', 'more=' + base64_of(locked({'a.txt': SAYS}))),

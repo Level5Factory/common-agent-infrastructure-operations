@@ -114,12 +114,13 @@ def git(*args, given=None):
 
 def branches_of(remote, name=None):
     """[object, name] for each branch and tag that is at this address, and at no other: a line `url.<other>.insteadOf` in the settings
-    would send the question to a mirror, and the push not.  What they say about the remote of this name holds for its address too."""
+    would send the question to a mirror, and the push not.  So it goes to an invented address, which stands for the real one here only, because
+    git replaces an address once.  What the settings say about the remote of this name holds for its address too."""
     first = int(os.environ.get('GIT_CONFIG_COUNT') or 0)
-    more = [('url.%s.insteadOf' % remote, remote)] + [('http.proxy', value) for value in settings('remote.%s.proxy' % name)[-1:] if name]
+    more = [('url.%s.insteadOf' % remote, 'leaks://destination')] + [('http.proxy', value) for value in settings('remote.%s.proxy' % name)[-1:] if name]
     program = ['--upload-pack=' + value for value in settings('remote.%s.uploadpack' % name)[-1:] if name]
     env = {'GIT_CONFIG_%s_%d' % (kind, n): one for n, pair in enumerate(more, first) for kind, one in zip(('KEY', 'VALUE'), pair)}
-    r = run('ls-remote', *program, '--', remote, **env, GIT_CONFIG_COUNT=str(first + len(more)))
+    r = run('ls-remote', *program, '--', 'leaks://destination', **env, GIT_CONFIG_COUNT=str(first + len(more)))
     if r.returncode:
         raise Unchecked('git ls-remote: %s' % text_of(r.stderr).strip())
     return [row.split(None, 1) for row in r.stdout.splitlines()]
@@ -825,7 +826,7 @@ class Search:
             raise Unchecked('older commits are missing in this clone: get them with `git fetch --unshallow`')
         for remote in text_of(git('remote')).split():
             try:
-                away = self.missing(branches_of(remote))
+                away = self.missing(branches_of(git('remote', 'get-url', remote).decode('utf-8', 'surrogateescape').rstrip('\n'), remote))
             except Unchecked:
                 away = 'nobody knows how many'
             if away:
