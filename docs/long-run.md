@@ -7,10 +7,16 @@ many machines at once and shorter slots, use [Split](split.md); to be told of a 
 - **The workflow** is started by hand. It picks a GitHub-hosted runner, a runner service or a self-hosted machine; puts
   back the states of a stopped run, but only of a run of this very commit; keeps every log and state as an artifact,
   also when the run stops; and posts the result to a pull request, so that whoever started it is told without polling.
+- **What is kept.** The states are kept when the job itself ends the run: a failed stage, the step's time limit or a
+  cancel. A machine that is lost keeps nothing, so a stage that runs for hours should save its own state often and
+  cut its work into stages that can be skipped. Only `$STAGE_STATE` comes back on a fresh checkout: a stage whose
+  results later stages need keeps them there.
 - **The driver** runs the stages listed in a file, one `name: command` a line (`!name` stops the run when that stage
   fails). It logs each pass with the code (the tree of `HEAD`) it passed on, and passes over what an earlier run of the
   same code finished. A stage keeps its own state in `$STAGE_STATE`, so a long stage can go on from its last saved
-  point. No stage reads standard input.
+  point. No stage reads standard input. It checks the whole file before the first stage runs, and records passes only on
+  a checkout without changes to tracked files. Put `run-state/` into `.gitignore` where you run it by hand. Its tests
+  are in `tests/test_long_run.py`.
 
 ## The stages
 
@@ -23,7 +29,8 @@ other-pythons: make test-matrix
 
 ## The workflow
 
-Copy it into `.github/workflows/`, with `stages.sh` and `stages.txt` at the top of your repository, and set the label of
+It stands here and not in `examples/`, because every example there calls an action of this repository and this
+workflow needs none. Copy it into `.github/workflows/`, with `stages.sh` and `stages.txt` at the top of your repository, and set the label of
 your runner service in place of `RUNNER-SERVICE-LABEL`.
 
 ```yaml
@@ -70,7 +77,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Fetch the stopped run
+      - name: Check the stopped run, which must be of this very commit
+        if: inputs.resume != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESUME: ${{ inputs.resume }}
+        run: |
+          case "$RESUME" in *[!0-9]*) echo "resume is no number: $RESUME" >&2; exit 1 ;; esac
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RESUME" --jq .head_sha)
+          [ "$sha" = "$(git rev-parse HEAD)" ] || { echo "run $RESUME was of $sha, not of this commit" >&2; exit 1; }
+      - name: Fetch its states
         if: inputs.resume != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -78,18 +94,17 @@ jobs:
           run-id: ${{ inputs.resume }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/resume
-      - name: Put back its states, only from a run of this very commit
+      - name: Put them back
         if: inputs.resume != ''
         env:
-          GH_TOKEN: ${{ github.token }}
-          RESUME: ${{ inputs.resume }}
           FROM: ${{ runner.temp }}/resume
+          RESUME: ${{ inputs.resume }}
         run: |
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RESUME" --jq .head_sha)
-          [ "$sha" = "$(git rev-parse HEAD)" ] || { echo "run $RESUME was of $sha, not of this commit" >&2; exit 1; }
-          rm -rf "$STATE" && [ ! -d "$FROM/$STATE" ] || cp -a "$FROM/$STATE" "$STATE"
+          # the artifact holds the contents of the state folder at its top
+          [ -f "$FROM/run.log" ] || { echo "run $RESUME kept no run.log: nothing to go on from" >&2; exit 1; }
+          rm -rf "$STATE" && mkdir -p "$STATE" && cp -a "$FROM/." "$STATE/"
       - name: Run
-        timeout-minutes: 340       # under the job's limit, so that the logs are kept and the pull request told
+        timeout-minutes: 320       # well under the job's limit, so that the states are kept and the pull request told
         run: bash stages.sh stages.txt
       - name: Keep the logs and states
         if: always()
@@ -117,5 +132,7 @@ jobs:
 
 - Started by hand or by an agent (`workflow_dispatch`); nothing starts it by itself.
 - The stages come from `stages.txt` in your repository, never from the inputs of a run, and states are taken back only
-  from a run of the same commit.
+  from a run of the same commit, checked before anything is fetched.
+- The comment on the pull request carries the result and the last lines of `run.log`, which name stages and never
+  their output: a stage's output stays in the artifact.
 - A self-hosted runner should serve only your private repositories: see Offload (`docs/offload.md`).
