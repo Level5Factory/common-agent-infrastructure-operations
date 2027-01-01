@@ -81,6 +81,7 @@ This is the whole list, so look here before you build a tool of your own. If not
 
 | Tool | What it does | Use something else if | Kind |
 | --- | --- | --- | --- |
+| [Licence check](docs/licences.md) | Fails when a dependency, an import or a code file brings in code under a licence that is not permissive | You need a full inventory of every licence: use a dedicated scanner | Command |
 | [Leak guard](docs/leaks.md) | Stops a push that would carry private words, and checks any text for them. [Two more checks](docs/going-public.md) go with it | You look for passwords and keys, and not for words of your own: [gitleaks](https://github.com/gitleaks/gitleaks) knows their usual forms and can run before each commit. Checks runs it too, but only after the push | Command and git hook |
 | [Issue forms](docs/issue-forms.md) | Forms for problems, wishes and questions that any project can reuse, and how to add one of your own | You need an answer every time that these don't ask for: add a form of your own, in the way that the guide shows | Files to copy |
 | [A README for strangers](docs/public-readme.md) | What the first page of a public repository has to answer, with an outline and a way to try it out | Only your own people read the repository | Guide |
