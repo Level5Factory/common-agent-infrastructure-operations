@@ -1,0 +1,15 @@
+# What tools/report_check.py asks of each report (copy to .github/report-check.toml).
+first_line = '^Ref \d{4}-\d{2}\b'           # every report starts with a reference, such as "Ref 0102-03"
+not_reports = ["answer", "acknowledgement", "status"]
+
+[[part]]
+name = "the question and why it matters"
+pattern = '\*\*The question'
+
+[[part]]
+name = "what was run"
+pattern = '\*\*What (I ran|was run)'
+
+[[part]]
+name = "what came out, in a table"
+pattern = '^\|.*\|\s*\n\|\s*:?-{3,}'
