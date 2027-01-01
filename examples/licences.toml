@@ -1,0 +1,26 @@
+# The licences of the packages that a repository depends on or imports, each read at its source.  tools/licences.py
+# reads this file (by default .github/licences.toml).  A package gets its line here, with the licence its own source
+# states, before the repository depends on it or imports it.
+
+# The licences that may be borrowed, with their notices kept beside what is taken (SPDX identifiers).
+permissive = ["MIT", "MIT-0", "0BSD", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "ISC", "Zlib", "PSF-2.0",
+              "Python-2.0", "BSL-1.0", "Unlicense", "CC0-1.0"]
+
+# Your own packages and modules: not code of others.
+[own]
+packages = ["widgets"]
+modules = ["widgets"]
+
+# One line per package: its licence, the modules it provides when they differ from its name, where the licence was
+# read and when, and optionally the versions it was read for (a requirement or an installed version outside them fails).
+[package.pytest]
+licence = "MIT"
+source = "https://pypi.org/pypi/pytest/json"
+checked = "2027-01-01"
+versions = ">=8,<10"
+
+[package.pyyaml]
+licence = "MIT"
+modules = ["yaml"]
+source = "https://pypi.org/pypi/PyYAML/json"
+checked = "2027-01-01"
