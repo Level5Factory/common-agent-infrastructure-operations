@@ -83,9 +83,12 @@ def git_files(root):
 def requirement(spec):
     """(package, version specifier) of a requirement, such as ('numpy', '>=2.4,<3') for `numpy[extra]>=2.4,<3;
     python_version>="3.11"`; (None, '') for a line that names no package."""
-    spec = spec.strip()
-    if not spec or spec.startswith(('-', '#')) or '://' in spec:
+    spec = spec.strip().rstrip('\\').strip()
+    if not spec or spec.startswith(('-', '#')):
         return None, ''
+    if '://' in spec:                   # `name @ url`: the package is named, its version is whatever the url holds
+        m = re.match(r'([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*@', spec)
+        return (norm(m.group(1)), '') if m else (None, '')
     m = re.match(r'[A-Za-z0-9][A-Za-z0-9._-]*', spec)
     if not m:
         return None, ''
@@ -358,6 +361,10 @@ def findings(root='.', table=None, installed=installed_version):
 
 def main(argv):
     args = list(argv)
+    if '-h' in args or '--help' in args:
+        print(__doc__)
+        return 0
+    args = [x for a in args for x in (a.split('=', 1) if a.startswith('--table=') else [a])]
     table = None
     if '--table' in args:
         i = args.index('--table')

@@ -60,6 +60,15 @@ def test_each_rule_broken_once(repo):
     assert len(out) == 5, out
 
 
+def test_a_package_named_by_its_address_is_checked_too(repo):
+    root = repo({'requirements.txt': 'sticky @ git+https://example.org/sticky.git\nmystery[fast] @ https://example.org/m.whl\n'
+                                     'tidy==2.4.0 \\\n    --hash=sha256:00\n'})
+    out = found(root)
+    assert any('sticky' in x and 'not permissive' in x for x in out), out
+    assert any('mystery' in x and 'no line in the table' in x for x in out), out
+    assert len(out) == 2, out
+
+
 def test_an_installed_version_outside_the_line_fails(repo):
     root = repo({'requirements.txt': 'tidy>=2.1,<3\n'})
     assert lic.findings(root, installed=lambda name: '2.5.0' if name == 'tidy' else None) == []
@@ -94,3 +103,5 @@ def test_the_command_line(repo, capsys):
     root2 = repo({'requirements.txt': 'tidy>=2,<3\n'})
     assert lic.main([root2]) == 0
     assert lic.main(['--table']) == 2
+    assert lic.main(['--table=' + root2 + '/.github/licences.toml', root2]) == 0
+    assert lic.main(['--help']) == 0
