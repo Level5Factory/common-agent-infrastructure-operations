@@ -75,7 +75,7 @@ def findings(text, settings=None):
     first, parts, quiet = settings or load()
     out = []
     text = FENCE.sub(lambda m: '\n' * m.group(0).count('\n'), text)   # code blocks hold no headings, tags or parts
-    line = next((l for l in text.splitlines() if l.strip()), '')
+    line = next((row for row in text.splitlines() if row.strip()), '')
     if first and not first.search(line):
         out.append(f'the first line does not match {first.pattern}')
     tag = WHOLE_TAG.search(text)
