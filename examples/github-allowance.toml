@@ -1,0 +1,27 @@
+# What tools/github_allowance.py reads, and the limits that it compares with (copy to .github/github-allowance.toml).
+# Without a limit, a figure is left out of the line.
+repositories = ["your-org/app", "your-org/library"]  # all that share the account's allowance, private ones above all
+# clones = [".", ".."]             # folders in which, or in whose subfolders, clones are looked for, to count LFS objects
+# budgets = ".github/budgets.toml" # the budgets of actions/budget, to count GitHub Actions too
+
+# The figures in comments are from GitHub's own pages in December 2026, and are others in each plan.  Look yours up:
+# https://docs.github.com/en/billing/concepts/product-billing/github-actions
+# https://docs.github.com/en/billing/concepts/product-billing/git-lfs
+
+[requests]                         # of this session in an hour: GitHub says the limit itself
+ration_at = 70                     # percent of the limit from which the level is ration
+stop_at = 90                       # and from which it is stop
+
+[artifacts]                        # of all private repositories together
+# limit_mb = 500                   # GitHub Packages count here too, and are not read
+ration_at = 75
+stop_at = 95
+
+[caches]                           # of the repository that holds most
+# limit_gb = 10                    # for each repository
+ration_at = 90                     # no stop_at: when caches are full, GitHub drops the oldest and nothing fails
+
+[lfs]                              # of all repositories together
+# limit_gib = 10
+ration_at = 75
+stop_at = 95
