@@ -11,7 +11,7 @@ Run it in a clone of the repository that the pull request belongs to. It needs P
 
 ## The steps
 
-1. **Mark the pull request ready, and let the checks pass.** The checks can be GitHub Actions, another app or commit statuses. `start` waits 20 seconds for them, or as long as `--wait` says, and otherwise tells you what is missing.
+1. **Mark the pull request ready, and let the checks pass.** The checks can be GitHub Actions, another app or commit statuses. `start` waits 20 seconds for them, or as long as `--wait` says, and otherwise tells you what is missing. Where no workflow runs them, run [the checks from your session](session-checks.md) and, if the last line of the report says `pass` for this commit, set a commit status with gh, which counts here as `status:name`.
 2. **`start` writes one file** with all that a reviewer needs: the change, its description, the issues that it closes, the spec, and the rules as they are on the base branch. It prints the task for the reviewer in one line.
 3. **Give that task to an agent with a fresh context.** In Claude Code this is a subagent, elsewhere a new session. Say nothing else about the work, or it starts to see it as you do. It only has to read one file and write one. The fewer other tools it gets, the less the review costs.
 4. **`finish` posts the answer** on the pull request and merges. The merge names the commit that was reviewed, so nothing newer can slip in. `--message FILE` gives the commit message, title first. If something else stopped it after the review was posted, run `finish` again without the answer.
