@@ -101,6 +101,7 @@ This is the whole list, so look here before you build a tool of your own. If not
 | Tool | What it does | Use something else if | Kind |
 | --- | --- | --- | --- |
 | [Budget](docs/budget.md) | Shows what GitHub Actions and the reviews used in your private repositories, where it went and whether the pace fits | You need a limit that stops the spending: set it at GitHub or at the vendor | Command, or an action in a private repository |
+| [GitHub allowance](docs/github-allowance.md) | Says in one line what is used of GitHub's storage for artifacts, caches and LFS and of this session's requests, and whether that is enough, to ration, or a reason to stop | You only want to know what Actions cost: that is the budget. Or you can open the billing page, which has the exact figures of the storage | Command |
 | [Model choice](docs/models.md) | Says which model and effort a step gets, from how hard it is. Vendors, models and steps are your settings | One model with one effort does all the work | Command |
 | [A long run that can be resumed](docs/long-run.md) | Runs a build or test run of hours on one machine, goes on from where a stopped run of the same commit stopped, and tells a pull request the result | The run fits under the runner's time limit, or you want many machines: use Split | Guide, workflow and script |
 | [Offload](docs/offload.md) | Runs a long job on another machine, keeps the outputs that you name and tells an issue when it ends, so that an agent neither waits nor polls | The job takes a minute or two | Action |
