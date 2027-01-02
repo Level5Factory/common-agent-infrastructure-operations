@@ -175,8 +175,8 @@ def asked(pull, commands):
     """Raise Leave unless each command of the settings succeeds.  It gets its words one by one and no shell.
 
     Somebody else chose the name of the branch.  So a command only gets a plain one, as a word of its own and not as a part of a script."""
-    known = {'{branch}': pull['head']['ref'], '{commit}': pull['head']['sha'], '{number}': str(pull['number'])}
     for command in commands:
+        known = {'{branch}': pull['head']['ref'], '{commit}': pull['head']['sha'], '{number}': str(pull['number'])}
         try:
             words = shlex.split(command)
             for sign in {'&&', '||', '|'}.intersection(words):
