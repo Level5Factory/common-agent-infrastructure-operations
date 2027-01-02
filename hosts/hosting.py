@@ -34,7 +34,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 R = 'repos/OWNER/NAME'
 CALLS: dict[str, tuple[str, object]] = {  # the call: the fields that the tools read, and after a `:` those that they write, and the answer where a host has no such thing, or None if no tool can do without
     R: ('full_name private default_branch allow_squash_merge allow_merge_commit allow_rebase_merge', None),
-    R + '/pulls/N': ('number title body state draft merged_at head.sha head.repo.full_name base.ref labels.name mergeable additions deletions', None),
+    R + '/pulls/N': ('number title body state draft merged_at head.ref head.sha head.repo.full_name base.ref labels.name mergeable additions deletions', None),
     R + '/pulls/N/files': ('filename previous_filename', None),
     R + '/pulls/N/reviews': ('user.login state body commit_id submitted_at html_url : event commit_id body', None),
     R + '/pulls/N/merge': ('sha : sha merge_method commit_title commit_message', None),

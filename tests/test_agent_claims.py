@@ -58,6 +58,16 @@ def test_renew_keeps_the_note(team):
     assert 'held by ann' in team.do('status') and 'the parser' in team.do('status')
 
 
+def test_what_one_agent_holds(team):
+    team.do('claim', 7)
+    team.do('claim', 8, who='bob')
+    assert '#8' not in team.do('status', '--of', 'ann') and '#7' in team.do('status', '--of', 'ann')
+    assert 'eve holds nothing' in team.do('status', '--of', 'eve')
+    for wrong in (['--of', ''], [7, '--of', 'ann']):  # an unset variable would list everybody's
+        with pytest.raises(SystemExit):
+            team.do('status', *wrong)
+
+
 def test_handover(team):
     team.do('claim', 7)
     team.do('handover', 7, '--to', 'bob', '--note', 'tests are missing')
