@@ -60,7 +60,7 @@ CALLS: dict[str, tuple[str, object]] = {  # the call: the fields that the tools 
     R + '/branches?protected=true': ('name', []),
     R + '/releases/tags/TAG': ('tag_name', None),
     R + '/releases': ('tag_name draft html_url', None),
-}  # the audit and the budget ask GitHub for more, because that is what they are about: what it protects, and what it bills
+}  # the audit, the budget and the search of what is published ask GitHub for more, because that is what they are about: what it protects, bills and keeps
 
 
 class Failed(Exception):

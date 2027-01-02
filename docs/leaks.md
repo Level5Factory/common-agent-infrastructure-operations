@@ -54,6 +54,8 @@ Before a push it asks the destination what it has already, and looks at the rest
 
 The [reviews](review-and-merge.md#what-a-review-may-say-in-public) and the [readings](reading.md) that a workflow writes in a public repository, and the reviews that [an agent's session](land.md) posts there, pass this guard first. In them it also looks for the usual forms of keys and tokens. A workflow gets the list from a secret, and never prints it.
 
+What already stands on GitHub outside the files, such as issues, comments and logs, is for [`published.py`](published.md), which uses the same lists.
+
 ## What it cannot do
 
 It knows only the terms in the list, not a private fact in other words. So it is the first of [three checks before anything becomes public](going-public.md). It doesn't look into archives, pictures, submodules or files that Git LFS keeps elsewhere, and it reads text as UTF-8, UTF-16 with its mark, or Latin-1. `git push --no-verify` goes around it, and so does everything that isn't a push, such as a comment written on GitHub. For passwords and keys, use the `secrets` kind of the [checks](checks.md).
