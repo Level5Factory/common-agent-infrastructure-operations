@@ -1,0 +1,20 @@
+# A line with builds, for .github/release-lines.toml (docs/numbered-builds.md).  Its full test run takes hours, so it is not part of
+# each pull request: a build runs it, and the folder app/verification keeps the record.
+[hooks]
+check = 'python3 "$RELEASE_ACTION/builds.py" check'
+publish = 'python3 "$RELEASE_ACTION/builds.py" publish' # it pushes tags: take `persist-credentials: false` out of the job `publish`
+
+[[line]]
+tag = "app"
+title = "The weather app"
+paths = ["app/"]
+version = "app/VERSION"
+changelog = "app/CHANGELOG.md"
+unversioned = ["app/verification/"] # so that the same version can be built again
+check = 'python3 -m pytest -q app && python3 "$RELEASE_ACTION/builds.py" line app'
+prepare = 'python3 "$RELEASE_ACTION/builds.py" pack app /tmp/builds/app/verification.tar.gz'
+assets = ["/tmp/builds/app/verification.tar.gz"]
+
+[line.extra.builds]
+file = "app/verification/BUILD" # holds the current build, such as 1.4.0+0123
+folder = "app/verification"     # leave it out if builds are only numbered, and verify nothing

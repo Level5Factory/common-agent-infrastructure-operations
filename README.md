@@ -67,6 +67,7 @@ This is the whole list, so look here before you build a tool of your own. If not
 | [Review and merge from a session](docs/land.md) ◆ | The same from the conversation in which an agent works, without a workflow or a key: a second agent, which knows nothing of the work, reviews the change | No agent's session is there to start it, such as for changes that people write | Command |
 | [Main guard](docs/main-guard.md) | Opens an issue when a push goes around your pull requests or rewrites history | Your plan has rulesets or branch protection: set those up, because they stop such a push | Action |
 | [Release](docs/release.md) | Checks that a pull request leaves every part ready to release, and prepares each release when it merges, with tag, text and files. A person publishes it, or whoever you trust publishes at once | Unfinished work may be in your main branch | Action |
+| [Numbered builds](docs/numbered-builds.md) | Adds builds such as `1.4.0+0123` to your releases, and checks that the record of a full build fits the code that stands there | The full build fits into each pull request: run it there | Command, and hooks for the release action |
 
 **Work that is shared out**
 

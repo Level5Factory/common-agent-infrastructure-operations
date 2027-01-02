@@ -40,6 +40,7 @@ OPTIONAL = {'version_pattern': str, 'same_version': list, 'package_version': str
 TOP = {'line': list, 'guarded': list, 'allowed': list, 'hooks': dict, 'tag_format': str, 'changelog_heading': str,
        'publish_at_once': list}
 HOOKS = ('check', 'publish')
+TOLD = {'RELEASE_ACTION': os.path.dirname(os.path.realpath(__file__))}     # what every command from the settings finds in its environment
 
 
 class Failed(Exception):
@@ -56,7 +57,7 @@ def git(*args, check=True):
 def shell(cmd, what, env=None):
     """Run a command from the settings; its output, or Failed with the end of it."""
     r = subprocess.run(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                       env={**os.environ, **(env or {})})  # nosec B602: to run the command that a settings file gives is the point
+                       env={**os.environ, **TOLD, **(env or {})})  # nosec B602: to run the command that a settings file gives is the point
     if r.returncode != 0:
         raise Failed('%s failed (%s):\n%s' % (what, cmd, r.stdout.strip()[-3000:]))
     return r.stdout.strip()
@@ -223,14 +224,13 @@ def read(path, rev=None):
     return r.stdout if r.returncode == 0 else None
 
 
-def version(ln, rev=None):
-    """The line's version, from its file; None before the line has started."""
-    path = ln['version']
+def version_text(path, pattern=None, rev=None):
+    """What a file says its version is, not yet understood; None if the file is not there."""
     text = read(path, rev)
     if text is None:
         return None
-    if ln.get('version_pattern'):
-        m = re.search(ln['version_pattern'], text, re.M)
+    if pattern:
+        m = re.search(pattern, text, re.M)
         if not m:
             raise Failed('%s: nothing fits version_pattern' % path)
         text = m.group(1) or ''
@@ -241,7 +241,13 @@ def version(ln, rev=None):
             raise Failed('%s: %s' % (path, e))
         if text is None:
             raise Failed('%s: no version under [project]' % path)
-    return parse(text, path)
+    return text
+
+
+def version(ln, rev=None):
+    """The line's version, from its file; None before the line has started."""
+    text = version_text(ln['version'], ln.get('version_pattern'), rev)
+    return None if text is None else parse(text, ln['version'])
 
 
 def before(ln, rev):
@@ -532,7 +538,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         os.chdir(git('rev-parse', '--show-toplevel').stdout.strip())
-        conf = settings(a.config)
+        conf, TOLD['RELEASE_CONFIG'] = settings(a.config), a.config
         return check(conf, a.base) if a.what == 'check' else publish(conf, a.dry_run, a.by, a.since)
     except Failed as e:
         print('release: %s' % e, file=sys.stderr)
