@@ -1,0 +1,36 @@
+# Copy to .github/session-checks.toml.  tools/session_checks.py reads it from the branch that a change goes into.  Leave out what you do
+# not need, but not a kind: one that is missing fails.
+
+install = ["-r requirements.txt", ".[test]"]        # for the commands below, as pip takes it.  pytest is there without it
+build = ["python3 -m compileall -q shop"]           # commands, run without a shell: each one has to succeed
+tests = ["python3 -m pytest -q"]                    # pytest in this form, so that the tests that it skips are counted
+skips = 2                                           # how many of them may be skipped or expected to fail. Unless set: 0
+skipped_files = ["tests/test_windows.py"]           # files that may be skipped as a whole, which count as one skip each
+
+# For another language, commands of your own.  They run beside what [[python]] brings, or in its place
+lint = ["npx eslint web"]
+types = ["npx tsc --noEmit -p web"]
+security = []                                       # unless set: none
+vouched = ["web/*.js", "web/*.ts", "Makefile"]      # files that no check here reads, and that you vouch for, because a command above
+                                                    # reads them or because they are harmless
+
+# What is no fault
+not_passwords = ["bearer"]                          # words that bandit takes for a password
+not_secrets = ["tests/data/*:generic-api-key"]      # patterns of FILE:RULE, for what gitleaks takes for a secret
+own = ["your-org"]                                  # whose actions and workflows may be named by branch and not by commit
+
+[[python]]                                          # Python to lint, type-check and scan: as many as you have
+paths = ["shop", "tests"]                           # unless set: all of the folder
+rules = ["E4", "E7", "E9", "F", "B"]                # ruff's. Unless set: without B.  []: those of ruff's own settings
+
+[[python]]
+folder = "tools"                                    # where the tools run and find their own settings. Unless set: the top folder
+apart = true                                        # scripts that stand alone: each is read by itself, and only if it changed
+
+[[beside]]                                          # another repository that the tests need, from where this one's origin is
+repository = "your-org/weather-client"
+at = "../weather-client"                            # or a folder in here. A submodule gets the commit that it is pinned to
+ref = "v1.2.0"                                      # unless set: main
+
+# A repository that holds only texts and their settings has this line and none of the kinds above:
+# text = true
