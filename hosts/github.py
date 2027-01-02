@@ -22,8 +22,8 @@ def here(address):
 
 
 def gh(*command):
-    try:
-        done = subprocess.run(['gh', *command], capture_output=True, text=True)
+    try:  # a byte that is no UTF-8, as the log of a job may have, comes as a sign of its own, and can be turned back
+        done = subprocess.run(['gh', *command], capture_output=True, encoding='utf-8', errors='surrogateescape')
     except OSError as e:
         raise Failed('gh does not start: %s' % e)
     if done.returncode:
@@ -35,17 +35,24 @@ PAUSES = 2, 8  # seconds before a question is asked again
 PASSES = re.compile(r'HTTP 5\d\d|error connecting|connection re(?:set|fused)|time(?:d )?out|\bEOF\b', re.I)  # a fault that a moment can mend
 
 
-def ask(path, method, fields):
-    given = [text for name, value in fields.items() for one in (value if isinstance(value, list) else [value])
-             for text in ('-f', '%s%s=%s' % (name, '[]' * isinstance(value, list), one))]
-    # what writes is done once: a fault does not say whether GitHub did it
-    for pause in PAUSES if not method and not given else ():
+def read(*asked):
+    """What stands at a path, as it comes.  The path is last, after the options of `gh api`.  A question that changes nothing is asked again after a fault that passes."""
+    for pause in PAUSES:
         try:
-            return json.loads(gh('api', path))
+            return gh('api', *asked)
         except Failed as e:
             if not PASSES.search(str(e)):
                 raise
         time.sleep(pause)
+    return gh('api', *asked)
+
+
+def ask(path, method, fields):
+    given = [text for name, value in fields.items() for one in (value if isinstance(value, list) else [value])
+             for text in ('-f', '%s%s=%s' % (name, '[]' * isinstance(value, list), one))]
+    if not method and not given:
+        return json.loads(read(path))
+    # what writes is done once: a fault does not say whether GitHub did it
     return json.loads(gh('api', *(['-X', method] if method else []), *given, path))
 
 
