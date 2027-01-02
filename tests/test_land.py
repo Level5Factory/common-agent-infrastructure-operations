@@ -541,7 +541,8 @@ def test_a_tag_with_the_name_of_the_branch_changes_nothing(repo):
 
 @pytest.mark.parametrize('command, said', [
     ('sh -c "echo the oven is on; exit 1"', 'says no: the oven is on'), ('no-such-program', 'could not be asked'), ('echo "', 'could not be asked'), ('""', 'could not be asked'),
-    ('false', 'it gave no reason'), ('true && false', 'no shell reads the sign &&'), (1, 'could not be asked'), (['true'], 'could not be asked')])
+    ('false', 'it gave no reason'), ('true && false', 'no shell reads the sign &&'), ('sh -c "echo {branch}"', 'a word of its own'), ('perl -ne "print if /{branch}/"', 'a word of its own'),
+    (1, 'could not be asked'), (['true'], 'could not be asked')])
 def test_a_command_of_the_settings_can_keep_it_open(repo, command, said):
     at = settings(repo, 'before = [%s]' % json.dumps(command))
     assert said in repo('start', *at, fails=True)
@@ -561,7 +562,7 @@ def test_a_command_of_the_settings_is_told_which_pull_request(repo):
 @pytest.mark.parametrize('name', ['x;touch${IFS}owned', "x');print('owned", '--help', '#x', 'x$(touch owned)', 'x y', 'x\n'])
 def test_no_command_of_the_settings_is_told_a_name_that_could_act(repo, name):
     repo.box.pull['head']['ref'] = name
-    at = settings(repo, 'before = [%s]' % json.dumps('sh -c "touch asked; echo {branch}"'))
+    at = settings(repo, 'before = [%s]' % json.dumps('sh -c "touch asked" - {branch}'))
     assert 'no command is told it' in repo('start', *at, fails=True) and not (repo.box.clone / 'asked').exists()
     assert repo('start', *settings(repo, 'before = ["true {number} {commit}"]'))
 

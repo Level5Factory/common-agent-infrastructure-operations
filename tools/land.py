@@ -174,13 +174,15 @@ def held(repo, commit, run, approved):
 def asked(pull, commands):
     """Raise Leave unless each command of the settings succeeds.  It gets its words one by one and no shell.
 
-    Somebody else chose the name of the branch, and a command may hand it on to a shell.  So only a plain name is told."""
+    Somebody else chose the name of the branch.  So a command only gets a plain one, as a word of its own and not as a part of a script."""
     known = {'{branch}': pull['head']['ref'], '{commit}': pull['head']['sha'], '{number}': str(pull['number'])}
     for command in commands:
         try:
             words = shlex.split(command)
             for sign in {'&&', '||', '|'}.intersection(words):
                 raise ValueError('no shell reads the sign %s. Put it in a script' % sign)
+            if any('{branch}' in word and not re.fullmatch(r'(--[a-z-]+=)?\{branch\}', word) for word in words):
+                raise ValueError('{branch} has to be a word of its own. A script gets it so: sh -c \'... "$1"\' - {branch}')
             if '{branch}' in command and not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_./+#@-]*', known['{branch}']):
                 raise ValueError('the name of the branch has other signs than letters, digits and _ . / + # @ -, so no command is told it')
             words = [re.sub(r'\{(?:branch|commit|number)\}', lambda m: known[m[0]], word) for word in words]
