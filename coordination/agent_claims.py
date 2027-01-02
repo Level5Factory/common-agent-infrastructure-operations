@@ -210,12 +210,13 @@ def claims(shared):
 
 def status(shared, a):
     if a.issue is None:
-        rows = sorted((n, c) for n, c in claims(shared).items() if c['state'] != 'released')
+        rows = sorted((n, c) for n, c in claims(shared).items() if c['state'] != 'released'
+                      and (not a.of or c['state'] == 'unreadable' or c['agent'] == a.of))
         if a.json:
             print(json.dumps([dict(c, issue=n, expired=expired(c)) for n, c in rows], indent=1))
         else:
             print('\n'.join('#%-6d %s%s' % (n, described(c), ': ' + c['note'] if c.get('note') else '') for n, c in rows)
-                  or 'nothing is claimed')
+                  or ('%s holds nothing' % a.of if a.of else 'nothing is claimed'))
         return
     sha, _ = current(shared, a.issue)
     steps = []
@@ -290,6 +291,7 @@ def main(argv=None):
     p = sub.add_parser('status')
     p.set_defaults(run=status)
     p.add_argument('issue', type=int, nargs='?')
+    p.add_argument('--of', metavar='NAME', help='only what this agent holds')
     p.add_argument('--json', action='store_true')
     p = sub.add_parser('reserve')
     p.set_defaults(run=reserve)
@@ -300,6 +302,8 @@ def main(argv=None):
     p.set_defaults(run=ready)
     p.add_argument('--json', action='store_true')
     a = ap.parse_args(argv)
+    if getattr(a, 'of', None) is not None and (not a.of or a.issue is not None):
+        ap.error('--of needs a name, and no issue beside it')
     if a.run not in (status, ready):
         for name in filter(None, (a.agent, getattr(a, 'to', None))):
             if not NAME_RE.fullmatch(name):

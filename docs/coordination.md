@@ -15,6 +15,7 @@ python3 agent_claims.py release 12
 | `handover 12 --to bob` | Passes it to bob |
 | `release 12` | Gives it back |
 | `status` | Lists who holds what |
+| `status --of ann` | Lists what ann holds, for example to take it over. A claim that cannot be read is listed too, because it may be hers |
 | `status 12` | Shows the history of issue 12 |
 | `reserve migration 0042` | Takes a number or name that must be used only once |
 | `ready` | Lists the open issues nobody holds and that wait for nothing |
@@ -30,7 +31,7 @@ A command exits with 0 when it worked, 3 when somebody else holds the issue, and
 3. Work on a branch of your own. `renew` before the time runs out.
 4. Merge, then `release`, or `handover` with a note on what is left.
 
-An agent that stops without a word loses its claim when the time runs out, and anybody may then take it over. The computers' clocks must roughly agree.
+An agent that stops without a word loses its claim when the time runs out, and anybody may then take it over. The computers' clocks must roughly agree. [Several agents in one repository](working-together.md) says how to take over the work of an agent that has stopped.
 
 ## Order between issues
 

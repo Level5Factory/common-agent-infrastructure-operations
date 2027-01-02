@@ -53,7 +53,7 @@ def repo(box, capsys, monkeypatch):
         box.answer('%s/actions/runs?head_sha=%s&per_page=100&page=1' % (R, box.head), {'workflow_runs': runs})
         box.answer('%s/compare/main...%s' % (R, box.head), {'base_commit': {'sha': base}, 'merge_base_commit': {'sha': box.base}})
         box.answer(R + '/pulls/5/files' + PAGE, [{'filename': name} for name in dict(files)])
-        box.pull['head'] = {'sha': box.head, 'repo': {'full_name': 'example/project'}}
+        box.pull['head'] = {'sha': box.head, 'ref': 'topic', 'repo': {'full_name': 'example/project'}}
 
     def posts():
         return [next(a[5:] for a in call if a.startswith('body=')) for call in box.log('calls.jsonl') if R + '/pulls/5/reviews' in call]
@@ -537,6 +537,34 @@ def test_a_tag_with_the_name_of_the_branch_changes_nothing(repo):
     repo.box.commit('settings', **{'.github/land.toml': 'max_lines = 1\n'})
     repo.box.sh('git', 'push', '-q', 'origin', 'HEAD:refs/tags/main')
     assert repo('start')
+
+
+@pytest.mark.parametrize('command, said', [
+    ('sh -c "echo the oven is on; exit 1"', 'says no: the oven is on'), ('no-such-program', 'could not be asked'), ('echo "', 'could not be asked'), ('""', 'could not be asked'),
+    ('false', 'it gave no reason'), ('true && false', 'no shell reads the sign &&'), ('sh -c "echo {branch}"', 'a word of its own'), ('perl -ne "print if /{branch}/"', 'a word of its own'),
+    (1, 'could not be asked'), (['true'], 'could not be asked')])
+def test_a_command_of_the_settings_can_keep_it_open(repo, command, said):
+    at = settings(repo, 'before = [%s]' % json.dumps(command))
+    assert said in repo('start', *at, fails=True)
+    path = repo.review(FINE)
+    assert said in repo('finish', path, *at, fails=True) and not repo.merges()
+
+
+def test_a_command_of_the_settings_is_told_which_pull_request(repo):
+    told = repo.box.tmp / 'told'
+    repo.box.pull['head']['ref'] = 'ann/fix#7_a.b+c@d-e'
+    at = settings(repo, 'before = [%s]' % json.dumps('python3 -c "import sys; open(sys.argv[1], \'a\').write(str(sys.argv[2:]))" %s {branch} {number}-{commit}' % told))
+    path = repo.review(FINE)
+    assert 'Merged as' in repo('finish', path, *at)
+    assert told.read_text() == str(['ann/fix#7_a.b+c@d-e', '5-' + repo.box.head])
+
+
+@pytest.mark.parametrize('name', ['x;touch${IFS}owned', "x');print('owned", '--help', '#x', 'x$(touch owned)', 'x y', 'x\n'])
+def test_no_command_of_the_settings_is_told_a_name_that_could_act(repo, name):
+    repo.box.pull['head']['ref'] = name
+    at = settings(repo, 'before = [%s]' % json.dumps('sh -c "touch asked" - {branch}'))
+    assert 'no command is told it' in repo('start', *at, fails=True) and not (repo.box.clone / 'asked').exists()
+    assert repo('start', *settings(repo, 'before = ["true {number} {commit}"]'))
 
 
 def test_the_settings_are_those_on_the_base_branch_and_not_those_of_the_change(repo):

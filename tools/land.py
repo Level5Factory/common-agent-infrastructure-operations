@@ -23,6 +23,8 @@ import hashlib
 import json
 import os
 import re
+import shlex
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -52,6 +54,7 @@ DEFAULTS = {
     'light': [],                # patterns of files that are easy to review: for a change to only these a small model is enough
     'rounds': 3,                # from which review on that asks for changes it also says to change the method.  0: never
     'hold_label': ['hold'],     # labels that keep a pull request open
+    'before': [],               # commands that must succeed before a review and before the merge.  {branch}, {commit} and {number} stand for the pull request's
 }
 # At the end of a review: the verdict, a name for all that was read, and one for the change alone, after this tool also the commit
 OURS = review.LAND  # the mark of the reviews from this tool, as review.MARK is that of the action in actions/review
@@ -168,6 +171,28 @@ def held(repo, commit, run, approved):
     return ['The workflow left it open: %s If that is no longer so, run its job again instead.' % (' '.join(why) or 'It did not say why.')]
 
 
+def asked(pull, commands):
+    """Raise Leave unless each command of the settings succeeds.  It gets its words one by one and no shell.
+
+    Somebody else chose the name of the branch.  So a command only gets a plain one, as a word of its own and not as a part of a script."""
+    for command in commands:
+        known = {'{branch}': pull['head']['ref'], '{commit}': pull['head']['sha'], '{number}': str(pull['number'])}
+        try:
+            words = shlex.split(command)
+            for sign in {'&&', '||', '|'}.intersection(words):
+                raise ValueError('no shell reads the sign %s. Put it in a script' % sign)
+            if any('{branch}' in word and not re.fullmatch(r'(--[a-z-]+=)?\{branch\}', word) for word in words):
+                raise ValueError('{branch} has to be a word of its own. A script gets it so: sh -c \'... "$1"\' - {branch}')
+            if '{branch}' in command and not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_./+#@-]*', known['{branch}']):
+                raise ValueError('the name of the branch has other signs than letters, digits and _ . / + # @ -, so no command is told it')
+            words = [re.sub(r'\{(?:branch|commit|number)\}', lambda m: known[m[0]], word) for word in words]
+            done = subprocess.run(words, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
+        except (OSError, ValueError, TypeError, AttributeError, IndexError, subprocess.SubprocessError) as e:  # it gave no answer, and that is not a yes
+            raise Leave('`%s` could not be asked: %s' % (command, e))
+        if done.returncode:
+            raise Leave('`%s` says no: %s' % (command, done.stdout.decode(errors='replace').strip()[-1000:] or 'it gave no reason'))
+
+
 def ready(repo, pull, settings, options, parts, digest, ends):
     """Raise Leave unless the checks have passed on this commit and nothing else is in the way.  Return what a person said yes to."""
     number, commit, base = pull['number'], pull['head']['sha'], pull['base']['ref']
@@ -178,6 +203,7 @@ def ready(repo, pull, settings, options, parts, digest, ends):
         raise Leave('A workflow has approved this: %s. If it leaves it open, merge it with: land.py finish %d' % (approved, number))
     merge.wait(repo, commit, run, {'*', *settings['checks']},
                lambda: merge.in_the_way(repo, number, commit, base, settings['hold_label']), options.wait)
+    asked(pull, settings['before'])
     why = held(repo, commit, run, approved) if run else []
     try:
         merge.objections(repo, number, commit, base, settings['max_lines'] or float('inf'), settings['person'], settings['hold_label'])
