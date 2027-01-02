@@ -21,40 +21,37 @@ When in doubt, it is private. What is public already, such as a quote from the s
 
 **The guard comes first.** It costs no tokens, so nobody reads anything before it has passed.
 
-**One read covers a push**: its commits, the name of the branch, and the text of the pull request, here in `description.md`. This puts them into one file, runs the guard on it, and stops at the first step that fails:
+**One read covers a push**: its commits, the name of the branch, and the text of the pull request, here in `description.md`. [`going_out.py`](going-out.md) asks the guard, and then puts all of it into a new folder, the packet, without what the destination has already:
 
 ```sh
-keep=$(git rev-parse --git-dir)/going-out && mkdir -p "$keep" &&
-{ git branch --show-current &&
-  git log -p --cc --reverse --format='%nauthor %an <%ae>, committer %cn <%ce>%n%B' origin/main..HEAD &&
-  cat description.md; } > "$keep/new" &&
-python3 /path/to/leaks.py - < "$keep/new" &&
-id=$(git hash-object "$keep/new") && mv "$keep/new" "$keep/$id.txt" && ls "$keep/$id".*
+python3 /path/to/going_out.py packet ../packet HEAD --text description.md
 ```
 
-It names `<hash>.txt`, which the reader gets, and `<hash>.read` if exactly this was read before. If it names no file, a step failed, and nothing may go out. The files lie in `.git`, so they never go out themselves. After the first push, `origin/<your branch>..HEAD` is enough. A tag with a message needs a read of its own, `git cat-file -p <tag>`. Look at pictures and other files that aren't text yourself.
+If it ends with something else than 0, nothing may go out. The folder holds what is private, so it lies outside of every repository.
 
-**The reader is small.** [`examples/leak-reader.md`](../examples/leak-reader.md) says what to look for. Write your own list of what is private into it. In Claude Code, put it into `~/.claude/agents/` before the session starts: it then runs on a small model, with one tool and [without your project's instructions](https://code.claude.com/docs/en/sub-agents). Everywhere else, start a new agent on a small model with the same text first and the path of the file last, so that the part that never changes can be cached.
+**The reader is small.** `BRIEF.md` in the packet says what to look for and how to answer. Write your own list of what is private into a file outside of any public repository, and name it with `git config leaks.brief <file>`: each packet then has it too. Give the path of `BRIEF.md` to a new agent on a small model, and nothing else. For a text alone, [`examples/leak-reader.md`](../examples/leak-reader.md) says the same in short. In Claude Code, put it into `~/.claude/agents/` before the session starts: it then runs on a small model, with one tool and [without your project's instructions](https://code.claude.com/docs/en/sub-agents).
 
 **The same read answers a second question.** If you write tools for others, the reader also says whether a stranger would understand the text and could use it. If it answers `not general`, write the lines that it names again, in general words. That costs no read of its own.
 
-**Its answer is kept for exactly this content**, beside the file:
+**The answers are kept for exactly this content.** Yours goes into `author.md` in the packet, and the one of the second reader into `reader.md`. This notes in `.git` that what was read may go out, if both are clean:
 
 ```sh
-echo "nothing found, up to commit $(git rev-parse HEAD)" > .git/going-out/<hash>.read
+python3 /path/to/going_out.py passed ../packet
 ```
 
-So the same content is never read twice. After a change, have only the new part read, `diff -u` between the old file and the new one, and add `after <old hash>` to the note. A program can follow these notes. Where there is none for exactly what goes out, nothing goes out.
+So the same content is never read twice: after a change, the next packet has only what has not passed yet. Where there is no note for exactly what goes out, nothing goes out, and [the hook](#leave-it-to-a-verifier) sees to that. Post a text from the file in the packet, because that is the one that was read.
 
-If a check finds something, take it out of every commit that would go out, not only out of the last one, because git sends them all. If the reader is only unsure, look for yourself: a place may stay if the same is public already, or if it is advice that anybody could give.
+If a check finds something, take it out of every commit that would go out, not only out of the last one, because git sends them all. If the reader is only unsure, look for yourself, and let them answer again: a place may stay if the same is public already, or if it is advice that anybody could give.
 
 ## Leave it to a verifier
 
-A rule holds better when a program asks for it. If you have a verifier, for example one that also asks for the note of the second reader, name its command in one place:
+A rule holds better when a program asks for it. `going_out.py` runs the guard and then refuses a push with anything in it that has no note of both readers. Name it in the repository, or with `--global` for all of them:
 
 ```sh
-git config leaks.check "my-verifier before-push"
+git config leaks.check "python3 /path/to/going_out.py"
 ```
+
+If you have a verifier of your own, name its command there instead.
 
 The [hook for each push](leaks.md#set-it-up) then runs it instead of `leaks.py`. The command gets what `leaks.py` gets: `--push`, the remote and its address, with git's lines about the push on its input. Git pushes only if it ends with 0. Check other text, such as a comment, with the verifier's own command for that.
 

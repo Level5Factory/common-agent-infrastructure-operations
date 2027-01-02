@@ -300,37 +300,6 @@ def test_the_hook_in_the_guide_runs_the_command_that_the_repository_names(box, p
         assert push('main').returncode != 0
 
 
-def test_the_guide_puts_all_that_goes_out_into_one_file_or_none(box, private):
-    with open(ROOT + '/docs/going-public.md', encoding='utf-8') as f:
-        steps = f.read().split('```sh\n')[1].partition('```')[0].replace('/path/to/leaks.py', ROOT + '/tools/leaks.py')
-
-    def collect():
-        r = subprocess.run(['sh', '-c', steps], cwd=box.clone, capture_output=True, text=True)
-        return [] if r.returncode else [box.clone / name for name in r.stdout.split()]
-
-    private('heron')
-    box.commit('start')
-    box.sh('git', 'checkout', '-q', '-b', 'topic')
-    box.commit('came', **{'a.txt': 'and went\n'})
-    box.sh('git', 'commit', '-q', '--allow-empty', '-m', 'by two', GIT_COMMITTER_NAME='Bo', GIT_COMMITTER_EMAIL='bo@home.example')
-    box.commit('gone', **{'a.txt': ''})
-    box.write('../description', 'why\n')
-    (box.clone / 'description.md').symlink_to('../description')
-    assert collect() == []  # origin/main is not there
-    box.push('main')
-    first, = collect()
-    text = first.read_text()
-    assert all(part in text for part in ('topic\n', 'came\n', '+and went\n', 'committer Bo <bo@home.example>', 'gone\n', 'why\n')) and 'start' not in text
-    first.with_suffix('.read').write_text('nothing found')
-    assert {f.suffix for f in collect()} == {'.txt', '.read'}
-    box.write('../description', 'why not\n')
-    assert [f.suffix for f in collect()] == ['.txt']
-    box.write('../description', 'a heron\n')
-    assert collect() == []
-    (box.clone / 'description.md').unlink()
-    assert collect() == []
-
-
 def test_only_the_destination_says_what_it_has(box, private, said):
     private('heron')
     commit = box.commit('about the heron')
